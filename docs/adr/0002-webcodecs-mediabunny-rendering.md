@@ -17,6 +17,21 @@ image and an audio track for 5 seconds and exports an MP4, plus a 60-second
 stress run on real footage. If export fails on a platform, choose a fallback
 for that platform before Milestone 1.
 
+### AAC encoder add-on licence
+
+`@mediabunny/aac-encoder` (checked at 1.66.7) is MPL-2.0. It bundles a
+WebAssembly build of FFmpeg's native AAC encoder (FFmpeg configured with
+`--disable-everything --enable-encoder=aac`, no `--enable-gpl`), which is
+LGPL-2.1-or-later; the package ships FFmpeg's licence texts in
+`licenses/ffmpeg/`. No GPL code is included, so the add-on is allowed. Release
+builds that include it must carry FFmpeg's LGPL notice, and the add-on's README
+documents how to rebuild the encoder from unmodified FFmpeg source.
+
+The add-on is loaded with a dynamic import only when the device has no native
+AAC encoder, so it stays out of the main bundle (about 1.1 MB). It runs in a Web
+Worker created from a `blob:` URL and needs `'wasm-unsafe-eval'` in the content
+security policy.
+
 ## Consequences
 
 - Preview and export share code, so they cannot drift apart.

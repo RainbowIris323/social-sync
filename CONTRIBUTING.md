@@ -26,6 +26,13 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 `npm run format` applies Prettier.
 
+`npm run test:export` is a local-only check that CI does not run: it encodes
+real MP4 files through WebCodecs in your installed Microsoft Edge (headless,
+through Playwright's `msedge` channel), because Playwright's own Chromium has no
+H.264 or AAC encoder. Run it when you change `src/engine/`. Its fixtures in
+`tests/fixtures/` are rebuilt with `node scripts/make-fixtures.mjs`, which needs
+`ffmpeg` and `ffprobe` on your `PATH`.
+
 ## Commits
 
 Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`,

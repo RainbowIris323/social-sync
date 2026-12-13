@@ -8,6 +8,9 @@ src-tauri/target
 src-tauri/gen/android
 src-tauri/gen/apple
 
+# Vitest browser-mode attachments (failure screenshots)
+.vitest/
+
 # Agent scratch space
 .superpowers/
 

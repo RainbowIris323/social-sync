@@ -36,4 +36,11 @@ describe('audioWindow', () => {
       expect(audioWindow(sourceSeconds, 5)).toEqual({ copySeconds: 0, padSeconds: 5 });
     },
   );
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -3])(
+    'treats a clip length of %s as zero',
+    (clipSeconds) => {
+      expect(audioWindow(2, clipSeconds)).toEqual({ copySeconds: 0, padSeconds: 0 });
+    },
+  );
 });

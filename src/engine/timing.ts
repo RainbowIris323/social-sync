@@ -22,7 +22,8 @@ export function frameTime(index: number, fps: number): number {
 
 /**
  * Works out how much source audio to copy and how much silence to append so that
- * audio fills a clip exactly. A negative or non-finite source length counts as zero.
+ * audio fills a clip exactly. A negative or non-finite length, of either the source
+ * or the clip, counts as zero.
  *
  * @param sourceSeconds - The length of the source audio in seconds.
  * @param clipSeconds - The length of the clip in seconds.
@@ -32,8 +33,18 @@ export function audioWindow(
   sourceSeconds: number,
   clipSeconds: number,
 ): { copySeconds: number; padSeconds: number } {
-  const source = Number.isFinite(sourceSeconds) && sourceSeconds > 0 ? sourceSeconds : 0;
-  const clip = Math.max(0, clipSeconds);
+  const source = nonNegativeFinite(sourceSeconds);
+  const clip = nonNegativeFinite(clipSeconds);
   const copySeconds = Math.min(source, clip);
   return { copySeconds, padSeconds: clip - copySeconds };
+}
+
+/**
+ * Returns the value when it is a finite number greater than zero, and zero otherwise.
+ *
+ * @param seconds - A length in seconds.
+ * @returns The length, or zero.
+ */
+function nonNegativeFinite(seconds: number): number {
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
 }

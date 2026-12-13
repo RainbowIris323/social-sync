@@ -20,4 +20,6 @@ export default defineConfig(
     plugins: { tsdoc },
     rules: { 'tsdoc/syntax': 'error' },
   },
+  // Plain Node scripts are not part of the TypeScript project, so skip type-aware rules there.
+  { files: ['scripts/**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },
 );

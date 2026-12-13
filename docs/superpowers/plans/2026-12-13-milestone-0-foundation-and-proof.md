@@ -20,7 +20,7 @@
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`).
 - The interface makes no network requests to third-party sites.
 - Public docs refer to "the maintainer", never to a person by name.
-- Package manager is npm (pnpm is not installed). App identifier: `io.github.socialsync.app`. Product name: `Social Sync`.
+- Package manager is npm (pnpm is not installed). App identifier: `io.github.socialsync.editor`. Product name: `Social Sync`.
 
 ## Review Focus
 
@@ -54,7 +54,7 @@
 
 **Files:**
 - Create: Tauri 2 React-TS scaffold at the repository root (`package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src-tauri/**`)
-- Create: `eslint.config.js`, `.prettierrc.json`, `.editorconfig`, `.gitignore`, `.gitattributes`, `vitest.config.ts`, `src-tauri/rustfmt.toml`
+- Create: `eslint.config.js`, `.prettierrc.json`, `.editorconfig`, `.gitignore` (must ignore `src-tauri/gen/android` and `src-tauri/gen/apple`, which CI generates), `.gitattributes`, `vitest.config.ts`, `src-tauri/rustfmt.toml`
 - Create: `LICENSE` (MIT, holder "Social Sync contributors"), `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, `.github/pull_request_template.md`
 - Create: `docs/architecture.md`, `docs/adr/0001-tauri-2.md`, `0002-webcodecs-mediabunny-rendering.md`, `0003-no-automatic-posting.md`, `0004-image-sources.md`, `0005-mit-licence.md`
 - Create: `src-tauri/src/commands.rs`, `src/platform/appInfo.ts`
@@ -118,7 +118,7 @@ export function displaySize(coded: Size, rotation: Rotation): Size;
 // layout.ts
 export const CANVAS: Size;            // { width: 1080, height: 1920 }
 export const FPS = 30;
-export const ABOVE_HEAD_SLOT: Rect;   // { x: 40, y: 120, width: 1000, height: 562 }
+export const ABOVE_HEAD_SLOT: Rect;   // { x: 60, y: 120, width: 960, height: 540 }
 
 // timing.ts
 export function frameCount(durationSeconds: number, fps: number): number;   // Math.round(duration * fps)
@@ -128,7 +128,8 @@ export function audioWindow(sourceSeconds: number, clipSeconds: number): { copyS
 ```
 
 - [ ] **Step 1: Write the failing tests** with these assertions:
-  - `containRect({1920,1080}, ABOVE_HEAD_SLOT)` → `{ x: 40, y: 120.0625 ± 0.01, width: 1000, height: 562.5 ± 0.01 }` (use `toBeCloseTo`).
+  - `containRect({1920,1080}, ABOVE_HEAD_SLOT)` → `{ x: 60, y: 120, width: 960, height: 540 }`.
+  - `containRect({1080,1920}, ABOVE_HEAD_SLOT)` → `{ x: 388.125, y: 120, width: 303.75, height: 540 }`.
   - `containRect({1000,1000}, {x:0,y:0,width:1000,height:500})` → `{ x: 250, y: 0, width: 500, height: 500 }`.
   - `coverCrop({1920,1080}, 9/16)` → `{ x: 656.25, y: 0, width: 607.5, height: 1080 }`.
   - `coverCrop({1080,1920}, 9/16)` → `{ x: 0, y: 0, width: 1080, height: 1920 }`.
@@ -225,11 +226,11 @@ export async function probeMp4(file: Blob): Promise<Mp4Summary>;
 - Produces: workflow artifacts named `social-sync-windows` (NSIS `.exe`), `social-sync-android` (`.apk`, debug-signed so it installs), `social-sync-ios-unsigned` (`.ipa`).
 
 - [ ] **Step 1:** `ci.yml` on push and pull request: Ubuntu job runs `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`; Rust job (Ubuntu, with Tauri's Linux system packages) runs `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`.
-- [ ] **Step 2:** `build.yml` on push to `main` and manual dispatch, three jobs:
+- [ ] **Step 2:** `build.yml` on push to `main`, pull requests and manual dispatch, three jobs:
   - `windows-latest`: `npm ci`, `npm run tauri build`, upload the NSIS installer.
   - `ubuntu-latest`: JDK 17, Android SDK + NDK, Rust Android targets, `npm run tauri android init`, `npm run tauri android build -- --apk --debug`, upload the universal APK.
   - `macos-26`: Rust target `aarch64-apple-ios`, `npm run tauri ios init`, build the app for `iphoneos` with code signing disabled, zip it as `Payload/Social Sync.app` into the `.ipa`, upload.
-- [ ] **Step 3:** With the maintainer's go-ahead, create the public GitHub repository and push `main`.
+- [ ] **Step 3:** The maintainer approved a public repository named `social-sync` on 2026-12-13. Create it with `gh repo create social-sync --public --source . --remote origin`, push `main` and the working branch, and open a pull request from the working branch so the workflows run.
 - [ ] **Step 4:** Iterate until all jobs are green. For the iOS job, first try `xcodebuild` on the generated project with `CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""`; if Tauri's Xcode build phase refuses to run outside the Tauri CLI, check the current Tauri iOS documentation for an unsigned or simulator-free build path and use that. Record what worked in `docs/building.md`. If no unsigned path exists, stop and report: that changes the spec's delivery route for iOS.
 - [ ] **Step 5:** Verify the artifacts: the `.ipa` unzips to `Payload/*.app` containing an arm64 executable and `Info.plist` with the identifier from Global Constraints; the `.apk` lists that identifier (`aapt dump badging` in the job log).
 - [ ] **Step 6:** Write `docs/building.md` (prerequisites per platform, local Windows build, how CI builds mobile, how to add Android Studio later) and `docs/install-sidestore.md` (download the `.ipa` artifact, add it in SideStore, the 7-day refresh and 3-app limits from the spec).
@@ -241,6 +242,6 @@ export async function probeMp4(file: Blob): Promise<Mp4Summary>;
 - Create: `docs/proofs/2026-12-milestone-0-export.md`
 
 - [ ] **Step 1:** Windows: record the `ffprobe` output from Task 4 Step 5 and the `npm run test:export` result, then run the 60 s export with a long 16:9 PC recording as the video and record the elapsed time and `ffprobe` output.
-- [ ] **Step 2:** Ask the maintainer to install the `.apk` (device or emulator) and the `.ipa` (SideStore), open the proof screen, and run both the 5 s and the 60 s export using a video, a photo and an audio file from the device. Report for each: the capability summary shown, the probe values shown, whether the result plays with sound and stays in sync to the end, and the elapsed time shown. Android counts as proven only on a real device.
+- [ ] **Step 2:** The maintainer has an iPhone and no Android phone. Ask the maintainer to install the `.ipa` (SideStore), open the proof screen, and run both the 5 s and the 60 s export using a video, a photo and an audio file from the device. Report for each: the capability summary shown, the probe values shown, whether the result plays with sound and stays in sync to the end, and the elapsed time shown. Android is recorded as "builds; not proven on real hardware".
 - [ ] **Step 3:** Record the three results in the proof document. For any platform that fails, record the reason shown and decide the fallback named in the spec (native FFmpeg in the Rust core) before Milestone 1 is planned.
 - [ ] **Step 4:** Commit: `docs: record milestone 0 export proof`.

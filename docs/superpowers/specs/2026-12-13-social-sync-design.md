@@ -217,10 +217,15 @@ downloads.
 - **Pexels key:** each user enters their own free key in settings; Pexels
   search stays hidden until a key is present. Openverse and Wikimedia Commons
   need no key.
-- **Caption language (maintainer's answer pending):** assumed English first,
+- **Caption language (maintainer's answer):** English only. English model first,
   with the speech model downloaded on first use so a multilingual model can be
   chosen later. Filler detection must not rely on the transcript alone, since
   speech models often omit fillers.
+
+- **Test devices (maintainer's answer):** an iPhone with SideStore; no Android
+  phone. Android is built and smoke-checked only, and stays marked "not proven
+  on real hardware" until someone tests it on a device.
+- **Repository (maintainer's answer):** public on GitHub from the start.
 
 ## Known risks
 

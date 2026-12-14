@@ -1,0 +1,230 @@
+import { type JSX, useEffect, useId, useRef, useState } from 'react';
+import type { ImageResult } from '../../../platform/sources';
+import type { MediaEntry } from '../../../project/schema';
+import { Icon } from '../../common/Icon';
+import { messageOf } from '../../common/useDiagnostics';
+import { ImportStatus } from '../../home/HomeParts';
+import { useEditorContext } from '../EditorContext';
+import type { MediaFetch } from '../useMediaFetch';
+import { useThumbnails } from './useThumbnails';
+import './ImagesPane.css';
+
+/** The results of the search on screen. */
+interface Shown {
+  /** What was searched for. */
+  query: string;
+  /** The last page asked for, from 1. */
+  page: number;
+  /** The results of every page so far, each id once. */
+  results: readonly ImageResult[];
+  /** Whether the last page said a next one may have more. */
+  more: boolean;
+  /** The last page's sentences about a service that could not answer. */
+  problems: readonly string[];
+}
+
+/** No results yet, the same array each render. */
+const NONE: readonly ImageResult[] = [];
+
+/**
+ * The "Images" pane: a search of Openverse and Wikimedia Commons through the core, made only when
+ * Search (or Enter in the field) or More results is pressed, and the results as a grid of
+ * buttons with their thumbnails and credits. Pressing one fetches the image, and the finished
+ * media is handed over with the result's credit. A new search replaces the results when it
+ * answers; one that fails keeps them, with its sentence shown as a refusal; an answer to an
+ * older search is dropped.
+ *
+ * @param props - The fetch flow (from `useMediaFetch`, held by the sheet), and what a finished
+ *   fetch does: it gets the media and the result's credit.
+ * @returns The pane.
+ */
+export function ImagesPane(props: {
+  fetcher: MediaFetch;
+  onFetched: (media: MediaEntry, credit: string) => void;
+}): JSX.Element {
+  const { fetcher, onFetched } = props;
+  const { sources } = useEditorContext();
+  const [text, setText] = useState('');
+  const [shown, setShown] = useState<Shown | null>(null);
+  /** Whether a search started by Search is waiting for its answer. */
+  const [searching, setSearching] = useState(false);
+  /** Whether More results is waiting for its page. */
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** Why the last search failed, or `null`. */
+  const [failure, setFailure] = useState<string | null>(null);
+  /** The number of the latest search; an answer to any other is dropped. */
+  const latest = useRef(0);
+  useEffect(
+    () => () => {
+      latest.current += 1;
+    },
+    [],
+  );
+  const results = shown?.results ?? NONE;
+  const thumbnails = useThumbnails(sources, results);
+  const fieldId = useId();
+  const fetching = fetcher.fetching !== null;
+
+  /** Asks for a page; the first page of a query replaces the results, a later one is added. */
+  const ask = (query: string, page: number): void => {
+    latest.current += 1;
+    const ticket = latest.current;
+    const first = page === 1;
+    setSearching(first);
+    setLoadingMore(!first);
+    sources.searchImages(query, page).then(
+      (answer) => {
+        if (ticket !== latest.current) {
+          return;
+        }
+        setFailure(null);
+        setShown((before) => {
+          const all = first || before === null ? [] : [...before.results];
+          const ids = new Set(all.map((r) => r.id));
+          for (const result of answer.results) {
+            if (!ids.has(result.id)) {
+              ids.add(result.id);
+              all.push(result);
+            }
+          }
+          return { query, page, results: all, more: answer.more, problems: answer.problems };
+        });
+        setSearching(false);
+        setLoadingMore(false);
+      },
+      (error: unknown) => {
+        if (ticket !== latest.current) {
+          return;
+        }
+        fetcher.dismiss();
+        setFailure(messageOf(error));
+        setSearching(false);
+        setLoadingMore(false);
+      },
+    );
+  };
+
+  const pressSearch = (): void => {
+    const query = text.trim();
+    if (searching || fetching || query === '') {
+      return;
+    }
+    ask(query, 1);
+  };
+
+  const pick = (result: ImageResult): void => {
+    setFailure(null);
+    fetcher.start(
+      result.pick,
+      { sourceUrl: result.landingUrl, attribution: result.attribution },
+      (media) => {
+        onFetched(media, result.credit);
+      },
+    );
+  };
+
+  return (
+    <>
+      <div className="grp">
+        <label className="lab" htmlFor={fieldId}>
+          Search for an image
+        </label>
+        <div className="isearch">
+          <div className="search">
+            <Icon name="search" />
+            <input
+              id={fieldId}
+              className="field"
+              type="search"
+              value={text}
+              onChange={(event) => {
+                setText(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  pressSearch();
+                }
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn sec"
+            disabled={searching || fetching}
+            onClick={pressSearch}
+          >
+            Search
+          </button>
+        </div>
+        {searching && (
+          <p className="hint" role="status">
+            Searching…
+          </p>
+        )}
+      </div>
+      <ImportStatus
+        importing={fetcher.fetching}
+        copying
+        doing="Fetching the image"
+        problem={failure ?? fetcher.problem}
+        onCancel={fetcher.cancel}
+        onDismiss={() => {
+          setFailure(null);
+          fetcher.dismiss();
+        }}
+      />
+      {shown?.problems.map((problem) => (
+        <p key={problem} className="hint inote">
+          {problem}
+        </p>
+      ))}
+      {shown?.results.length === 0 && shown.problems.length === 0 && (
+        <p className="hint">No images found for “{shown.query}”.</p>
+      )}
+      {results.length > 0 && (
+        <div className="igrid">
+          {results.map((result) => {
+            const thumbnail = thumbnails.get(result.id);
+            return (
+              <button
+                key={result.id}
+                type="button"
+                className="img"
+                aria-label={`${result.title}, ${result.credit}`}
+                disabled={fetching}
+                onClick={() => {
+                  pick(result);
+                }}
+              >
+                <span className="ithumb">
+                  {thumbnail === null && <Icon name="image" />}
+                  {typeof thumbnail === 'string' && <img src={thumbnail} alt={result.title} />}
+                </span>
+                <span className="icredit">{result.credit}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {shown?.more && (
+        <button
+          type="button"
+          className="btn sec imore"
+          disabled={searching || loadingMore || fetching}
+          onClick={() => {
+            ask(shown.query, shown.page + 1);
+          }}
+        >
+          More results
+        </button>
+      )}
+      <p className="hint">
+        <small>
+          Images come from Openverse and Wikimedia Commons, which do not endorse this app. Each has
+          its own licence: check it before you post.
+        </small>
+      </p>
+    </>
+  );
+}

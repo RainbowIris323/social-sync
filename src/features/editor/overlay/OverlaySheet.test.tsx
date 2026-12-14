@@ -9,9 +9,10 @@ import { grabFrame } from '../../../engine/grabFrame';
 import { openMediaInput } from '../../../engine/mediaSource';
 import { renderPoster } from '../../../engine/poster';
 import { createPreviewPlayer } from '../../../engine/previewPlayer';
-import { probeVideo } from '../../../engine/probe';
+import { probeImage, probeVideo } from '../../../engine/probe';
 import { createMemoryStorage } from '../../../platform/memoryStorage';
 import { createMemorySources } from '../../../platform/memorySources';
+import type { ImageResult, ImageSearchPage } from '../../../platform/sources';
 import { abortError, type FetchOptions, StorageError } from '../../../platform/storage';
 import { sampleProject } from '../../../project/sampleProject';
 import type { MediaEntry, OverlayItem, Project } from '../../../project/schema';
@@ -35,6 +36,7 @@ vi.mock('../../../engine/probe', async (importOriginal) => {
   return {
     ...actual,
     loadImageLayer: vi.fn(() => Promise.resolve({ width: 320, height: 180, close: vi.fn() })),
+    probeImage: vi.fn(),
     probeVideo: vi.fn(),
   };
 });
@@ -72,9 +74,24 @@ const BROLL: MediaEntry = {
 
 /** What the memory storage's `fetchMedia` answers in the next editor opened. */
 let fetches: Record<string, File | Error> = {};
+/** What the memory sources' searches answer in the next editor opened, page by page. */
+let pages: ImageSearchPage[] = [];
 
 beforeEach(() => {
   fetches = {};
+  pages = [];
+  vi.mocked(probeImage).mockResolvedValue({
+    kind: 'image',
+    durationSeconds: 0,
+    codedSize: { width: 1600, height: 1200 },
+    rotation: 0,
+    hasAudio: false,
+    videoCodec: null,
+    audioCodec: null,
+    videoDecodable: true,
+    audioDecodable: false,
+    hdr: false,
+  });
   vi.mocked(probeVideo).mockResolvedValue({
     kind: 'video',
     durationSeconds: 6,
@@ -128,7 +145,12 @@ async function openEditor(project: Project = sampleProject(), strict = false): P
   storage.files.set('m4.png', new File(['v'], 'photo.png'));
   await storage.saveProject('p1', project);
   const editor = (
-    <EditorScreen projectId="p1" storage={storage} sources={createMemorySources()} platform="ios" />
+    <EditorScreen
+      projectId="p1"
+      storage={storage}
+      sources={createMemorySources({ pages })}
+      platform="ios"
+    />
   );
   render(strict ? <StrictMode>{editor}</StrictMode> : editor);
   await screen.findByRole('group', { name: 'Timeline' });
@@ -586,8 +608,8 @@ describe('OverlaySheet: from a link', () => {
     expect(
       within(sheet).queryByRole('button', { name: 'Choose a video or image' }),
     ).not.toBeInTheDocument();
-    // Images has no pane yet.
     fireEvent.click(ways(sheet, 'Images'));
+    expect(within(sheet).getByRole('searchbox', { name: 'Search for an image' })).toBeVisible();
     expect(within(sheet).queryByRole('textbox', { name: LINK_FIELD })).not.toBeInTheDocument();
     expect(
       within(sheet).queryByRole('button', { name: 'Choose a video or image' }),
@@ -714,6 +736,127 @@ describe('OverlaySheet: from a link', () => {
     });
     expect(within(sheet).queryByText('Fetching the file')).not.toBeInTheDocument();
     expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('OverlaySheet: from an image search', () => {
+  const LAKE: ImageResult = {
+    source: 'commons',
+    id: 'c1',
+    title: 'Lake at dawn',
+    creator: 'Ann Lee',
+    licence: 'CC BY 2.0',
+    credit: 'Ann Lee · CC BY 2.0',
+    attribution: '"Lake at dawn" by Ann Lee, CC BY 2.0, via Wikimedia Commons',
+    landingUrl: 'https://commons.wikimedia.org/wiki/File:Lake.jpg',
+    thumbnailUrl: 'https://upload.wikimedia.org/thumb/Lake.jpg',
+    width: 1600,
+    height: 1200,
+    pick: { kind: 'commons', title: 'File:Lake.jpg' },
+  };
+  const PIER: ImageResult = {
+    ...LAKE,
+    source: 'openverse',
+    id: 'o1',
+    title: 'Old pier',
+    credit: 'Bo Ek · CC0 1.0',
+    attribution: '"Old pier" by Bo Ek, CC0 1.0, via Openverse',
+    landingUrl: 'https://openverse.org/image/o1',
+    pick: { kind: 'openverse', url: 'https://example.org/pier.jpg' },
+  };
+  const REFUSED = 'This file is too large to fetch.';
+
+  beforeEach(() => {
+    pages = [{ results: [LAKE, PIER], more: false, problems: [] }];
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:thumb'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(URL, 'createObjectURL');
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+  });
+
+  /** Chooses "Images", searches for a lake and waits for the results. */
+  async function searchLake(sheet: HTMLElement): Promise<void> {
+    fireEvent.click(ways(sheet, 'Images'));
+    fireEvent.change(within(sheet).getByRole('searchbox', { name: 'Search for an image' }), {
+      target: { value: 'lake' },
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Search' }));
+    await within(sheet).findByRole('button', { name: 'Lake at dawn, Ann Lee · CC BY 2.0' });
+  }
+
+  const result = (sheet: HTMLElement, name: RegExp): HTMLElement =>
+    within(sheet).getByRole('button', { name });
+
+  it('adds a picked image as a draft with its credit, source and attribution', async () => {
+    fetches = { 'File:Lake.jpg': new File(['j'], 'Lake.jpg', { type: 'image/jpeg' }) };
+    const sheet = await openSheet(3);
+    await searchLake(sheet);
+    fireEvent.click(result(sheet, /^Lake at dawn/));
+    const credit = await within(sheet).findByRole('textbox', { name: /^Source credit/ });
+    expect(credit).toHaveValue('Ann Lee · CC BY 2.0');
+    // The grid stays, so that another result can replace the draft.
+    expect(result(sheet, /^Old pier/)).toBeEnabled();
+    fireEvent.click(footerButton(sheet, 'Add to slot'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(added()).toHaveLength(1);
+    expect(added()[0]).toMatchObject({ credit: 'Ann Lee · CC BY 2.0', start: 3 });
+    const media = defined(current().media.find((m) => m.id === added()[0]?.mediaId));
+    expect(media).toMatchObject({
+      kind: 'image',
+      name: 'Lake.jpg',
+      sourceUrl: LAKE.landingUrl,
+      attribution: LAKE.attribution,
+    });
+    fireEvent.click(topBar('Undo'));
+    expect(current()).toEqual(LOADED);
+  });
+
+  it('shows a refusal when the picked image cannot be fetched and lets another be picked', async () => {
+    fetches = {
+      'File:Lake.jpg': new StorageError('refused', REFUSED),
+      'https://example.org/pier.jpg': new File(['j'], 'pier.jpg', { type: 'image/jpeg' }),
+    };
+    const sheet = await openSheet(3);
+    await searchLake(sheet);
+    fireEvent.click(result(sheet, /^Lake at dawn/));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(REFUSED);
+    expect(added()).toHaveLength(0);
+    expect([...storage.files.keys()]).toEqual(['m1.mp4', 'm2.mp4', 'm4.png']);
+    fireEvent.click(result(sheet, /^Old pier/));
+    const credit = await within(sheet).findByRole('textbox', { name: /^Source credit/ });
+    expect(credit).toHaveValue('Bo Ek · CC0 1.0');
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+  });
+
+  it('cannot switch pane or pick again while a picked image is fetched, until Cancel', async () => {
+    const sheet = await openSheet(3);
+    await searchLake(sheet);
+    const fetchSpy = endlessFetches();
+    fireEvent.click(result(sheet, /^Lake at dawn/));
+    expect(await within(sheet).findByText('Fetching the image')).toBeInTheDocument();
+    expect(ways(sheet, 'From file')).toBeDisabled();
+    expect(result(sheet, /^Old pier/)).toBeDisabled();
+    expect(within(sheet).getByRole('button', { name: 'Search' })).toBeDisabled();
+    const card = defined(
+      within(sheet).getByText('Fetching the image').closest<HTMLElement>('.gen'),
+    );
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    expect(defined(fetchSpy.mock.calls[0]?.[3]?.signal).aborted).toBe(true);
+    await waitFor(() => {
+      expect(result(sheet, /^Old pier/)).toBeEnabled();
+    });
+    expect(ways(sheet, 'From file')).toBeEnabled();
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+    expect(added()).toHaveLength(0);
   });
 });
 

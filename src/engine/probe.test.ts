@@ -31,6 +31,22 @@ describe('checkImportable', () => {
     expect(verdict).toMatchObject({ ok: false, reason: 'no-video-track' });
   });
 
+  it('refuses a video shorter than a clip may be, as a clip or an overlay, but not an image', () => {
+    const refusal = {
+      ok: false,
+      reason: 'too-short',
+      message: 'This video is too short to use. Choose one at least 0.2 seconds long.',
+    };
+    const tiny: MediaProbe = { ...VIDEO, durationSeconds: 0.133 };
+    expect(checkImportable(tiny, 'base')).toEqual(refusal);
+    expect(checkImportable(tiny, 'overlay')).toEqual(refusal);
+    expect(checkImportable({ ...VIDEO, durationSeconds: 0 }, 'base')).toEqual(refusal);
+    expect(checkImportable({ ...VIDEO, durationSeconds: 0.2 }, 'base')).toEqual({
+      ok: true,
+      warnings: [],
+    });
+  });
+
   it('accepts HDR with a warning', () => {
     expect(checkImportable({ ...VIDEO, hdr: true }, 'base')).toEqual({
       ok: true,

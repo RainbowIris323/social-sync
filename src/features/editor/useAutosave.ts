@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { recordError } from '../../platform/errorLog';
 import type { Storage } from '../../platform/storage';
-import type { Project } from '../../project/schema';
+import { parseProject, type Project } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 import { holdWhileEditorCloses } from './editorClosing';
 
@@ -29,6 +29,11 @@ interface SaveRecord {
  * again on the next change. The first project seen, and a project with another id, are taken as
  * already saved.
  *
+ * Every save is first read back through `parseProject`, as the next open will read it. A version
+ * the loader would refuse is not written: the file keeps the last good save, the state is
+ * `error`, and the loader's message goes to the diagnostics log, once for each distinct message.
+ * That version is not tried again; the next change is.
+ *
  * @param project - The project being edited.
  * @param storage - Where it is saved.
  * @returns The save state.
@@ -52,6 +57,8 @@ export function useAutosave(project: Project, storage: Storage): SaveState {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const flushRef = useRef<() => void>(() => undefined);
+  /** The loader's message for the last version refused, so that each is logged once. */
+  const refused = useRef<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -67,8 +74,24 @@ export function useAutosave(project: Project, storage: Storage): SaveState {
       }
       written.current = target;
       queue.current = queue.current.then(async () => {
+        const data = { ...target, updatedAt: Date.now() };
+        // Read it back as the next open will: never write a file the editor would refuse.
+        const check = parseProject(JSON.parse(JSON.stringify(data)));
+        if (!check.ok) {
+          if (refused.current !== check.message) {
+            refused.current = check.message;
+            recordError(
+              `Saving the project was stopped: it would not open again: ${check.message}`,
+            );
+          }
+          if (mounted) {
+            setRecord((r) => (r.id === target.id ? { ...r, failed: target } : r));
+          }
+          return;
+        }
+        refused.current = null;
         try {
-          await storage.saveProject(target.id, { ...target, updatedAt: Date.now() });
+          await storage.saveProject(target.id, data);
           if (mounted) {
             setRecord((r) => (r.id === target.id ? { ...r, saved: target, failed: null } : r));
           }

@@ -135,8 +135,8 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
 }
 
 /**
- * Opens a project for editing: loads and validates it, drops media nothing uses (not an undo
- * step) and sweeps their stored files, finds each media file (again for media added later),
+ * Opens a project for editing: loads and validates it (repairing rounding errors, which it notes
+ * in the diagnostics log), drops media nothing uses (not an undo step) and sweeps their stored files, finds each media file (again for media added later),
  * creates the preview player and keeps it in step, saves as it is edited, and renders the poster
  * again when the editor closes.
  *
@@ -204,6 +204,12 @@ export function useEditor(
         if (!parsed.ok) {
           setFailure(parsed.message);
           return;
+        }
+        if (parsed.repairs.length > 0) {
+          // Opened all the same; the next save writes the repaired values.
+          recordError(
+            `The project had rounding errors, now repaired: ${parsed.repairs.join(', ')}`,
+          );
         }
         const loaded = withoutUnusedMedia(parsed.project);
         run.player = createPreviewPlayer();

@@ -6,9 +6,11 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
+import { getErrors } from '../../platform/errorLog';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { sampleProject } from '../../project/sampleProject';
 import type { Project } from '../../project/schema';
+import { defined } from '../../project/testHelpers';
 import { EditorScreen } from './EditorScreen';
 import { useEditorContext } from './EditorContext';
 import { editorClosing } from './editorClosing';
@@ -147,6 +149,75 @@ describe('useAutosave', () => {
     });
     expect(save).toHaveBeenCalledTimes(2);
     expect(result.current).toBe('saved');
+  });
+
+  it('never writes a version the loader would refuse, shows the error and logs it once', async () => {
+    vi.useFakeTimers();
+    const storage = createMemoryStorage();
+    const save = vi.spyOn(storage, 'saveProject');
+    const first = sampleProject();
+    const o1 = defined(first.overlays[0]);
+    // A second overlay on o1's layer that overlaps it: the loader refuses this.
+    const clash = (name: string): Project => ({
+      ...renamed(first, name),
+      overlays: [o1, { ...o1, id: 'o2', start: 2, end: 4 }],
+    });
+    const logged = (): string[] =>
+      getErrors()
+        .map((e) => e.message)
+        .filter((m) => m.startsWith('Saving the project was stopped'));
+    const before = logged().length;
+    const { result, rerender } = renderHook(({ project }) => useAutosave(project, storage), {
+      initialProps: { project: first },
+    });
+
+    rerender({ project: clash('A') });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(result.current).toBe('error');
+    expect(logged().slice(before)).toEqual([
+      'Saving the project was stopped: it would not open again: overlays.1.layer: overlaps another overlay on the same layer',
+    ]);
+
+    // Another edit with the same fault, and leaving the page: still nothing written or logged.
+    rerender({ project: clash('B') });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    });
+    setVisibility('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(result.current).toBe('error');
+    expect(logged().length - before).toBe(1);
+    expect(await storage.loadProject('p1').catch(() => null)).toBeNull();
+
+    // A valid edit is written again.
+    rerender({ project: renamed(first, 'C') });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith('p1', expect.objectContaining({ name: 'C' }));
+    expect(result.current).toBe('saved');
+  });
+
+  it('does not write a refused version when the editor closes', async () => {
+    const storage = createMemoryStorage();
+    const save = vi.spyOn(storage, 'saveProject');
+    const first = sampleProject();
+    const { rerender, unmount } = renderHook(({ project }) => useAutosave(project, storage), {
+      initialProps: { project: first },
+    });
+    rerender({ project: { ...first, segments: [] } });
+    unmount();
+    await editorClosing();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('shows a failed save in the editor', async () => {

@@ -1,5 +1,6 @@
 import { type Input, UnsupportedInputFormatError } from 'mediabunny';
 import type { Rotation, Size } from '../project/geometry';
+import { EPSILON, MIN_CLIP_SECONDS } from '../project/timeline';
 
 /** What the app needs to know about a media file before using it. */
 export interface MediaProbe {
@@ -177,7 +178,7 @@ export type ImportVerdict =
       /** The file cannot be imported. */
       ok: false;
       /** Why not. */
-      reason: 'no-video-track' | 'undecodable-video';
+      reason: 'no-video-track' | 'undecodable-video' | 'too-short';
       /** The reason as a sentence a person can read. */
       message: string;
     };
@@ -191,7 +192,8 @@ export const IMPORT_WARNING_TEXT: Readonly<Record<ImportWarning, string>> = {
 
 /**
  * Decides whether a probed file can be used, before any long copy starts. A video without a
- * video track, or whose codec the device cannot decode, is refused. Sound warnings apply only to
+ * video track, whose codec the device cannot decode, or shorter than `MIN_CLIP_SECONDS` (the
+ * shortest a clip or an overlay may be) is refused, in either role. Sound warnings apply only to
  * the Video row (`base`): an overlay is often silent, and its sound is not the export's sound.
  *
  * @param probe - The probe.
@@ -214,6 +216,13 @@ export function checkImportable(probe: MediaProbe, role: 'base' | 'overlay'): Im
       ok: false,
       reason: 'undecodable-video',
       message: `This device cannot decode the video's ${probe.videoCodec} codec. Convert it to H.264 (MP4) and try again.`,
+    };
+  }
+  if (probe.durationSeconds < MIN_CLIP_SECONDS - EPSILON) {
+    return {
+      ok: false,
+      reason: 'too-short',
+      message: `This video is too short to use. Choose one at least ${String(MIN_CLIP_SECONDS)} seconds long.`,
     };
   }
   const warnings: ImportWarning[] = [];

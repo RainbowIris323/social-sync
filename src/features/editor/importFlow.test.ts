@@ -94,6 +94,24 @@ describe('importMedia', () => {
     expect(copy).not.toHaveBeenCalled();
   });
 
+  it('refuses a video shorter than a clip may be before copying it', async () => {
+    vi.mocked(probeVideo).mockResolvedValue({ ...VIDEO, durationSeconds: 0.133 });
+    const storage = createMemoryStorage({ urlFor });
+    const copy = vi.spyOn(storage, 'copyMedia');
+    const outcome = await importMedia({
+      storage,
+      projectId: 'p1',
+      role: 'base',
+      accept: 'video',
+      file: new File(['video'], 'blink.mp4', { type: 'video/mp4' }),
+    });
+    expect(outcome).toEqual({
+      ok: false,
+      message: 'This video is too short to use. Choose one at least 0.2 seconds long.',
+    });
+    expect(copy).not.toHaveBeenCalled();
+  });
+
   it('returns the message of a probe that throws', async () => {
     vi.mocked(probeVideo).mockRejectedValue(new Error('Reading the video file failed: broken'));
     const outcome = await importMedia({

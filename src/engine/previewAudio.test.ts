@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { getErrors } from '../platform/errorLog';
 import type { MediaAccess } from '../platform/storage';
 import type { Project } from '../project/schema';
-import { sampleProject } from '../project/sampleProject';
+import { sampleProject, sampleProjectWithMusic } from '../project/sampleProject';
 import { defined } from '../project/testHelpers';
 import type { AudioOutput } from './audioOutput';
 import { MIX_BLOCK_FRAMES, type Mixer } from './mixer';
@@ -12,6 +12,7 @@ import {
   type OpenMix,
   type PreviewAudio,
   START_LEAD_SECONDS,
+  START_TIMEOUT_SECONDS,
 } from './previewAudio';
 
 /** The mix's sample rate. */
@@ -165,6 +166,16 @@ function expectContiguous(): void {
   }
 }
 
+/**
+ * Unmutes every overlay: an edit that changes what is heard.
+ *
+ * @param p - The project.
+ * @returns The project with its overlays heard.
+ */
+function unmuted(p: Project): Project {
+  return { ...p, overlays: p.overlays.map((o) => ({ ...o, muted: false })) };
+}
+
 describe('createPreviewAudio', () => {
   it('schedules blocks one after another from just after now, and keeps sound ahead', async () => {
     await audio.start(2);
@@ -247,12 +258,12 @@ describe('createPreviewAudio', () => {
     expectContiguous();
   });
 
-  it('rebuilds the mix from the time heard when anything else changes', async () => {
+  it('rebuilds the mix from the time heard when what is heard changes', async () => {
     await audio.start(2);
     await advance(1);
     // The clock is 11 s; the start was anchored at 10.05 s, so 2.95 s is heard.
     expect(audio.position()).toBeCloseTo(2.95, 9);
-    audio.setProject({ ...project, music: [] });
+    audio.setProject(unmuted(project));
     expect(output.clear).toHaveBeenCalled();
     expect(defined(mixers[0]).close).toHaveBeenCalled();
     // The new mix starts where the time heard will be when its first block plays.
@@ -279,7 +290,7 @@ describe('createPreviewAudio', () => {
       heardWhenSettled = audio.position();
     });
     await vi.advanceTimersByTimeAsync(0);
-    audio.setProject({ ...project, music: [] });
+    audio.setProject(unmuted(project));
     await vi.advanceTimersByTimeAsync(0);
     expect(openMix).toHaveBeenCalledTimes(2);
     expect(openMix.mock.calls[1]?.[2]).toBe(2 * RATE);
@@ -364,6 +375,132 @@ describe('createPreviewAudio', () => {
     await advance(1);
     expect(output.schedule).not.toHaveBeenCalled();
     expect(mixer.close).toHaveBeenCalled();
+    expect(audio.position()).toBeNull();
+  });
+});
+
+/** Edits that change only what is seen, never what is heard. */
+const UNHEARD: [string, (p: Project) => Project][] = [
+  [
+    "moves an overlay's box",
+    (p) => ({
+      ...p,
+      overlays: p.overlays.map((o) => ({ ...o, frame: { ...o.frame, x: o.frame.x + 0.05 } })),
+    }),
+  ],
+  [
+    "changes a clip's reframe",
+    (p) => ({
+      ...p,
+      segments: p.segments.map((s) => ({ ...s, reframe: { mode: 'fit', background: 'dark' } })),
+    }),
+  ],
+  ['edits a text', (p) => ({ ...p, texts: p.texts.map((t) => ({ ...t, text: 'OTHER WORDS' })) })],
+];
+
+/** Edits that change what is heard. */
+const HEARD: [string, (p: Project) => Project][] = [
+  [
+    'unmutes an overlay',
+    (p) => ({ ...p, overlays: p.overlays.map((o) => ({ ...o, muted: false })) }),
+  ],
+  [
+    'moves a music item',
+    (p) => ({ ...p, music: p.music.map((m) => ({ ...m, start: m.start + 0.5 })) }),
+  ],
+  [
+    'trims a clip on the Video row',
+    (p) => ({
+      ...p,
+      segments: p.segments.map((s, i) => (i === 0 ? { ...s, sourceEnd: s.sourceEnd - 0.5 } : s)),
+    }),
+  ],
+];
+
+describe('createPreviewAudio, on an edit while running', () => {
+  it.each(UNHEARD)('keeps the mix when an edit only %s', async (_, edit) => {
+    const base = sampleProjectWithMusic();
+    audio.setProject(base);
+    await audio.start(2);
+    await advance(0.3);
+    audio.setProject(edit(base));
+    for (let i = 0; i < 5; i++) {
+      await advance(0.1);
+    }
+    expect(openMix).toHaveBeenCalledTimes(1);
+    expect(output.clear).not.toHaveBeenCalled();
+    expectContiguous();
+    expect(ahead()).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it.each(HEARD)('rebuilds the mix when an edit %s', async (_, edit) => {
+    const base = sampleProjectWithMusic();
+    audio.setProject(base);
+    await audio.start(2);
+    await advance(0.3);
+    audio.setProject(edit(base));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(output.clear).toHaveBeenCalledTimes(1);
+    expect(openMix).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('createPreviewAudio, when the sound is slow to start', () => {
+  it('gives up after a while when the mix never opens, and tries again at the next start', async () => {
+    const before = getErrors().length;
+    let open: (mixer: Mixer) => void = () => undefined;
+    openMix.mockReturnValueOnce(
+      new Promise<Mixer>((resolve) => {
+        open = resolve;
+      }),
+    );
+    let settled = false;
+    void audio.start(2).then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(START_TIMEOUT_SECONDS * 1000 - 100);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(settled).toBe(true);
+    expect(audio.position()).toBeNull();
+    expect(
+      getErrors()
+        .slice(before)
+        .map((e) => e.message),
+    ).toEqual(['The sound took too long to start, so the preview is playing without it.']);
+    const late = fakeMixer(2 * RATE);
+    open(late);
+    await advance(1);
+    expect(output.schedule).not.toHaveBeenCalled();
+    expect(late.close).toHaveBeenCalled();
+    expect(getErrors().length).toBe(before + 1);
+    await audio.start(2);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(audio.position()).toBe(2);
+  });
+
+  it('gives up after a while when the first block never comes', async () => {
+    const before = getErrors().length;
+    const stalled = fakeMixer(2 * RATE);
+    let give: (block: [Float32Array, Float32Array]) => void = () => undefined;
+    stalled.next.mockReturnValueOnce(
+      new Promise((resolve) => {
+        give = resolve;
+      }),
+    );
+    openMix.mockResolvedValueOnce(stalled);
+    let settled = false;
+    void audio.start(2).then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(START_TIMEOUT_SECONDS * 1000 + 100);
+    expect(settled).toBe(true);
+    expect(audio.position()).toBeNull();
+    expect(stalled.close).toHaveBeenCalled();
+    expect(getErrors().length).toBe(before + 1);
+    give([new Float32Array(4800), new Float32Array(4800)]);
+    await advance(1);
+    expect(output.schedule).not.toHaveBeenCalled();
     expect(audio.position()).toBeNull();
   });
 });

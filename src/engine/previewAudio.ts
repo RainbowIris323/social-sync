@@ -16,6 +16,12 @@ export const AHEAD_SECONDS = 0.6;
 /** How long after `now()`, in seconds, the first block of a start plays. */
 export const START_LEAD_SECONDS = 0.05;
 
+/**
+ * How long, in seconds, a start may take to schedule its first block (opening the sounds and
+ * decoding included) before it gives up and the preview plays without sound.
+ */
+export const START_TIMEOUT_SECONDS = 3;
+
 /** How long, in milliseconds, the device may take to start the sound before the start gives up. */
 const RESUME_TIMEOUT_MS = 1000;
 
@@ -29,8 +35,8 @@ const PUMP_INTERVAL_MS = 50;
 export interface PreviewAudio {
   /**
    * Shows a project, or a new version of it after an edit. While running, a change of `mix` only
-   * changes the mixer's settings; any other change to the sound rebuilds the mix from the time
-   * heard.
+   * changes the mixer's settings; a change of what is heard (the mix parts, or the timeline's
+   * length) rebuilds the mix from the time heard; a change only to what is seen does neither.
    *
    * @param project - The project, or `null`.
    */
@@ -44,8 +50,9 @@ export interface PreviewAudio {
   setAccess(access: ReadonlyMap<string, MediaAccess>): void;
   /**
    * Starts the mix at a timeline time; call it inside the tap, where a web view lets sound start.
-   * When the device refuses or does not answer within a second, or decoding fails, the sound
-   * stops itself and the error is recorded.
+   * When the device refuses or does not answer within a second, no block is scheduled within
+   * `START_TIMEOUT_SECONDS`, or decoding fails, the sound stops itself and the error is recorded;
+   * the next start tries again.
    *
    * @param time - The timeline time, in seconds.
    * @returns A promise settled once sound is scheduled (after any rebuild made meanwhile), or as
@@ -204,19 +211,19 @@ function createSoundCache(): SoundCache {
 }
 
 /**
- * Tells whether an edit changed anything the mix is built from, other than its settings.
+ * Describes what a project's mix plays, apart from its settings: the timeline's length and the
+ * mix parts as planned before they are cut to each media's sound (which depends only on the
+ * media, read the same way while its access is unchanged). Two projects with the same key sound
+ * the same at the same settings; an edit that changes only what is seen (an overlay's box, a
+ * clip's reframe, a text) keeps the key.
  *
- * @param a - The project before.
- * @param b - The project after.
- * @returns `true` when the media, clips, overlays or music changed.
+ * @param project - The project.
+ * @returns The key, as text.
  */
-function soundChanged(a: Project, b: Project): boolean {
-  return (
-    a.media !== b.media ||
-    a.segments !== b.segments ||
-    a.overlays !== b.overlays ||
-    a.music !== b.music
-  );
+function soundKey(project: Project): string {
+  const unbounded = { start: -Infinity, end: Infinity };
+  const parts = mixParts(project, new Map(project.media.map((m) => [m.id, unbounded])));
+  return JSON.stringify([totalDuration(project.segments), parts]);
 }
 
 /**
@@ -258,6 +265,8 @@ interface Run {
   settle: () => void;
   /** The project the mixer was built from; `null` until it is being built. */
   mixed: Project | null;
+  /** The {@link soundKey} of `mixed`; `null` with it. */
+  mixedKey: string | null;
   /** The mixer, once built. */
   mixer: Mixer | null;
   /** Whether a block is being mixed, so that two never run at once. */
@@ -417,6 +426,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       }
       const mixed = project;
       run.mixed = mixed;
+      run.mixedKey = soundKey(mixed);
       const mixer = await open(mixed, access, run.fromFrame);
       if (current !== run) {
         void mixer?.close().catch(() => undefined);
@@ -461,6 +471,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       resumed: run.resumed,
       settle: run.settle,
       mixed: null,
+      mixedKey: null,
       mixer: null,
       pumping: false,
       ended: false,
@@ -480,7 +491,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       }
       if (next === null) {
         stop();
-      } else if (soundChanged(run.mixed, next)) {
+      } else if (soundKey(next) !== run.mixedKey) {
         rebuild(run);
       } else {
         const changed = run.mixed.mix !== next.mix;
@@ -507,10 +518,21 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         return Promise.resolve();
       }
       const startFrame = Math.round(time * EXPORT_SAMPLE_RATE);
-      let settle: () => void = () => undefined;
+      let resolveStarted: () => void = () => undefined;
       const started = new Promise<void>((resolve) => {
-        settle = resolve;
+        resolveStarted = resolve;
       });
+      // A first block not scheduled in time (opening or decoding stalled): play without sound.
+      const timer = setTimeout(() => {
+        if (current?.settle === settle && current.startClock === null) {
+          stop();
+          recordError('The sound took too long to start, so the preview is playing without it.');
+        }
+      }, START_TIMEOUT_SECONDS * 1000);
+      const settle = (): void => {
+        clearTimeout(timer);
+        resolveStarted();
+      };
       const run: Run = {
         startTime: time,
         startFrame,
@@ -520,6 +542,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         resumed: resumeWithin(output),
         settle,
         mixed: null,
+        mixedKey: null,
         mixer: null,
         pumping: false,
         ended: false,

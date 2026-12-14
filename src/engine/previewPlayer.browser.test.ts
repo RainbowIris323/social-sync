@@ -3,6 +3,7 @@ import { displaySize } from '../project/geometry';
 import { ABOVE_HEAD_SLOT } from '../project/layout';
 import { defaultReframe } from '../project/reframe';
 import { MIX_DEFAULTS, type MediaEntry, type Project } from '../project/schema';
+import { getErrors } from '../platform/errorLog';
 import { defined } from '../project/testHelpers';
 import type { PreviewAudio } from './previewAudio';
 import { createPreviewPlayer, type PreviewPlayer, type PreviewSource } from './previewPlayer';
@@ -526,5 +527,36 @@ describe('the preview player with mixed sound', () => {
     expect(p.getSnapshot().time).toBeGreaterThan(0.3);
     expect(p.getSnapshot().time).toBeLessThan(0.7);
     p.pause();
+  });
+
+  it('pauses, and says so, when the device refuses to start the clip after the tap', async () => {
+    const audio = fakeAudio(1);
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 10 }]), audio);
+    p.seek(0.5);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    const before = getErrors().length;
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValue(new DOMException('Not allowed', 'NotAllowedError'));
+    let refused: number;
+    try {
+      await p.play();
+      await waitUntil(() => !p.getSnapshot().playing, 'the player to pause', 2_000);
+    } finally {
+      refused = play.mock.calls.length;
+      play.mockRestore();
+    }
+    expect(refused).toBeGreaterThan(0);
+    expect(
+      getErrors()
+        .slice(before)
+        .map((e) => e.message),
+    ).toEqual(['This device did not let the video start. Press Play again.']);
+    expect(audio.stop).toHaveBeenCalled();
+    // The clip is still shown, not painted as missing.
+    p.seek(0.5);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the frame');
+    expect(isRed(pixel(540, 960)) || isBlue(pixel(540, 960))).toBe(true);
+    expect(isPlaceholder(pixel(540, 900))).toBe(false);
   });
 });

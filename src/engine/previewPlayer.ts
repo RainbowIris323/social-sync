@@ -1,4 +1,5 @@
 import type { MediaAccess } from '../platform/storage';
+import { recordError } from '../platform/errorLog';
 import { CANVAS } from '../project/layout';
 import type { Project } from '../project/schema';
 import { EPSILON, totalDuration } from '../project/timeline';
@@ -368,10 +369,11 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
   }
 
   /**
-   * Starts a video playing. If the autoplay policy refuses the audible clip, the player pauses
-   * rather than running on without its picture and sound. Any other refusal, such as a file that
-   * failed to load, marks the video as missing: it is painted as a placeholder and the clock runs
-   * on. A start cut short by a pause or a release is ignored.
+   * Starts a video playing. If the autoplay policy refuses the current clip (audible, or with mixed
+   * sound started after the tap), the player pauses rather than running on without its picture;
+   * with mixed sound it also records that the device refused. Any other refusal, such as a file
+   * that failed to load, or a refused overlay, marks the video as missing: it is painted as a
+   * placeholder and the clock runs on. A start cut short by a pause or a release is ignored.
    *
    * @param target - The playback target.
    * @param stream - The stream.
@@ -382,9 +384,13 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
       if (name === 'AbortError' || disposed || streams.get(target.key) !== stream) {
         return;
       }
-      if (name === 'NotAllowedError' && heard(target) && stream.video.error === null) {
+      // `audible` marks the current clip, whether or not its own element is heard.
+      if (name === 'NotAllowedError' && target.audible && stream.video.error === null) {
         if (playing) {
           pause();
+          if (audio) {
+            recordError('This device did not let the video start. Press Play again.');
+          }
         }
         return;
       }

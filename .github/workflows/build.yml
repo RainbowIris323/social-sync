@@ -41,6 +41,10 @@ jobs:
           workspaces: src-tauri -> target
 
       - run: npm ci
+      # The export tests encode real MP4 files in the runner's installed
+      # Microsoft Edge (Playwright's `msedge` channel), which has the H.264 and
+      # AAC encoders that Playwright's own Chromium lacks.
+      - run: npm run test:export
       - run: npm run tauri build
 
       - uses: actions/upload-artifact@v7
@@ -170,17 +174,12 @@ jobs:
       # (or `ios dev`) provides (gen/apple/.tauri/cli-options-server.json), and
       # fails without it. Tauri CLI 2.13's own `--no-sign` flag archives with
       # code signing disabled and zips the archived .app as Payload/<App>.app.
-      # UNPROVEN until the first CI run on macos-26.
       - name: Build the unsigned app
-        run: |
-          npm run tauri ios build -- --help
-          npm run tauri ios build -- --target aarch64 --no-sign
+        run: npm run tauri ios build -- --target aarch64 --no-sign
 
       # Checks the .ipa a phone will receive: one Payload/*.app whose main
       # executable is an arm64 iOS device binary and whose Info.plist carries
       # the app identifier and the usage strings from src-tauri/Info.ios.plist.
-      # UNPROVEN: the .ipa location under src-tauri/gen/apple/build and the
-      # `vtool -show-build` output format.
       - name: Verify the .ipa
         run: |
           set -euo pipefail

@@ -1,0 +1,337 @@
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { getErrors } from '../platform/errorLog';
+import type { MediaAccess } from '../platform/storage';
+import type { Project } from '../project/schema';
+import { sampleProject } from '../project/sampleProject';
+import { defined } from '../project/testHelpers';
+import type { AudioOutput } from './audioOutput';
+import { MIX_BLOCK_FRAMES, type Mixer } from './mixer';
+import {
+  AHEAD_SECONDS,
+  createPreviewAudio,
+  type OpenMix,
+  type PreviewAudio,
+  START_LEAD_SECONDS,
+} from './previewAudio';
+
+/** The mix's sample rate. */
+const RATE = 48_000;
+
+/** One block handed to the fake output. */
+interface Scheduled {
+  /** The clock time it plays at. */
+  at: number;
+  /** Its length in frames. */
+  frames: number;
+}
+
+/** An `AudioOutput` whose clock the test moves, recording what is scheduled. */
+interface FakeOutput extends AudioOutput {
+  schedule: Mock<AudioOutput['schedule']>;
+  clear: Mock<AudioOutput['clear']>;
+  resume: Mock<AudioOutput['resume']>;
+  suspend: Mock<AudioOutput['suspend']>;
+  /** Every block scheduled since the last `clear`, in order. */
+  blocks: Scheduled[];
+  /** Moves the clock on. */
+  tick(seconds: number): void;
+}
+
+/**
+ * Makes a fake output whose clock starts at 10 s.
+ *
+ * @returns The output.
+ */
+function fakeOutput(): FakeOutput {
+  let clock = 10;
+  const blocks: Scheduled[] = [];
+  return {
+    blocks,
+    tick(seconds) {
+      clock += seconds;
+    },
+    now: () => clock,
+    schedule: vi.fn((left: Float32Array, _right: Float32Array, at: number) => {
+      blocks.push({ at, frames: left.length });
+    }),
+    clear: vi.fn(() => {
+      blocks.length = 0;
+    }),
+    resume: vi.fn(() => Promise.resolve(true)),
+    suspend: vi.fn(() => Promise.resolve()),
+    close: vi.fn(),
+  };
+}
+
+/** A mixer whose methods are mocks. */
+interface FakeMixer extends Mixer {
+  next: Mock<Mixer['next']>;
+  setSettings: Mock<Mixer['setSettings']>;
+  close: Mock<Mixer['close']>;
+}
+
+/**
+ * Makes a mixer of a 10 s mix that gives blocks of a constant at once.
+ *
+ * @param fromFrame - The frame it starts at.
+ * @returns The mixer.
+ */
+function fakeMixer(fromFrame: number): FakeMixer {
+  const total = 10 * RATE;
+  let position = fromFrame;
+  return {
+    get position() {
+      return position;
+    },
+    next: vi.fn((maxFrames = MIX_BLOCK_FRAMES) => {
+      if (position >= total) {
+        return Promise.resolve(null);
+      }
+      const frames = Math.min(maxFrames, total - position);
+      position += frames;
+      return Promise.resolve([
+        new Float32Array(frames).fill(0.1),
+        new Float32Array(frames).fill(0.1),
+      ]);
+    }),
+    setSettings: vi.fn(),
+    close: vi.fn(() => Promise.resolve()),
+  };
+}
+
+let output: FakeOutput;
+let mixers: FakeMixer[];
+let openMix: Mock<OpenMix>;
+let audio: PreviewAudio;
+const project = sampleProject();
+const rejections: unknown[] = [];
+const onRejection = (reason: unknown): void => {
+  rejections.push(reason);
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  process.on('unhandledRejection', onRejection);
+  output = fakeOutput();
+  mixers = [];
+  openMix = vi.fn((_project: Project, _access: ReadonlyMap<string, MediaAccess>, from: number) => {
+    const mixer = fakeMixer(from);
+    mixers.push(mixer);
+    return Promise.resolve<Mixer | null>(mixer);
+  });
+  audio = createPreviewAudio(output, openMix);
+  audio.setProject(project);
+});
+
+afterEach(async () => {
+  audio.dispose();
+  // A real turn of the event loop, after which any unhandled rejection has been reported.
+  await new Promise((resolve) => setImmediate(resolve));
+  process.off('unhandledRejection', onRejection);
+  vi.useRealTimers();
+  expect(rejections.splice(0)).toEqual([]);
+});
+
+/**
+ * Moves the output's clock and the timers on together, letting the pump run.
+ *
+ * @param seconds - How far.
+ */
+async function advance(seconds: number): Promise<void> {
+  output.tick(seconds);
+  await vi.advanceTimersByTimeAsync(seconds * 1000);
+}
+
+/**
+ * Tells how far ahead of the clock the scheduled sound reaches.
+ *
+ * @returns Seconds from now to the end of the last block.
+ */
+function ahead(): number {
+  const last = defined(output.blocks.at(-1));
+  return last.at + last.frames / RATE - output.now();
+}
+
+/**
+ * Checks that the scheduled blocks follow one another with no gap or overlap, each at the clock
+ * time its first frame belongs at, counted from the first block.
+ */
+function expectContiguous(): void {
+  const first = defined(output.blocks[0]);
+  let frames = 0;
+  for (const block of output.blocks) {
+    expect(block.at).toBeCloseTo(first.at + frames / RATE, 9);
+    frames += block.frames;
+  }
+}
+
+describe('createPreviewAudio', () => {
+  it('schedules blocks one after another from just after now, and keeps sound ahead', async () => {
+    await audio.start(2);
+    expect(openMix).toHaveBeenCalledWith(project, expect.any(Map), 2 * RATE);
+    expect(defined(output.blocks[0]).at).toBeCloseTo(10 + START_LEAD_SECONDS, 9);
+    expect(ahead()).toBeGreaterThanOrEqual(AHEAD_SECONDS);
+    for (let i = 0; i < 30; i++) {
+      await advance(0.1);
+      expect(ahead()).toBeGreaterThanOrEqual(0.5);
+    }
+    expectContiguous();
+    // Each block's time is counted from the start, not summed, so 30 steps leave no drift.
+    const last = defined(output.blocks.at(-1));
+    const framesBefore = output.blocks.slice(0, -1).reduce((sum, b) => sum + b.frames, 0);
+    expect(last.at).toBe(10 + START_LEAD_SECONDS + framesBefore / RATE);
+  });
+
+  it('never runs two blocks of the mixer at once', async () => {
+    const mixer = fakeMixer(2 * RATE);
+    let running = 0;
+    let most = 0;
+    const next = mixer.next.getMockImplementation();
+    mixer.next.mockImplementation(async (frames) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      running -= 1;
+      return defined(next)(frames);
+    });
+    openMix.mockResolvedValue(mixer);
+    void audio.start(2);
+    for (let i = 0; i < 20; i++) {
+      await advance(0.05);
+    }
+    expect(most).toBe(1);
+  });
+
+  it('tells the time heard: none before the first block, then from the start time on', async () => {
+    let open: (mixer: Mixer) => void = () => undefined;
+    openMix.mockReturnValue(
+      new Promise<Mixer>((resolve) => {
+        open = resolve;
+      }),
+    );
+    expect(audio.position()).toBeNull();
+    const started = audio.start(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(audio.position()).toBeNull();
+    open(fakeMixer(2 * RATE));
+    await started;
+    // The first block plays a lead after now; until then the time heard is the start time.
+    expect(audio.position()).toBe(2);
+    await advance(START_LEAD_SECONDS + 0.3);
+    expect(audio.position()).toBeCloseTo(2.3, 9);
+  });
+
+  it('stops: clears the output, closes the mixer and tells no time', async () => {
+    await audio.start(2);
+    await advance(0.2);
+    audio.stop();
+    expect(output.clear).toHaveBeenCalled();
+    expect(defined(mixers[0]).close).toHaveBeenCalled();
+    expect(audio.position()).toBeNull();
+    const calls = output.schedule.mock.calls.length;
+    await advance(1);
+    expect(output.schedule.mock.calls.length).toBe(calls);
+  });
+
+  it('changes only the settings when only the mix changes, with no gap', async () => {
+    await audio.start(2);
+    await advance(0.3);
+    const mix = { ...project.mix, music: 0.5, duck: false };
+    audio.setProject({ ...project, mix });
+    expect(defined(mixers[0]).setSettings).toHaveBeenCalledWith(mix);
+    for (let i = 0; i < 5; i++) {
+      await advance(0.1);
+    }
+    expect(openMix).toHaveBeenCalledTimes(1);
+    expect(output.clear).not.toHaveBeenCalled();
+    expectContiguous();
+  });
+
+  it('rebuilds the mix from the time heard when anything else changes', async () => {
+    await audio.start(2);
+    await advance(1);
+    // The clock is 11 s; the start was anchored at 10.05 s, so 2.95 s is heard.
+    expect(audio.position()).toBeCloseTo(2.95, 9);
+    audio.setProject({ ...project, music: [] });
+    expect(output.clear).toHaveBeenCalled();
+    expect(defined(mixers[0]).close).toHaveBeenCalled();
+    // The new mix starts where the time heard will be when its first block plays.
+    expect(audio.position()).toBeCloseTo(2.95, 9);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(openMix.mock.calls[1]?.[2]).toBe(Math.round((2.95 + START_LEAD_SECONDS) * RATE));
+    expect(defined(output.blocks[0]).at).toBeCloseTo(11 + START_LEAD_SECONDS, 9);
+    expectContiguous();
+    await advance(0.5);
+    expect(audio.position()).toBeCloseTo(3.45, 9);
+  });
+
+  it('holds and releases the output', async () => {
+    await audio.start(2);
+    audio.hold();
+    expect(output.suspend).toHaveBeenCalledTimes(1);
+    audio.release();
+    expect(output.resume).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up, telling no time, when the device refuses to start the sound', async () => {
+    const before = getErrors().length;
+    output.resume.mockResolvedValue(false);
+    await audio.start(2);
+    expect(audio.position()).toBeNull();
+    expect(openMix).not.toHaveBeenCalled();
+    expect(getErrors().length).toBe(before + 1);
+  });
+
+  it('gives up within a second when the device never answers', async () => {
+    const before = getErrors().length;
+    output.resume.mockReturnValue(new Promise<boolean>(() => undefined));
+    let settled = false;
+    void audio.start(2).then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(settled).toBe(true);
+    expect(audio.position()).toBeNull();
+    expect(getErrors().length).toBe(before + 1);
+  });
+
+  it('stops and records the error when decoding fails', async () => {
+    const before = getErrors().length;
+    const mixer = fakeMixer(2 * RATE);
+    const next = defined(mixer.next.getMockImplementation());
+    mixer.next.mockImplementation((frames) =>
+      mixer.position >= 2 * RATE + 3 * MIX_BLOCK_FRAMES
+        ? Promise.reject(new Error('Decoding failed'))
+        : next(frames),
+    );
+    openMix.mockResolvedValue(mixer);
+    await audio.start(2);
+    expect(audio.position()).toBeNull();
+    expect(mixer.close).toHaveBeenCalled();
+    expect(output.clear).toHaveBeenCalled();
+    expect(getErrors().at(-1)?.message).toContain('Decoding failed');
+    expect(getErrors().length).toBe(before + 1);
+    await advance(1);
+    expect(mixer.next).toHaveBeenCalledTimes(4);
+  });
+
+  it('schedules nothing from a start that was stopped while it opened the mix', async () => {
+    let open: (mixer: Mixer) => void = () => undefined;
+    openMix.mockReturnValue(
+      new Promise<Mixer>((resolve) => {
+        open = resolve;
+      }),
+    );
+    const started = audio.start(2);
+    await vi.advanceTimersByTimeAsync(0);
+    audio.stop();
+    const mixer = fakeMixer(2 * RATE);
+    open(mixer);
+    await started;
+    await advance(1);
+    expect(output.schedule).not.toHaveBeenCalled();
+    expect(mixer.close).toHaveBeenCalled();
+    expect(audio.position()).toBeNull();
+  });
+});

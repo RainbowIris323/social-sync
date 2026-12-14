@@ -35,7 +35,8 @@ function channelsOf(sample: AudioSample, from: number, to: number): Float32Array
  * Opens a reader of a sound track from one media time to another. Its first frame is the sound at
  * `sourceStart` (one time origin with the picture: media time t is presentation timestamp t), and
  * each later frame follows at 48 kHz, converted from the track's own rate and channels. Decoding
- * starts at the first read and runs only as far as reads need; a decoding error rejects the read.
+ * starts when the reader opens, not at the first read, and goes on as reads need more; a decoding
+ * error rejects the read.
  *
  * @param track - The sound track.
  * @param sourceStart - Where to start, in media seconds.

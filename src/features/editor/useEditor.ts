@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { type AudioOutput, createWebAudioOutput } from '../../engine/audioOutput';
+import { detectCapabilities } from '../../engine/capabilities';
 import { renderPoster } from '../../engine/poster';
+import { createPreviewAudio, type PreviewAudio } from '../../engine/previewAudio';
 import {
   createPreviewPlayer,
   type PreviewPlayer,
@@ -139,7 +142,8 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
 /**
  * Opens a project for editing: loads and validates it (repairing rounding errors, which it notes
  * in the diagnostics log), drops media nothing uses (not an undo step) and sweeps their stored files, finds each media file (again for media added later),
- * creates the preview player and keeps it in step, saves as it is edited, and renders the poster
+ * creates the preview player (with the mixed sound, where the web view has Web Audio and an
+ * `AudioDecoder`) and keeps it in step, saves as it is edited, and renders the poster
  * again when the editor closes.
  *
  * @param projectId - The project.
@@ -190,16 +194,22 @@ export function useEditor(
     latest.current = { project, saved: gestureStart ?? project, media };
   }, [project, gestureStart, media]);
 
-  // Load the project, then make the player.
+  // Load the project, then make the player, with the mixed sound where the web view can play it.
   useEffect(() => {
     // An object, not a variable, so the checks after each await read its current value.
-    const run: { cancelled: boolean; player: PreviewPlayer | null } = {
-      cancelled: false,
-      player: null,
-    };
+    const run: {
+      cancelled: boolean;
+      player: PreviewPlayer | null;
+      output: AudioOutput | null;
+      audio: PreviewAudio | null;
+    } = { cancelled: false, player: null, output: null, audio: null };
     void (async () => {
       try {
-        const parsed = parseProject(await storage.loadProject(projectId));
+        const [file, caps] = await Promise.all([
+          storage.loadProject(projectId),
+          detectCapabilities().catch(() => null),
+        ]);
+        const parsed = parseProject(file);
         if (run.cancelled) {
           return;
         }
@@ -214,7 +224,10 @@ export function useEditor(
           );
         }
         const loaded = withoutUnusedMedia(parsed.project);
-        run.player = createPreviewPlayer();
+        // Without an AudioDecoder most sound cannot be decoded: the clips' own elements play it.
+        run.output = caps?.audioDecoderPresent ? createWebAudioOutput() : null;
+        run.audio = run.output && createPreviewAudio(run.output);
+        run.player = createPreviewPlayer({ audio: run.audio });
         setPlayer(run.player);
         dispatch({ type: 'load', project: loaded });
         const keep = loaded.media.flatMap((m) =>
@@ -235,6 +248,8 @@ export function useEditor(
     return () => {
       run.cancelled = true;
       run.player?.dispose();
+      run.audio?.dispose();
+      run.output?.close();
     };
   }, [projectId, storage]);
 
@@ -278,11 +293,13 @@ export function useEditor(
     }
     return result;
   }, [media]);
+  const access = useMemo(() => accessOf(media), [media]);
   useEffect(() => {
     if (!player) {
       return;
     }
     player.setSources(sources);
+    player.setAccess(access);
     // Release the images the player no longer has.
     for (const [id, status] of shown.current) {
       if (media.get(id) !== status) {
@@ -290,7 +307,7 @@ export function useEditor(
       }
     }
     shown.current = media;
-  }, [player, sources, media]);
+  }, [player, sources, access, media]);
 
   // When the editor closes: release the images and render the poster again.
   useEffect(() => {

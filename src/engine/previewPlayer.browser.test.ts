@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { displaySize } from '../project/geometry';
 import { ABOVE_HEAD_SLOT } from '../project/layout';
 import { defaultReframe } from '../project/reframe';
 import { MIX_DEFAULTS, type MediaEntry, type Project } from '../project/schema';
 import { defined } from '../project/testHelpers';
+import type { PreviewAudio } from './previewAudio';
 import { createPreviewPlayer, type PreviewPlayer, type PreviewSource } from './previewPlayer';
 
 type Rgb = readonly [number, number, number];
@@ -80,12 +81,12 @@ let canvas: HTMLCanvasElement | null = null;
  * @param project - The project.
  * @returns The player.
  */
-function playerFor(project: Project): PreviewPlayer {
+function playerFor(project: Project, audio: PreviewAudio | null = null): PreviewPlayer {
   canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1920;
   document.body.append(canvas);
-  player = createPreviewPlayer();
+  player = createPreviewPlayer({ audio });
   player.attach(canvas);
   player.setProject(project);
   player.setSources(sourcesOf(project));
@@ -332,5 +333,119 @@ describe('the preview player', () => {
       added.mockRestore();
       removed.mockRestore();
     }
+  });
+});
+
+/** A preview audio whose methods are mocks, telling a time that runs at a given rate. */
+interface FakeAudio extends PreviewAudio {
+  start: Mock<PreviewAudio['start']>;
+  stop: Mock<PreviewAudio['stop']>;
+  setAccess: Mock<PreviewAudio['setAccess']>;
+  /** The last time `position` told, or `null`. */
+  told: number | null;
+}
+
+/**
+ * Makes a fake preview audio. Once started, its time runs from the start time at `rate` times
+ * the wall clock, unless it is `silent`.
+ *
+ * @param rate - How fast its time runs.
+ * @param silent - Whether it never tells a time, as when no sound could start.
+ * @returns The fake.
+ */
+function fakeAudio(rate: number, silent = false): FakeAudio {
+  let started: { time: number; at: number } | null = null;
+  const fake: FakeAudio = {
+    told: null,
+    setProject: vi.fn(),
+    setAccess: vi.fn(),
+    start: vi.fn((time: number) => {
+      started = { time, at: performance.now() };
+      return Promise.resolve();
+    }),
+    stop: vi.fn(() => {
+      started = null;
+    }),
+    hold: vi.fn(),
+    release: vi.fn(),
+    position: () => {
+      fake.told =
+        silent || started === null
+          ? null
+          : started.time + ((performance.now() - started.at) / 1000) * rate;
+      return fake.told;
+    },
+    dispose: vi.fn(),
+  };
+  return fake;
+}
+
+describe('the preview player with mixed sound', () => {
+  it('follows the time of the sound', async () => {
+    const audio = fakeAudio(1);
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]), audio);
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    await p.play();
+    expect(audio.start).toHaveBeenCalledWith(0);
+    await sleep(500);
+    // The playhead is the time the sound last told, not a sum of wall-clock steps.
+    const { time } = p.getSnapshot();
+    expect(time).toBe(audio.told);
+    expect(time).toBeGreaterThan(0.3);
+    expect(time).toBeLessThan(0.7);
+    p.pause();
+  });
+
+  it('runs on the wall clock while the sound tells no time', async () => {
+    const audio = fakeAudio(1, true);
+    const p = playerFor(projectOf([{ media: BANDS, start: 0, end: 1 }]), audio);
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    const started = p.play();
+    await sleep(500);
+    await started;
+    expect(p.getSnapshot().time).toBeGreaterThan(0.3);
+    expect(p.getSnapshot().time).toBeLessThan(0.7);
+    p.pause();
+  });
+
+  it('stops the sound on pause, and starts it again at the new time on a seek', async () => {
+    const audio = fakeAudio(1);
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]), audio);
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    await p.play();
+    p.seek(1);
+    expect(audio.stop).toHaveBeenCalledTimes(1);
+    expect(audio.start).toHaveBeenLastCalledWith(1);
+    p.pause();
+    expect(audio.stop).toHaveBeenCalledTimes(2);
+    p.seek(0.5);
+    expect(audio.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('mutes every video when the sound is mixed', async () => {
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]), fakeAudio(1));
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    await p.play();
+    await sleep(200);
+    const videos = [...document.querySelectorAll('video')];
+    expect(videos.length).toBeGreaterThan(0);
+    expect(videos.every((video) => video.muted)).toBe(true);
+    p.pause();
+  });
+
+  it("plays the current clip's own sound when there is no mixed sound", async () => {
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]));
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    await p.play();
+    await sleep(200);
+    const videos = [...document.querySelectorAll('video')];
+    expect(videos).toHaveLength(1);
+    expect(defined(videos[0]).muted).toBe(false);
+    p.pause();
   });
 });

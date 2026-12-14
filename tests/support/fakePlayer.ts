@@ -11,6 +11,7 @@ export interface FakePlayer extends PreviewPlayer {
   attach: Mock<PreviewPlayer['attach']>;
   setProject: Mock<PreviewPlayer['setProject']>;
   setSources: Mock<PreviewPlayer['setSources']>;
+  setAccess: Mock<PreviewPlayer['setAccess']>;
   play: Mock<PreviewPlayer['play']>;
   pause: Mock<PreviewPlayer['pause']>;
   seek: Mock<PreviewPlayer['seek']>;
@@ -56,6 +57,7 @@ export function fakePlayer(): FakePlayer {
       update({ duration: totalDuration(project.segments) });
     }),
     setSources: vi.fn(),
+    setAccess: vi.fn(),
     play: vi.fn(() => {
       update({ playing: true });
       return Promise.resolve();

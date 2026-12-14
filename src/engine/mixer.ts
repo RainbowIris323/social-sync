@@ -13,7 +13,8 @@ export interface Mixer {
   /** The frame the next block starts at. */
   readonly position: number;
   /**
-   * Mixes the next block. Calls must not overlap.
+   * Mixes the next block. Calls must not overlap. After a call rejects, the mixer is left
+   * inconsistent and only {@link Mixer.close} may be called.
    *
    * @param maxFrames - The longest block wanted; {@link MIX_BLOCK_FRAMES} unless given.
    * @returns The block's left and right channels, at most `maxFrames` long, or `null` at the end
@@ -59,6 +60,10 @@ type Bus = Record<MixGroup, [Float32Array, Float32Array]>;
  * @param args - The parts, from `mixParts`; the sound track of each media they name (a media
  *   without one is silent); the settings; the mix's length in frames; and the frame to start at
  *   (0 unless given), from which a part already playing is decoded from the matching media time.
+ *   Near its start, a mixer started at a later frame is not sample-identical to one started at 0:
+ *   the ducker starts with no knowledge of the voice before that frame, and a part's media time is
+ *   rounded to a source frame. That is fine for the preview, which starts anywhere; the export
+ *   starts at 0.
  * @returns The mixer; the caller closes it.
  */
 export function createMixer(args: {

@@ -100,29 +100,44 @@ async function openVideo(
 }
 
 /**
- * Opens one sound file: finds its sound track, when this device can decode it. No video track is
- * looked for, so a cover picture in the file is never mistaken for a video.
+ * Opens the sound of one media: finds its primary sound track, when this device can decode it.
+ * No video track is looked for, so a cover picture in a sound file is never mistaken for a video.
  *
  * @param media - The media entry.
  * @param input - The opened input.
  * @returns The sound track, or `null` when there is none this device can decode.
  * @throws Error naming the file when it cannot be read.
  */
-async function openSound(media: MediaEntry, input: Input): Promise<InputAudioTrack | null> {
+export async function openSound(media: MediaEntry, input: Input): Promise<InputAudioTrack | null> {
   let sound: InputAudioTrack | null;
   try {
     sound = await input.getPrimaryAudioTrack();
   } catch (error) {
     if (error instanceof UnsupportedInputFormatError) {
+      const formats = media.kind === 'audio' ? 'an MP3 or M4A' : 'an MP4, MOV or WebM';
       throw new Error(
-        `"${media.name}" is not in a format Social Sync can read. Use an MP3 or M4A file.`,
+        `"${media.name}" is not in a format Social Sync can read. Use ${formats} file.`,
         { cause: error },
       );
     }
     throw failure(`Reading "${media.name}"`, error);
   }
-  // Sound this device cannot decode is left out: the music is silent rather than the export failing.
+  // Sound this device cannot decode is left out: the media is silent rather than the mix failing.
   return sound && (await sound.canDecode()) ? sound : null;
+}
+
+/**
+ * Lists the media a mix part can name: each clip's, each unmuted overlay's and each music item's.
+ *
+ * @param project - The project.
+ * @returns Their media ids.
+ */
+export function soundingMedia(project: Project): Set<string> {
+  return new Set([
+    ...project.segments.map((segment) => segment.mediaId),
+    ...project.overlays.filter((overlay) => !overlay.muted).map((overlay) => overlay.mediaId),
+    ...project.music.map((item) => item.mediaId),
+  ]);
 }
 
 /**
@@ -145,10 +160,7 @@ export async function openMedia(
   const used = new Set(
     [...project.segments, ...project.overlays, ...project.music].map((item) => item.mediaId),
   );
-  const sounding = new Set([
-    ...project.segments.map((segment) => segment.mediaId),
-    ...project.overlays.filter((overlay) => !overlay.muted).map((overlay) => overlay.mediaId),
-  ]);
+  const sounding = soundingMedia(project);
   const opened: OpenedMedia = { videos: new Map(), sounds: new Map(), images: new Map() };
   for (const media of project.media.filter((m) => used.has(m.id))) {
     const file = access.get(media.id);
@@ -182,6 +194,16 @@ export async function openMedia(
 }
 
 /**
+ * Finds the range of a sound track: from its first timestamp to its end.
+ *
+ * @param track - The sound track.
+ * @returns The range, in seconds.
+ */
+export async function soundRange(track: InputAudioTrack): Promise<{ start: number; end: number }> {
+  return { start: await track.getFirstTimestamp(), end: await track.computeDuration() };
+}
+
+/**
  * Finds the range of each sound track: from its first timestamp to its end.
  *
  * @param sounds - The sound tracks, by media id.
@@ -192,10 +214,7 @@ export async function soundRanges(
 ): Promise<Map<string, { start: number; end: number }>> {
   const ranges = new Map<string, { start: number; end: number }>();
   for (const [mediaId, track] of sounds) {
-    ranges.set(mediaId, {
-      start: await track.getFirstTimestamp(),
-      end: await track.computeDuration(),
-    });
+    ranges.set(mediaId, await soundRange(track));
   }
   return ranges;
 }

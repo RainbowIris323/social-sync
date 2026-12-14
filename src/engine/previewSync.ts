@@ -113,7 +113,10 @@ export interface PlaybackTarget {
   mediaId: string;
   /** The time in the media, in seconds. */
   sourceTime: number;
-  /** Whether its sound is heard: only the Video row's current clip is. */
+  /**
+   * Whether its element is heard when the preview has no mixed sound (no Web Audio or no
+   * `AudioDecoder`): only the Video row's current clip is. With mixed sound every element is muted.
+   */
   audible: boolean;
 }
 
@@ -122,7 +125,7 @@ export interface PlaybackTarget {
  *
  * @param project - The project.
  * @param time - The timeline time, in seconds; a time at or past the end holds the last frame.
- * @returns `active`: the current clip, with sound, then each active video overlay, lowest layer
+ * @returns `active`: the current clip, audible, then each active video overlay, lowest layer
  * first. `upcoming`: video overlays starting within `PREROLL_SECONDS`, then the next clip when it
  * starts within `PREROLL_SECONDS` and comes from another media, each at its first source time.
  */

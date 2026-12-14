@@ -34,10 +34,14 @@ This was the milestone's main technical risk.
   `grants.json` and allows it in the asset-protocol scope. Every command that
   takes a linked path refuses one that is not in the registry
   (`not-granted`), and re-allows a granted one in the scope after a restart.
-  Project and media ids are 1–64 characters of `[A-Za-z0-9-]`, checked before
+  A registry that cannot be read refuses every linked path; one that cannot be
+  parsed is moved aside to `grants.json.bad` when the next file is picked,
+  rather than overwritten. Project and media ids are 1–64 characters of `[A-Za-z0-9-]`, checked before
   they touch the file system.
 - **Project files are written atomically**: to `<id>.json.tmp`, synced, then
   renamed over the old file, so a crash leaves the old project or the new one.
+  Writes to the same file, and the steps of one media copy, take turns under a
+  lock per file, so two at once cannot tear it.
 - A **developer storage check** (`#storage`) imports a file and checks five
   ways of reading it: a range request for the first 16 bytes, one for the last
   16, a `<video>` element seeking to 80 %, and Mediabunny decoding a frame at

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { simAccess } from '../../../tests/support/simAccess';
 import type { MediaAccess } from '../../platform/storage';
 import { type CheckResult, runStorageChecks } from './storageChecks';
@@ -16,6 +16,44 @@ async function collect(access: MediaAccess): Promise<CheckResult[]> {
   }
   return results;
 }
+
+/** What a stubbed body stream saw of its reader. */
+interface BodyUse {
+  /** How many chunks were pulled from it. */
+  pulls: number;
+  /** Whether it was cancelled. */
+  cancelled: boolean;
+}
+
+/**
+ * Makes a 4 MiB response body, as a web view that drops `Range` would send the whole file, that
+ * records whether anything read or cancelled it. Nothing is pulled until someone reads.
+ *
+ * @param use - Updated as the body is read or cancelled.
+ * @returns The body.
+ */
+function wholeFileBody(use: BodyUse): ReadableStream<Uint8Array> {
+  const chunks = 64;
+  return new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        use.pulls += 1;
+        controller.enqueue(new Uint8Array(64 * 1024));
+        if (use.pulls === chunks) {
+          controller.close();
+        }
+      },
+      cancel() {
+        use.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const IDS = ['range-head', 'range-tail', 'video-element', 'mediabunny-url', 'mediabunny-ipc'];
 
@@ -39,5 +77,27 @@ describe('runStorageChecks', () => {
     expect(results.map((result) => result.id)).toEqual(IDS);
     expect(results[0]?.ok).toBe(false);
     expect(results[0]?.detail).toContain('404');
+  });
+
+  it('fails range-head without reading the body when the range is ignored', async () => {
+    const use: BodyUse = { pulls: 0, cancelled: false };
+    // Kept out of the shared asset simulator, whose log another test file checks for ranges.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(new Response(wholeFileBody(use), { status: 200 })),
+    );
+    const access: MediaAccess = {
+      url: '/no-range/landscape.mp4',
+      sizeBytes: 4 * 1024 * 1024,
+      transport: 'url',
+      read: () => Promise.reject(new Error('not used')),
+    };
+
+    const checks = runStorageChecks(access);
+    const first = await checks.next();
+    await checks.return(undefined);
+
+    expect(first.value).toMatchObject({ id: 'range-head', ok: false });
+    expect((first.value as CheckResult).detail).toContain('200');
+    expect(use).toEqual({ pulls: 0, cancelled: true });
   });
 });

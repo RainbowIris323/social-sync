@@ -49,7 +49,8 @@ function messageOf(error: unknown): string {
  * @param first - The first byte.
  * @param last - The last byte.
  * @returns The `Content-Range` header and the bytes received.
- * @throws Error naming the status when it is not `206`.
+ * @throws Error naming the status when it is not `206`. The body of such a response is cancelled
+ *   unread: a web view that ignored `Range` would be sending the whole video.
  */
 async function fetchRange(
   access: MediaAccess,
@@ -59,10 +60,11 @@ async function fetchRange(
   const response = await fetch(access.url, {
     headers: { Range: `bytes=${String(first)}-${String(last)}` },
   });
-  const bytes = (await response.arrayBuffer()).byteLength;
   if (response.status !== 206) {
+    await response.body?.cancel().catch(() => undefined);
     throw new Error(`Expected HTTP 206 Partial Content, got HTTP ${String(response.status)}.`);
   }
+  const bytes = (await response.arrayBuffer()).byteLength;
   return { contentRange: response.headers.get('Content-Range') ?? '(none)', bytes };
 }
 

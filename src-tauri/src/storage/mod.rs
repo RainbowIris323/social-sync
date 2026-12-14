@@ -15,9 +15,11 @@ pub mod media;
 pub mod projects;
 
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The longest id accepted, in characters.
 pub const MAX_ID_LEN: usize = 64;
@@ -106,9 +108,43 @@ pub fn validate_id(id: &str) -> Result<()> {
     }
 }
 
-/// Writes a file atomically: the bytes go to `<path>.tmp`, which is synced to disk and then
-/// renamed over `path`, so a crash leaves either the old file or the new one, never half of one.
-pub(crate) fn write_atomically(path: &Path, bytes: &[u8], action: &str) -> Result<()> {
+/// One lock per file being written, so two writes to the same file never interleave while
+/// writes to different files (a project save during a long media copy) never wait for each other.
+/// An entry lives only while some thread holds or waits for it.
+static PATH_LOCKS: Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+
+/// Runs `work` while holding the write lock for `key`, a path naming the file being changed.
+///
+/// Every writer of a file must use the same key for it. A lock is never held while waiting for
+/// another, so locks cannot deadlock.
+pub(crate) fn with_path_lock<T>(key: &Path, work: impl FnOnce() -> T) -> T {
+    // A poisoned lock only means another writer panicked; the map and files are still whole.
+    let lock = PATH_LOCKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(key.to_path_buf())
+        .or_default()
+        .clone();
+    let result = {
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        work()
+    };
+    let mut locks = PATH_LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
+    drop(lock);
+    // Clones are only made under the map lock, which is held here, so a count of one means no
+    // other thread holds or waits for this entry.
+    if locks
+        .get(key)
+        .is_some_and(|entry| Arc::strong_count(entry) == 1)
+    {
+        locks.remove(key);
+    }
+    result
+}
+
+/// Writes `bytes` to `<path>.tmp`, syncs it and renames it over `path`. The caller holds the
+/// path's lock.
+fn replace_file(path: &Path, bytes: &[u8], action: &str) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| StorageError::new(ErrorCode::Io, format!("{action} failed: no folder.")))?;
@@ -129,6 +165,40 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8], action: &str) -> Resul
         return Err(StorageError::io(action, &error));
     }
     Ok(())
+}
+
+/// Writes a file atomically: the bytes go to `<path>.tmp`, which is synced to disk and then
+/// renamed over `path`, so a crash leaves either the old file or the new one, never half of one.
+/// Writes to the same path take turns (see [`with_path_lock`]).
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8], action: &str) -> Result<()> {
+    with_path_lock(path, || replace_file(path, bytes, action))
+}
+
+/// Reads a file, changes it and writes it back atomically, with no other write to the same path
+/// in between. `change` gets the current bytes, or `None` when the file does not exist, and
+/// returns the new bytes, or `None` to leave the file as it is. Any read failure other than a
+/// missing file stops the update before `change` runs.
+pub(crate) fn update_atomically(
+    path: &Path,
+    action: &str,
+    change: impl FnOnce(Option<Vec<u8>>) -> Result<Option<Vec<u8>>>,
+) -> Result<()> {
+    with_path_lock(path, || {
+        let current = match fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(StorageError::new(
+                    ErrorCode::Io,
+                    format!("{action} failed: {error}"),
+                ));
+            }
+        };
+        match change(current)? {
+            Some(bytes) => replace_file(path, &bytes, action),
+            None => Ok(()),
+        }
+    })
 }
 
 /// Removes a file, treating a file that is already gone as removed.

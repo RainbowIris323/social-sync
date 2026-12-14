@@ -1,6 +1,9 @@
 //! Project documents and their posters.
 
-use super::{ErrorCode, Result, StorageError, remove_if_present, validate_id, write_atomically};
+use super::{
+    ErrorCode, Result, StorageError, remove_if_present, update_atomically, validate_id,
+    write_atomically,
+};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::fs;
@@ -163,22 +166,33 @@ pub fn save(root: &Path, id: &str, json: &str) -> Result<()> {
     write_atomically(&path, json.as_bytes(), "Saving the project")
 }
 
-/// Changes a project's `name` field and nothing else, atomically. Fails with `invalid-json` when
+/// Changes a project's `name` field and nothing else, atomically and with no other write to the
+/// file in between. Fails with `not-found` when there is no such project and `invalid-json` when
 /// the file is not a JSON object.
 pub fn rename(root: &Path, id: &str, name: &str) -> Result<()> {
+    const ACTION: &str = "Renaming the project";
     let path = project_path(root, id)?;
-    let text = load(root, id)?;
-    let mut project = parse_object(&text).ok_or_else(|| {
-        StorageError::new(
-            ErrorCode::InvalidJson,
-            "The project could not be renamed: its file cannot be read.",
-        )
-    })?;
-    project.insert("name".to_string(), Value::String(name.to_string()));
-    let json = serde_json::to_string(&project).map_err(|e| {
-        StorageError::new(ErrorCode::Io, format!("Renaming the project failed: {e}"))
-    })?;
-    write_atomically(&path, json.as_bytes(), "Renaming the project")
+    update_atomically(&path, ACTION, |current| {
+        let current = current.ok_or_else(|| {
+            StorageError::new(
+                ErrorCode::NotFound,
+                format!("{ACTION} failed: the file is missing."),
+            )
+        })?;
+        let mut project = match serde_json::from_slice(&current) {
+            Ok(Value::Object(project)) => project,
+            _ => {
+                return Err(StorageError::new(
+                    ErrorCode::InvalidJson,
+                    "The project could not be renamed: its file cannot be read.",
+                ));
+            }
+        };
+        project.insert("name".to_string(), Value::String(name.to_string()));
+        serde_json::to_vec(&project)
+            .map(Some)
+            .map_err(|e| StorageError::new(ErrorCode::Io, format!("{ACTION} failed: {e}")))
+    })
 }
 
 /// Removes a project's file, its poster and its `media/<id>/` folder. Parts that are already gone
@@ -339,5 +353,60 @@ mod tests {
         assert!(project_file(dir.path(), "p2").exists());
         // Deleting again is not an error.
         delete(dir.path(), "p1").unwrap();
+    }
+
+    #[test]
+    fn concurrent_saves_and_renames_leave_a_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // Large enough that an interleaved write would show as a torn file.
+        let pad = "x".repeat(64 * 1024);
+        save(
+            root,
+            "p1",
+            &format!(r#"{{"id":"p1","name":"start","pad":"{pad}"}}"#),
+        )
+        .unwrap();
+        let mut names = vec!["start".to_string()];
+        let outcomes: Vec<_> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|thread| {
+                    let pad = &pad;
+                    scope.spawn(move || {
+                        (0..25)
+                            .map(|round| {
+                                let name = format!("t{thread}-r{round}");
+                                let outcome = if thread % 2 == 0 {
+                                    let json =
+                                        format!(r#"{{"id":"p1","name":"{name}","pad":"{pad}"}}"#);
+                                    save(root, "p1", &json)
+                                } else {
+                                    rename(root, "p1", &name)
+                                };
+                                (name, outcome)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap())
+                .collect()
+        });
+        for (name, outcome) in outcomes {
+            assert_eq!(outcome, Ok(()), "{name}");
+            names.push(name);
+        }
+        let text = load(root, "p1").unwrap();
+        let project: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(project["id"], "p1");
+        assert_eq!(project["pad"], pad.as_str());
+        assert!(names.iter().any(|name| project["name"] == name.as_str()));
+        let leftovers: Vec<_> = fs::read_dir(root.join("projects"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(leftovers, ["p1.json"]);
     }
 }

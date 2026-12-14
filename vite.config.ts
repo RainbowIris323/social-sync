@@ -6,6 +6,8 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react()],
+  // Pre-bundle the export add-on so the dev server does not reload the page on the first export.
+  optimizeDeps: { include: ['mediabunny', '@mediabunny/aac-encoder'] },
   // Keep Vite from hiding Rust compiler errors.
   clearScreen: false,
   // Tauri expects a fixed port.

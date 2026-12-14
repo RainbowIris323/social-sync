@@ -151,7 +151,11 @@ function ClipDetails(props: { withTitle: boolean }): JSX.Element {
   if (selection?.track === 'music') {
     return (
       <>
-        <MusicPanel id={selection.id} title={props.withTitle ? details.title : null} />
+        <MusicPanel
+          key={selection.id}
+          id={selection.id}
+          title={props.withTitle ? details.title : null}
+        />
         {actions}
         {hint}
       </>

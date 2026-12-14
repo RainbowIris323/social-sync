@@ -1,4 +1,4 @@
-import { type JSX, useId, useState } from 'react';
+import { type JSX, useEffect, useId, useRef, useState } from 'react';
 import { MUSIC_FADE_SECONDS } from '../../../project/schema';
 import { formatTime } from '../../common/format';
 import { Switch } from '../../common/Switch';
@@ -33,7 +33,9 @@ function FadeSwitch(props: {
  * The details of the selected music item for the clip panel: the file's name and length, the
  * credit that goes into the description, and the Fade in and Fade out switches. Split and Delete
  * are the clip panel's own. A typed credit is kept as a draft and is one undo step, made when the
- * field loses the focus. If the item or its file is gone (an Undo elsewhere), it shows what it can.
+ * field loses the focus or the panel goes away (closed with Escape, or another clip selected).
+ * Give it the item's id as its `key`, so that one item's draft never shows on another. If the
+ * item or its file is gone (an Undo elsewhere), it shows what it can.
  *
  * @param props - The music item's id, and the panel's title line (`null` where the inspector shows
  *   it in its own header).
@@ -44,9 +46,35 @@ export function MusicPanel(props: { id: string; title: string | null }): JSX.Ele
   const creditId = useId();
   /** What is typed in the credit field and not yet committed, or `null` when nothing is. */
   const [draft, setDraft] = useState<string | null>(null);
+  /** The draft as last typed, for a commit when the panel goes away. */
+  const typed = useRef<string | null>(null);
   const item = project.music.find((m) => m.id === props.id);
   const media = project.media.find((m) => m.id === item?.mediaId);
   const range = clipRange(project, { track: 'music', id: props.id });
+
+  /** Commits the typed credit, if any differs from the item's, as one undo step. */
+  const commit = (): void => {
+    const text = typed.current;
+    typed.current = null;
+    if (text !== null && item && text !== item.credit) {
+      dispatch({
+        type: 'edit',
+        action: { type: 'updateMusic', id: item.id, patch: { credit: text } },
+      });
+    }
+  };
+  const commitLatest = useRef(commit);
+  useEffect(() => {
+    commitLatest.current = commit;
+  });
+  // A draft still typed when the panel goes away is kept, not lost.
+  useEffect(
+    () => () => {
+      commitLatest.current();
+    },
+    [],
+  );
+
   if (!item || !range) {
     return <></>;
   }
@@ -78,12 +106,11 @@ export function MusicPanel(props: { id: string; title: string | null }): JSX.Ele
           rows={2}
           value={draft ?? item.credit}
           onChange={(event) => {
+            typed.current = event.target.value;
             setDraft(event.target.value);
           }}
           onBlur={() => {
-            if (draft !== null && draft !== item.credit) {
-              update({ credit: draft });
-            }
+            commit();
             setDraft(null);
           }}
         />

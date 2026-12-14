@@ -121,6 +121,36 @@ describe('MusicPanel', () => {
     expect(defined(current().music[0]).credit).toBe('Artist - Song');
   });
 
+  it('keeps a typed credit when the panel is closed with Escape, as one undo step', async () => {
+    const panel = await openPanel();
+    const field = within(panel).getByRole('textbox', { name: 'Credit, added to your description' });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: 'Artist - Song By' } });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Selected clip' })).not.toBeInTheDocument();
+    expect(defined(current().music[0]).credit).toBe('Artist - Song By');
+    fireEvent.click(undo());
+    expect(defined(current().music[0]).credit).toBe('Artist - Song');
+    expect(undo()).toBeDisabled();
+  });
+
+  it('keeps a typed credit when another music item is selected, which shows its own', async () => {
+    const project = sampleProjectWithMusic();
+    const first = defined(project.music[0]);
+    const second = { ...first, id: 'u2', start: 4, end: 5, sourceStart: 0, credit: 'Other - Tune' };
+    const panel = await openPanel({ ...project, music: [first, second] });
+    const field = within(panel).getByRole('textbox', { name: 'Credit, added to your description' });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: 'Artist - Song By' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Music: Other - Tune, / }));
+    expect(defined(current().music[0]).credit).toBe('Artist - Song By');
+    expect(defined(current().music[1]).credit).toBe('Other - Tune');
+    const shown = screen.getByRole('dialog', { name: 'Selected clip' });
+    expect(
+      within(shown).getByRole('textbox', { name: 'Credit, added to your description' }),
+    ).toHaveValue('Other - Tune');
+  });
+
   it('turns the fades off with 0 and on with 1.5 seconds, each one undo step', async () => {
     const panel = await openPanel();
     const fadeIn = within(panel).getByRole('switch', { name: 'Fade in' });

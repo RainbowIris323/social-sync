@@ -206,6 +206,7 @@ below, and add screenshots of anything that differs from the
 | New short from a 16:9 recording: Crop to fill, Fit with blur and Stacked each look right; dragging the windows works                                                                       | not yet run |
 | Timeline: select, scrub, split, trim both ends, delete, undo, redo with a finger                                                                                                           | not yet run |
 | Add a second video from the phone and move it earlier: the cut between the two files plays without a stall, with sound from both                                                           | not yet run |
+| Split a clip and delete the middle part: the jump cut inside one file plays without a stall                                                                                                | not yet run |
 | Overlay: add a video and a photo; set part, crop and credit; drag and resize on the preview                                                                                                | not yet run |
 | Two, then four video overlays at the same moment: all play in the preview and in the export; a fifth is refused with the message; "Bring forward" / "Send backward" change which is on top | not yet run |
 | Title and free text: add, restyle (Banner, Tape, Outline, Shadow), drag, resize                                                                                                            | not yet run |
@@ -239,7 +240,10 @@ requests (see [ADR 0006](../adr/0006-media-and-project-storage.md)). It stays
 - **Linked files on desktop.** On Windows a project links to the original
   files. Moving or renaming one shows "Missing file" until it is located again.
 - **Saving and sharing.** "Save copy" and "Show in folder" exist on desktop
-  only; "Share" appears only where the system can share files.
+  only; "Share" appears only where the system can share files. On a phone whose
+  web view cannot share files (this may include Android, which has not been run
+  on hardware), the finished video cannot be taken out of the app yet: the sheet
+  says so, and closing it discards the file.
 - **No keyboard seeking.** The playhead can be moved only by pointer, on the
   ruler or an empty part of a row.
 - **iPhone findings:** none yet; the checklist above has not been run.

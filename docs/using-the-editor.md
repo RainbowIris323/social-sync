@@ -27,7 +27,7 @@ a moment, and the copy uses as much space as the original.
 Formats that work are MP4, MOV and WebM with video your device can play. The
 safest choice is H.264, which nearly every phone and computer makes.
 
-Two messages you may see:
+Three messages you may see:
 
 - **"This device cannot decode the video's hevc codec. Convert it to H.264 (MP4)
   and try again."** Some phones record in HEVC (also called H.265), and some
@@ -37,6 +37,8 @@ Two messages you may see:
 - **"This is an HDR video. Its colours may look flatter here than in your
   gallery."** This is a warning, not a refusal. The video is used, but HDR
   colours are squeezed into normal ones, so they can look duller.
+- **"This video is too short to use. Choose one at least 0.2 seconds long."** No
+  clip or overlay can be shorter than that.
 
 You may also be told that a video has no sound, or that the device cannot read
 its sound. Either way the video is still used, and the export is silent where
@@ -92,6 +94,10 @@ above the speaker's head. Press **Overlay**, then **Choose a video or image**
 - **Crop** to the slot: drag to move the crop and use the zoom to change it.
 - **Source credit**: who made the clip or image. It shows at the bottom left of
   the overlay, and it goes into your description when you export.
+
+Overlay clips play without their sound, in the preview and in the export: the
+sheet says so for a video. The sound your short carries is the sound of the
+clips on the Video row.
 
 Press **Add to slot** to place it. An overlay plays where the playhead is and
 for as long as the part you chose. Drag it on the timeline to move it. Select it
@@ -150,6 +156,12 @@ can check it before you post.
 - **Save copy** (on a computer) asks where to put the file. Afterwards the sheet
   shows **Saved to** and the place, and **Show in folder** opens it.
 
+On a phone whose web view cannot share files (this may include Android, which
+has not been tried on a phone yet), neither button appears and the sheet says
+**This device can't share or save the video from the app yet.** The finished
+video cannot be taken out of the app there yet, and closing the sheet discards
+it.
+
 The file is named after the project.
 
 ### The description
@@ -195,6 +207,11 @@ open it again.
 When something fails, the app says so in a sentence: in the bar under the top
 bar, in a message over the timeline, or in the export sheet. Many of these
 offer a way to carry on, such as **Locate**, **Reload** or **Try again**.
+
+If the top bar says **Couldn't save your changes**, the project file still holds
+the last version that was saved. The app also checks each version before saving
+it, and does not write one it could not open again; the reason is then in the
+list below. Each change after that is tried again.
 
 The app also keeps a list of what went wrong since it was started. To see it,
 go back to the projects home and press **Developer: diagnostics** at the foot of

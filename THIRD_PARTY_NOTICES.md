@@ -48,3 +48,10 @@ version 3 or nonfree components.
 - Licence: MIT or Apache-2.0, at your option (the app uses it under the MIT
   licence)
 - Source: <https://github.com/tauri-apps/plugins-workspace>
+
+## Zod
+
+- Package: [`zod`](https://www.npmjs.com/package/zod) (checked at 4.6.7)
+- Use: checking project files when they are opened and before they are saved
+- Licence: MIT
+- Source: <https://github.com/colinhacks/zod>

@@ -64,3 +64,8 @@ The options are:
 - A fallback, if needed, must be an LGPL FFmpeg build using only platform
   hardware encoders (Media Foundation, VideoToolbox, MediaCodec), or those
   encoders directly. No GPL component such as x264.
+
+**Evidence, 2026-12-13.** An iPhone on iOS 18.7 reported both `AudioEncoder`
+and `AudioDecoder` present and exported with the native AAC encoder (see the
+[export proof](../proofs/2026-12-milestone-0-export.md)). The question is
+therefore about versions older than 18.7, which nobody has tested.

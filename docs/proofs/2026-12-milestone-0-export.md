@@ -8,7 +8,7 @@ per platform.
 | Platform | Status                                                  |
 | -------- | ------------------------------------------------------- |
 | Windows  | Proven with synthetic media; real-recording run pending |
-| iOS      | Pending the maintainer's run on an iPhone               |
+| iOS      | 5 s export proven on iOS 18.7; 60 s sync run pending    |
 | Android  | Builds in CI; not proven on real hardware               |
 
 ## Windows — proven with synthetic media (2026-12-13)
@@ -78,10 +78,42 @@ synthetic video and the MP3 were unrelated.
   with the lips to the end.
 - Press "Save copy" once and check that the saved file plays.
 
-## iOS — pending
+## iOS — 5 s export proven (2026-12-13)
 
-The unsigned `.ipa` builds in CI and passes the package checks (arm64 iOS
-executable, bundle identifier, usage strings). Nothing has run on a device yet.
+The maintainer installed the unsigned `.ipa` through SideStore and ran the 5 s
+export on an iPhone. Values are read from screenshots of the proof screen.
+
+| Item                          | 5 s run                                       |
+| ----------------------------- | --------------------------------------------- |
+| iOS version (from user agent) | iPhone OS 18_7; model not recorded            |
+| H.264 encode, AAC encode      | yes, yes                                      |
+| AudioEncoder, AudioDecoder    | present, present                              |
+| H.264 codec string            | avc1.640028                                   |
+| Inputs                        | a `.mov` video, a `.jpeg` image, `.mp4` audio |
+| Result                        | 1080×1920, avc1.640028, mp4a.40.2, 5.0 s      |
+| Audio encoder                 | native                                        |
+| Size, export time             | 3.6 MB, 2.6 s                                 |
+| Plays in the app              | yes                                           |
+| Share / save to Photos        | button shown; the iOS share sheet opened      |
+| Errors or stall               | none reported                                 |
+
+Two things this run settles:
+
+- The High-profile H.264 encode does not stall in the iOS 18.7 web view.
+- iOS 18.7 has both `AudioEncoder` and `AudioDecoder`, so the earlier belief
+  that every iOS version before 26 lacks them is wrong for 18.7. Older versions
+  remain unknown (see [ADR 0002](../adr/0002-webcodecs-mediabunny-rendering.md)).
+
+A copy of the clip shared onward from the phone was inspected with `ffprobe`:
+H.264, AAC, 5.0 s, 150 frames. That copy was 720×1280 Baseline in a `.mov`,
+meaning the app it was shared through re-encoded it, so it confirms a playable
+clip with sound but is not the original export.
+
+**Still to do on iOS.** The 60 s run with the same talking clip as Video and
+Audio (the sync check), and saving the original file to Photos to confirm it
+plays there.
+
+### How to run it
 
 To run the proof, install the app as described in
 [install-sidestore.md](../install-sidestore.md) and open

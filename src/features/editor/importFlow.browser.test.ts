@@ -44,6 +44,28 @@ describe('importMedia with a real music file', () => {
     expect(copy).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['music-art.mp3', 'audio/mpeg'],
+    ['tone.wav', 'audio/wav'],
+  ])('imports %s as a 2 s audio entry', async (name, type) => {
+    const storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}` });
+    const outcome = await importMedia({
+      storage,
+      projectId: 'p1',
+      role: 'music',
+      accept: 'audio',
+      file: await fixtureFile(name, type),
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      media: { kind: 'audio', name, hasAudio: true, codedSize: { width: 1, height: 1 } },
+    });
+    if (outcome.ok !== true) {
+      throw new Error('The import failed.');
+    }
+    expect(outcome.media.durationSeconds).toBeCloseTo(2, 1);
+  });
+
   it('refuses a video that has no sound without copying it', async () => {
     const storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}` });
     const copy = vi.spyOn(storage, 'copyMedia');

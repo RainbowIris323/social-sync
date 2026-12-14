@@ -206,18 +206,22 @@ The iOS app builds in CI (the `social-sync-ios-unsigned` artifact of the
 install the `.ipa` as described in
 [install-sidestore.md](../install-sidestore.md) and go through this checklist.
 
-| iPhone check                                                                              | Result      |
-| ----------------------------------------------------------------------------------------- | ----------- |
-| iPhone model and iOS version                                                              | not yet run |
-| Choose an MP3 from Files with "Choose a music file": it lands on the Music row            | not yet run |
-| Hear voice and music in the preview with the silent switch on, and with it off            | not yet run |
-| Move each volume during playback: the change is heard within a second                     | not yet run |
-| "Lower music while you talk": the dip is audible while the person talks                   | not yet run |
-| Seek while the preview is playing: the sound follows within a second                      | not yet run |
-| Lock the phone while the preview plays, unlock: Play works again                          | not yet run |
-| Add music, then trim the video shorter than the music: the export is as long as the video | not yet run |
-| Export, "Share" → "Save Video", and play it in Photos: voice and music are heard          | not yet run |
-| The description shows the music credit (and `@nocopyrightsounds #ncs` for an NCS credit)  | not yet run |
+| iPhone check                                                                                                               | Result      |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| iPhone model and iOS version                                                                                               | not yet run |
+| Choose an MP3 from Files with "Choose a music file": it lands on the Music row                                             | not yet run |
+| Hear voice and music in the preview with the silent switch on, and with it off                                             | not yet run |
+| Move each volume during playback: the change is heard within a second                                                      | not yet run |
+| "Lower music while you talk": the dip is audible while the person talks                                                    | not yet run |
+| Seek while the preview is playing: the sound follows within a second                                                       | not yet run |
+| Press Play straight after opening a project: sound and picture start together                                              | not yet run |
+| Seek far ahead, then Play: the sound starts                                                                                | not yet run |
+| Lock the phone while the preview plays, unlock: Play works again                                                           | not yet run |
+| Take a call or trigger Siri while the preview plays, come back: Play works again                                           | not yet run |
+| If Play flips back to paused with the message about the video not starting, press Play again and say whether it then plays | not yet run |
+| Add music, then trim the video shorter than the music: the export is as long as the video                                  | not yet run |
+| Export, "Share" → "Save Video", and play it in Photos: voice and music are heard                                           | not yet run |
+| The description shows the music credit (and `@nocopyrightsounds #ncs` for an NCS credit)                                   | not yet run |
 
 ## Android — builds only
 

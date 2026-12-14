@@ -97,16 +97,24 @@ project + time ──buildScene──▶ draw ops ──drawScene──▶ canva
   text out.
 - **The preview player** (`previewPlayer.ts`) keeps one hidden `<video>` per
   playback target (`previewSync.ts`): one per Video-row media that is playing
-  or starts within `PREROLL_SECONDS`, and one per video overlay. Its clock
-  advances from `performance.now()` and holds while the current clip's video
-  seeks or buffers; each animation frame it seeks any video that drifted more
-  than `SYNC_TOLERANCE_SECONDS`, plays or pauses it, and paints. Only the
-  current clip is heard. `play()` starts the clip's video inside the tap that
-  called it; if the autoplay policy refuses it, the preview pauses. A video
-  that fails to load or play is painted as missing while the clock runs on.
-  The preview pauses when the app or window is hidden and does not resume on
-  its own. This is how the picture is kept in step; the sound is described
-  below, and where the preview has mixed sound every `<video>` is muted.
+  or starts within `PREROLL_SECONDS`, and one per video overlay. With mixed
+  sound (the preview audio, below) every `<video>` is muted and gives the
+  picture only. `play()`, and a seek while playing, start the sound inside the
+  tap; the playhead holds still, the elements paused, until the sound has
+  started or could not. The clock is then the time the sound tells, never
+  moving back, or `performance.now()` while the sound tells none (it could not
+  start, or nothing sounds). While the current clip's video seeks or cannot play
+  on, the playhead holds and the started sound is held with it (`hold`,
+  `release`). Each animation frame the player seeks any video that drifted more
+  than `SYNC_TOLERANCE_SECONDS`, plays or pauses it, and paints. If the device
+  refuses to start the current clip's video, the preview pauses and says so.
+  A problem with the sound is told through `onSoundError`, and the editor shows
+  it in the toast. A video that fails to load or play is painted as missing
+  while the clock runs on. The preview pauses when the app or window is hidden
+  and does not resume on its own. Without mixed sound (no Web Audio or no
+  `AudioDecoder`), the clock is `performance.now()` alone, only the current
+  clip's own `<video>` is heard, and `play()` starts it inside the tap; if the
+  autoplay policy refuses it, the preview pauses.
 
 ## Sound
 
@@ -133,7 +141,9 @@ project ──mixParts──▶ parts ──createMixer──▶ 48 kHz stereo b
 - **The preview** (`previewAudio.ts`) keeps about 0.6 s of mixed sound ahead and
   schedules it through an `AudioOutput` (`audioOutput.ts`, over Web Audio). The
   preview player holds its clock still until the sound has started, then follows
-  the sound's clock; a start that does not finish in 3 s plays without sound.
+  the sound's clock; a start that does not finish in 3 s plays without sound. A
+  change of what is heard while playing rebuilds the mix once it has settled for
+  0.15 s.
   Without Web Audio or `AudioDecoder` there is no preview audio and the current
   clip's own element is heard (see `useEditor.ts`).
 - **The project** (`schema.ts`, version 2) holds audio media, the music items

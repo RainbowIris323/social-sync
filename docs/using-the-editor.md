@@ -136,8 +136,9 @@ does; on a phone the app copies it in, with progress and a Cancel button.
 The music goes on its own row, Music, and the app selects it and closes the
 sheet. A new piece of music:
 
-- starts at the very beginning if the row is free there, otherwise at the
-  playhead if the row is free there, otherwise right after the last piece;
+- starts at the very beginning, at the playhead or right after the last piece:
+  the first of these, in that order, where the row is free and has room for at
+  least 0.2 seconds of music;
 - runs to the end of the file, the end of the video or the next piece of music,
   whichever comes first;
 - fades out over its last 1.5 seconds (less if it is shorter).
@@ -208,8 +209,10 @@ Press **Volume** in the tool bar. The sheet has three sliders, each from 0 % to
   at 40 %.
 - **Music**: it starts at 18 %.
 
-Press **Done** to close it. You can move a slider while the preview plays and
-hear the change a moment later (under a second). Each change, or a whole drag,
+Opening the sheet does not pause the preview, and the sheet has its own Play and
+Pause button, left of **Done**, so that you can listen while you change a
+volume. Press **Done** to close it. You can move a slider while the preview
+plays and hear the change a moment later (under a second). Each change, or a whole drag,
 is one step for **Undo**. The volumes are saved with the project and used by the
 export.
 
@@ -252,9 +255,13 @@ until you turn **Sound** on.
   out any sound it cannot read, so a video's sound can be missing from the
   export.
 - **Sound that will not start.** If the device does not let the preview's sound
-  start (or it takes more than about 3 seconds), the preview plays without
-  sound, and the reason is in the diagnostics list. Press Play again to try
-  again. The export is not affected.
+  start, it takes more than about 3 seconds, or it stops on an error, the
+  preview plays on without sound; if one file's sound cannot be read, it plays
+  without that file's sound. Either way a short message over the timeline says
+  why, and the reason is also in the diagnostics list. To try the sound again,
+  press Pause and then Play. If the preview stops by itself with the
+  message **This device did not let the video start. Press Play again.**, press
+  Play again. The export is not affected.
 - **What has been tried.** Milestone 2's sound has been proven by a script on
   Windows. No script can hear, so listening to the preview, the volumes and the
   dip on a real recording is still a hand check, and nothing has yet been run on
@@ -316,23 +323,25 @@ limit them.
 
 ## If a file is missing
 
-On a computer a project uses each video and image where it is; on a phone it
-uses its own copy. If a file the project uses was moved, renamed or deleted,
-the project still opens. A bar under the top bar names it:
+On a computer a project uses each video, image and music file where it is; on a
+phone it uses its own copy. If a file the project uses was moved, renamed or
+deleted, the project still opens. A bar under the top bar names it:
 **Missing file:** and the file's name, or **Can't read** and the name with the
 reason when the file is there but cannot be opened. The preview shows a grey
-"Missing media" box where it would be, and **Export** does not start until the
-file is found or removed. Each file has two buttons:
+"Missing media" box where a missing video or image would be, and plays without
+the sound of a missing file. **Export** does not start until the file is found
+or removed. Each file has two buttons:
 
 - **Locate** lets you choose the file again, or another copy of it. On a phone
   the new file is copied into the app first, with its progress and a Cancel
   button. The file must be the same kind (a video for a video, an image for an
-  image). A video must also have the same shape, so that your reframes and
-  crops still fit, and be at least as long as the part of it your project uses.
+  image, a music file for a music file). A video must also have the same shape,
+  so that your reframes and crops still fit, and a video or music file must be
+  at least as long as the part of it your project uses.
   If it is not, the bar says why and nothing changes. Once it fits, the file's
   line goes away. Locating is not an edit, so there is nothing to undo.
-- **Remove from project** takes the file out, with every clip and overlay that
-  uses it, as one step that **Undo** brings back. Removing a Video clip closes
+- **Remove from project** takes the file out, with every clip, overlay and
+  piece of music that uses it, as one step that **Undo** brings back. Removing a Video clip closes
   its gap, as **Delete** does, so overlays and text that sat only over it go
   too. It is not offered when the
   file is behind every clip on the Video row, because a short needs at least

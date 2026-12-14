@@ -44,17 +44,23 @@ voice's samples, which an element does not give.
   only. The preview's clock follows the sound's clock, and never moves back.
   Changing a volume or the ducking changes the mixer's settings from its next
   block; changing what is heard (a part moved, a sound switched on) rebuilds the
-  mix from the time being heard.
+  mix from the time being heard, once nothing heard has changed for 0.15 s
+  (`REBUILD_SETTLE_SECONDS`), so the mix plays on through a drag. The Volume
+  sheet does not pause the preview and has its own Play and Pause button, so a
+  change can be heard while it is made.
 - **The picture waits for the sound to start.** Pressing Play starts the sound
   inside the tap, where a web view allows it. The playhead stays still until the
-  sound has started, then the videos run. On an iPhone the page's audio session
-  is set to `playback`, where the web view has one, so the silent switch does
-  not mute the preview.
+  sound has started, then the videos run. Once the sound has started, it is
+  held while the current clip's video catches up (seeks or buffers), and runs
+  on with it; a sound still starting is never held, because a web view such as
+  Chromium leaves a start pending when it is stopped straight after it was
+  asked to start. On an iPhone the page's audio session is set to `playback`,
+  where the web view has one, so the silent switch does not mute the preview.
 - **Sound that cannot start does not stop the picture.** If the device does not
   start the sound within a second, a decode fails, or no block is scheduled
   within 3 seconds (`START_TIMEOUT_SECONDS`), the preview records the error in
-  the diagnostics list and plays without sound on its own clock. Pause works as
-  usual and the next Play tries again.
+  the diagnostics list, shows it in a message in the editor, and plays without
+  sound on its own clock. Pause works as usual and the next Play tries again.
 - **A fallback for a web view without Web Audio or without `AudioDecoder`.**
   `useEditor.ts` makes the preview's sound only when the web view has an
   `AudioDecoder` and Web Audio. Without them there is no mixed preview, the
@@ -75,8 +81,11 @@ voice's samples, which an element does not give.
   old settings, so a volume moved during playback is heard within about 0.6 s,
   not at once.
 - **The sound is decoded in JavaScript** while the preview plays, next to the
-  videos' own decoding. A very slow device can fall behind; the picture then
-  waits for the sound rather than running on without it.
+  videos' own decoding. Only the start waits for the sound. During playback the
+  output's clock runs on whatever has been decoded, and the picture follows that
+  clock; a block mixed too late plays at once from the frame that belongs to
+  now, its late start skipped. A very slow device can therefore drop stretches of sound,
+  but the picture does not wait for them.
 - **The fallback path is a second way to play sound.** On a web view with no
   audio decoder only uncompressed (WAV) sound can be read by the app. The
   preview there plays the Video row's current clip with its own sound and none
@@ -84,8 +93,9 @@ voice's samples, which an element does not give.
   sound it can decode: a compressed track it cannot decode is left out, and
   music in MP3 or M4A is refused on import. So on such a device the preview and
   the export can differ.
-- The mix can be checked by script: a node test reads the mixer's output
-  directly, and the export's browser tests check the exported file's sound.
+- The mix can be checked by script: browser tests
+  (`src/engine/mixer.browser.test.ts`) read the mixer's output directly, and the
+  export's browser tests check the exported file's sound.
   Whether the preview is audible is a hand check, as the
   [Milestone 2 proof](../proofs/2026-12-milestone-2-sound.md) records.
 

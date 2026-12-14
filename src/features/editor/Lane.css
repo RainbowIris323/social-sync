@@ -17,6 +17,10 @@
 .head.t {
   --tc: var(--c-tr-text);
 }
+.lane.m,
+.head.m {
+  --tc: var(--c-tr-music);
+}
 .clip {
   position: absolute;
   top: 4px;
@@ -40,6 +44,11 @@
 .clip:hover,
 .clip:active {
   opacity: 1;
+}
+.clip svg.clip-ic {
+  flex: none;
+  width: 14px;
+  height: 14px;
 }
 .clip > span {
   overflow: hidden;

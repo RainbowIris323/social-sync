@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { createMemoryStorage } from '../../platform/memoryStorage';
-import { sampleProject } from '../../project/sampleProject';
+import { sampleProject, sampleProjectWithMusic } from '../../project/sampleProject';
+import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
 import { ADD_VIDEO_WIDTH } from './AddVideo';
 import { EditorScreen } from './EditorScreen';
@@ -66,11 +67,11 @@ afterEach(() => {
 });
 
 /** Opens the sample project in the editor. */
-async function openEditor(): Promise<void> {
+async function openEditor(project: Project = sampleProject()): Promise<void> {
   const storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}` });
   storage.files.set('m1.mp4', new File(['v'], 'talk.mp4'));
   storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
-  await storage.saveProject('p1', sampleProject());
+  await storage.saveProject('p1', project);
   render(<EditorScreen projectId="p1" storage={storage} platform="windows" />);
   await screen.findByRole('group', { name: 'Timeline' });
 }
@@ -509,5 +510,38 @@ describe('Keyboard shortcuts', () => {
     expect(tool('Reframe')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(tool('Reframe')).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('the Music row', () => {
+  it('moves a selected music item by its body, trims it by its handle, one undo step each', async () => {
+    await openEditor(sampleProjectWithMusic());
+    select('Music: Artist - Song');
+    drag(clip('Music: Artist - Song'), 30);
+    expect(current().music[0]).toMatchObject({ start: 1.5, end: 4.5 });
+    fireEvent.click(topBar('Undo'));
+    expect(current().music[0]).toMatchObject({ start: 1, end: 4 });
+    drag(screen.getByRole('button', { name: 'Trim end of Artist - Song' }), -30);
+    expect(current().music[0]).toMatchObject({ start: 1, end: 3.5 });
+    fireEvent.click(topBar('Undo'));
+    expect(current().music[0]).toMatchObject({ start: 1, end: 4 });
+  });
+
+  it('restores the item when a drag is cancelled', async () => {
+    await openEditor(sampleProjectWithMusic());
+    select('Music: Artist - Song');
+    const before = current();
+    drag(clip('Music: Artist - Song'), 30, false);
+    expect(current().music[0]).toMatchObject({ start: 1.5 });
+    fireEvent.pointerCancel(clip('Music: Artist - Song'), { pointerId: 1 });
+    expect(current()).toEqual(before);
+  });
+
+  it('deletes a selected music item with the Delete key', async () => {
+    await openEditor(sampleProjectWithMusic());
+    select('Music: Artist - Song');
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(current().music).toHaveLength(0);
+    expect(screen.queryByRole('group', { name: 'Music' })).not.toBeInTheDocument();
   });
 });

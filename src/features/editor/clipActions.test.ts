@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClipRef } from '../../project/edits';
-import { sampleProject } from '../../project/sampleProject';
+import { sampleProject, sampleProjectWithMusic } from '../../project/sampleProject';
 import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
 import {
@@ -168,5 +168,29 @@ describe('canMove', () => {
     expect(canMove(project, { track: 'overlay', id: 'o1' }, 1)).toBe(false);
     expect(canMove(project, { track: 'text', id: 't1' }, -1)).toBe(false);
     expect(canMove(project, null, 1)).toBe(false);
+  });
+});
+
+describe('clipRange for music', () => {
+  it('labels an item by its credit, or by its file when the credit is blank', () => {
+    const project = sampleProjectWithMusic();
+    expect(clipRange(project, { track: 'music', id: 'u1' })).toEqual({
+      start: 1,
+      end: 4,
+      label: 'Artist - Song',
+      row: 'Music',
+    });
+    const item = defined(project.music[0]);
+    const blank = { ...project, music: [{ ...item, credit: '  ' }] };
+    expect(clipRange(blank, { track: 'music', id: 'u1' })?.label).toBe('song.mp3');
+    expect(clipRange(project, { track: 'music', id: 'nope' })).toBeNull();
+  });
+
+  it('allows split only strictly inside and delete always', () => {
+    const project = sampleProjectWithMusic();
+    const ref: ClipRef = { track: 'music', id: 'u1' };
+    expect(canSplit(project, ref, 1)).toBe(false);
+    expect(canSplit(project, ref, 2)).toBe(true);
+    expect(canDelete(project, ref)).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { type CSSProperties, type JSX, type ReactNode, Fragment, useRef } from 'react';
 import type { ClipRef } from '../../project/edits';
 import { formatTime } from '../common/format';
+import { Icon } from '../common/Icon';
 import { DRAG_THRESHOLD, HANDLE_THRESHOLD } from './dragThresholds';
 import { type DragHandlers, usePointerDrag } from './usePointerDrag';
 import './Lane.css';
@@ -20,10 +21,15 @@ export interface LaneClip {
 }
 
 /** The kind of a row, which sets its colour and clip style. */
-export type LaneKind = 'video' | 'overlay' | 'text';
+export type LaneKind = 'video' | 'overlay' | 'text' | 'music';
 
 /** The class of each kind of row and its clips, as in the mockup. */
-const KIND_CLASS: Readonly<Record<LaneKind, string>> = { video: 'v', overlay: 'o', text: 't' };
+const KIND_CLASS: Readonly<Record<LaneKind, string>> = {
+  video: 'v',
+  overlay: 'o',
+  text: 't',
+  music: 'm',
+};
 
 /**
  * Tells whether two clip references name the same clip.
@@ -185,6 +191,7 @@ function ClipButton(props: {
         onSelect(isSelected ? null : clip.ref);
       }}
     >
+      {kindClass === 'm' && <Icon name="music" className="clip-ic" />}
       <span>{clip.label}</span>
     </button>
   );

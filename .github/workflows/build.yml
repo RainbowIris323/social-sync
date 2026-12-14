@@ -1,0 +1,243 @@
+# Device builds: a Windows installer, a debug-signed Android APK and an
+# unsigned iOS .ipa (installed through SideStore, which signs it on the phone).
+# The Android and iOS projects (src-tauri/gen/android, src-tauri/gen/apple) are
+# git-ignored and generated here with `tauri android init` / `tauri ios init`.
+# See docs/building.md.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_IDENTIFIER: io.github.socialsync.editor
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+      - run: npm run tauri build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: social-sync-windows
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android APK (debug)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Preinstalled on the ubuntu-24.04 image (its default NDK); setup-android
+      # installs it if a future image drops it.
+      NDK_VERSION: 27.3.13750724
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools ndk;${{ env.NDK_VERSION }}
+
+      - name: Point Tauri at the NDK
+        run: |
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          test -d "$ndk" || { echo "::error::NDK not found at $ndk"; exit 1; }
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run tauri android init
+      # Without --split-per-abi Tauri builds one universal APK for all four ABIs.
+      # A debug build is signed with the Android debug key, so it installs
+      # without a release keystore.
+      - run: npm run tauri android build -- --apk --debug
+
+      - name: Verify the APK
+        run: |
+          set -euo pipefail
+          echo "APKs produced:"
+          find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print
+          apk="src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
+          test -f "$apk" || { echo "::error::Universal debug APK not found at $apk"; exit 1; }
+
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          echo "Using build tools in $build_tools"
+          "$build_tools/aapt2" dump badging "$apk" | tee "$RUNNER_TEMP/badging.txt"
+
+          package="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt")"
+          if [ "$package" != "$APP_IDENTIFIER" ]; then
+            echo "::error::APK package is '$package', expected '$APP_IDENTIFIER'"
+            exit 1
+          fi
+          echo "Package name OK: $package"
+
+          "$build_tools/apksigner" verify --print-certs "$apk"
+
+          mkdir -p out
+          cp "$apk" out/social-sync-debug.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: social-sync-android
+          path: out/social-sync-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS .ipa (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Show Xcode and SDK versions
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - run: npm ci
+
+      # `tauri ios init` generates the Xcode project with XcodeGen.
+      - run: brew install xcodegen
+      - run: npm run tauri ios init
+
+      # Why not plain `xcodebuild ... CODE_SIGNING_ALLOWED=NO`: the generated
+      # project's "Build Rust Code" phase runs `tauri ios xcode-script`, which
+      # reads its options from a server that only a running `tauri ios build`
+      # (or `ios dev`) provides (gen/apple/.tauri/cli-options-server.json), and
+      # fails without it. Tauri CLI 2.13's own `--no-sign` flag archives with
+      # code signing disabled and zips the archived .app as Payload/<App>.app.
+      # UNPROVEN until the first CI run on macos-26.
+      - name: Build the unsigned app
+        run: |
+          npm run tauri ios build -- --help
+          npm run tauri ios build -- --target aarch64 --no-sign
+
+      # Checks the .ipa a phone will receive: one Payload/*.app whose main
+      # executable is an arm64 iOS device binary and whose Info.plist carries
+      # the app identifier and the usage strings from src-tauri/Info.ios.plist.
+      # UNPROVEN: the .ipa location under src-tauri/gen/apple/build and the
+      # `vtool -show-build` output format.
+      - name: Verify the .ipa
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          ipa=""
+          count=0
+          while IFS= read -r -d '' f; do
+            echo "Found: $f"
+            ipa="$f"
+            count=$((count + 1))
+          done < <(find src-tauri/gen/apple/build -type f -name '*.ipa' -print0)
+          [ "$count" -eq 1 ] || fail "Expected one .ipa under src-tauri/gen/apple/build, found $count"
+          unzip -l "$ipa"
+
+          work="$RUNNER_TEMP/ipa-check"
+          rm -rf "$work"
+          mkdir -p "$work"
+          unzip -q "$ipa" -d "$work"
+
+          app=""
+          apps=0
+          for candidate in "$work"/Payload/*.app; do
+            if [ -d "$candidate" ]; then
+              app="$candidate"
+              apps=$((apps + 1))
+            fi
+          done
+          [ "$apps" -eq 1 ] || fail "Expected one Payload/*.app in the .ipa, found $apps"
+          echo "App bundle: Payload/$(basename "$app")"
+
+          plist="$app/Info.plist"
+          identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
+          [ "$identifier" = "$APP_IDENTIFIER" ] ||
+            fail "CFBundleIdentifier is '$identifier', expected '$APP_IDENTIFIER'"
+          echo "CFBundleIdentifier OK: $identifier"
+
+          for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSPhotoLibraryUsageDescription; do
+            value="$(/usr/libexec/PlistBuddy -c "Print :$key" "$plist" 2>/dev/null)" ||
+              fail "Info.plist is missing $key (expected from src-tauri/Info.ios.plist)"
+            echo "$key: $value"
+          done
+
+          executable="$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          file "$executable"
+          lipo -info "$executable"
+          archs="$(lipo -archs "$executable")"
+          [ "$archs" = "arm64" ] || fail "Main executable architectures are '$archs', expected 'arm64'"
+
+          # arm64 alone does not rule out a simulator build; the platform must be IOS.
+          build_info="$(xcrun vtool -show-build "$executable")"
+          echo "$build_info"
+          grep -Eq '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$' <<< "$build_info" ||
+            fail "Main executable is not built for the iOS device platform"
+
+          mkdir -p out
+          cp "$ipa" out/social-sync-unsigned.ipa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: social-sync-ios-unsigned
+          path: out/social-sync-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

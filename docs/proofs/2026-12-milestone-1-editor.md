@@ -22,11 +22,12 @@ debugging on port 9333 and `SOCIAL_SYNC_AUTOMATION_PICKS` holding the three
 input files, so each "choose a file" took the next one without a dialog (see
 [building.md](../building.md#the-milestone-1-proof-script)). The script drove
 the interface by accessible name through Playwright, stopped the app, started
-it again and checked the project. The app's content security policy was
-active throughout. The web view console logged no errors or warnings in either
-launch. The diagnostics log had no entries at the start and the end of each
-launch. That log is held in memory for one launch, so the script compares it at
-both ends of each launch instead of assuming it empty.
+it again and checked the project. The script did not turn off the app's
+content security policy. From the moment it attached to the web view, the
+console logged no errors or warnings in either launch: the script collects
+both and fails on an error. The diagnostics log had no entries at the start
+and the end of each launch. That log is held in memory for one launch, so the
+script compares it at both ends of each launch instead of assuming it empty.
 
 **Inputs.** Synthetic test media generated with FFmpeg, not real footage. All
 three files show FFmpeg's moving colour-bar test pattern with a tone.
@@ -37,7 +38,7 @@ three files show FFmpeg's moving colour-bar test pattern with a tone.
 | `--base2` | `portrait-15s.mp4`   | The test pattern generated upright: H.264 High 1080×1920 30 fps, 15.0 s; AAC-LC mono 44.1 kHz; 11.2 MB                                                                                       |
 | `--clip`  | `broll-20s.mp4`      | The test pattern: H.264 High 1920×1080 30 fps, 20.0 s; AAC-LC mono 48 kHz; 14.6 MB                                                                                                           |
 
-**What the script did**, in order, with every check passing (30 of 30):
+**What the script did**, in order, with every check passing (34 of 34):
 
 1. "New short" with the base: the project is named `recording-150s` and has one
    Video clip.
@@ -55,15 +56,21 @@ three files show FFmpeg's moving colour-bar test pattern with a tone.
    "Overlay 2" appeared. It selected the first overlay and pressed
    "Bring forward", which put it on the top row.
 6. Text: "Title banner" with the words `Proof run`, Done.
-7. At 0:03.0 the preview canvas was not blank. A screenshot of it had 653 colours
-   (channels reduced to 16 levels).
-8. Pressed Export and waited for "Your short is ready". It read the description and
-   copied the exported file out of the page (see "What the script does not
-   cover").
+7. At 0:03.0 the preview was not blank. The script cleared the selection and
+   waited for the toast to go, so that nothing the page draws over the preview
+   was counted. It then took a screenshot of the middle of the preview only:
+   from 10 % to 90 % of its width and from 40 % to 85 % of its height, clear of
+   the rounded corners, the overlay slot, the title and the toast's place. With
+   each channel reduced to 16 levels, that part had 49 colours; the check needs
+   at least 16, and a picture of one colour gives 1.
+8. Pressed Export and waited for "Your short is ready". The player in the sheet
+   loaded the result at 1080×1920 and 155.072 s, within 0.1 s of the project's
+   2:35.1. The script read the description and copied the exported file out of
+   the page (see "What the script does not cover").
 9. Closed the sheet, waited for "Saved on this device", went back to the
    projects: the project was listed.
 10. Stopped the app, started it again: the project was listed first (newest) of
-    the 12 projects in the list, and reopened. It had three Video clips, two
+    the 14 projects in the list, and reopened. It had three Video clips, two
     overlays on two rows with the credited one in front, one title, and no
     missing media. Every clip's name, place and length was the same as before
     the restart:
@@ -77,7 +84,9 @@ three files show FFmpeg's moving colour-bar test pattern with a tone.
     Text: Title banner, 0:00.0 to 2:35.1
     ```
 
-11. With a Video clip selected, at an app width of 1280 px the "Selected clip"
+11. With the title selected, the Text sheet's "Words" box read `Proof run`;
+    the script closed the sheet with Cancel.
+12. With a Video clip selected, at an app width of 1280 px the "Selected clip"
     inspector showed and the transport's "Clip details" button did not. With the
     web view set to 390 px wide, the inspector was gone and the button
     "Clip details, Video: Take 1" showed: the phone layout.
@@ -85,19 +94,18 @@ three files show FFmpeg's moving colour-bar test pattern with a tone.
 **Timings** (from the script's `run.json`; every step not listed took under
 1 s):
 
-| Step                                                                 | Time   |
-| -------------------------------------------------------------------- | ------ |
-| "New short" to the editor, with the 150 s base                       | 0.6 s  |
-| Overlay: choose the clip, credit, Crop zoom 150, Add to slot         | 1.6 s  |
-| Preview check at 3 s (includes a 2 s wait for the preview to draw)   | 2.7 s  |
-| **Export**, from pressing Export to "Your short is ready"            | 19.3 s |
-| Copying the file out of the page (test instrumentation, 1 MiB reads) | 11.2 s |
-| Reopening the project from the list after the restart                | 0.2 s  |
-| Whole script, both launches                                          | 41.8 s |
+| Step                                                                                        | Time   |
+| ------------------------------------------------------------------------------------------- | ------ |
+| "New short" to the editor, with the 150 s base                                              | 0.5 s  |
+| Overlay: choose the clip, credit, Crop zoom 150, Add to slot                                | 1.5 s  |
+| Preview check at 3 s (includes waiting for the toast to go and 2 s for the preview to draw) | 5.5 s  |
+| **Export**, from pressing Export to "Your short is ready"                                   | 18.4 s |
+| Copying the file out of the page (test instrumentation, 1 MiB reads)                        | 10.3 s |
+| Reopening the project from the list after the restart                                       | 0.1 s  |
+| Whole script, both launches                                                                 | 42.5 s |
 
-The export took 19.3 s for a project 2:35.1 long, about eight times faster
-than real time. The file is 139 530 767 bytes (139.5 MB), and the player in the
-sheet reported 1080×1920 and 155.072 s.
+The export took 18.4 s for a project 2:35.1 long, about eight times faster
+than real time. The file is 139 530 767 bytes (139.5 MB).
 
 `ffprobe -v error -show_entries stream=codec_name,profile,width,height,r_frame_rate,duration,sample_rate,channels -of compact m1-windows.mp4`:
 
@@ -106,11 +114,15 @@ stream|codec_name=h264|profile=High|width=1080|height=1920|r_frame_rate=30/1|dur
 stream|codec_name=aac|profile=LC|sample_rate=48000|channels=2|r_frame_rate=0/0|duration=155.072000
 ```
 
-| Expected                                            | Found                                                                      |
-| --------------------------------------------------- | -------------------------------------------------------------------------- |
-| `h264`, `1080x1920`, `30/1`                         | yes (4 652 frames)                                                         |
-| `aac`, `48000`, 2 channels                          | yes                                                                        |
-| Both durations within 0.1 s of the project's length | 155.067 s and 155.072 s against 2:35.1 (10 s + 15 s + 130.06 s = 155.06 s) |
+| Expected                                            | Found                                    |
+| --------------------------------------------------- | ---------------------------------------- |
+| `h264`, `1080x1920`, `30/1`                         | yes (4 652 frames)                       |
+| `aac`, `48000`, 2 channels                          | yes                                      |
+| Both durations within 0.1 s of the project's length | 155.067 s and 155.072 s against 155.06 s |
+
+The project's length is 10 s + 15 s + 130.06 s = 155.06 s. The last clip runs
+from 20 s to the end of the base, whose length `ffprobe` gives as
+`duration=150.056576`. The editor shows the length as 2:35.1.
 
 The sound is present in all three Video clips: FFmpeg's `volumedetect` gives a
 mean of −21.1 dB over 0–10 s, 10–25 s and 25–155 s. Frames taken from the file
@@ -137,20 +149,26 @@ recorded here. Before those two runs, one run had failed because clicking
 "Add video" at the end of the Video row had scrolled the timeline, leaving the
 ruler position for 0:02.0 off screen. That was a fault in the script, which now
 scrolls the timeline back before each seek. After the fix the script passed
-every check. It then gained two fields (the Windows and WebView2 versions) and
-was run once more: that run is the one recorded on this page.
+every check. The script was then made stricter: a preview check that a blank
+picture fails, the title's words, the result's length, and time limits on
+every wait. It was run once more, and that run is the one recorded on this
+page.
 
 **What the script does not cover.**
 
 - The playhead has no control with an accessible name. The ruler is a
   pointer-only scrubber hidden from assistive technology, so the script moves
   the playhead by pressing the ruler at a position, and checks the transport's
-  time readout. This is the one step not driven by name, and it is a known
+  time readout. This step is not driven by name, and it is a known
   accessibility gap: there is no way to move the playhead from the keyboard.
+- The description is read from the text element inside the region named
+  "Description", which has no role of its own, so that its line breaks are
+  kept. This is the second step not driven by accessible name.
 - "Save copy" and "Show in folder" open a native dialog and the file manager,
   which the script cannot drive. It copies the exported file out of the page
   instead. Before Export it wraps `URL.createObjectURL` to keep the Blob, because
-  the content security policy blocks `fetch` of a `blob:` address.
+  the content security policy blocks `fetch` of a `blob:` address, and puts the
+  original back after the copy.
 - No one played the result to judge picture and sound together; the frames
   and sound levels above were checked with FFmpeg. The inputs are synthetic,
   with a tone and no speech, so speech against lips could not be judged.

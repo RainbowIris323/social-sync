@@ -54,11 +54,17 @@ with Playwright's `chromium.connectOverCDP('http://127.0.0.1:9333')`.
 
 `scripts/proof-m1.mjs` drives the release build through the editor from end to
 end, the way the [Milestone 1 proof](proofs/2026-12-milestone-1-editor.md)
-records. It needs Windows, the release build, and port 9333 free (close any
-running copy of the app first):
+records. Before running it you need:
+
+- Windows;
+- the dependencies installed with `npm ci`, which brings Playwright;
+- a release build from `npm run tauri build`;
+- FFmpeg's `ffprobe` on the `PATH`, to check the result;
+- port 9333 free, so close any running copy of the app first.
+
+Run it from the repository's root:
 
 ```sh
-npm run tauri build
 node scripts/proof-m1.mjs --base <16:9 recording, at least 2 minutes> --base2 <second video> --clip <video> --out <directory>
 ```
 
@@ -75,11 +81,12 @@ not hold. It writes these files to the output directory:
 - `run.json`: the step timings, the export time, the diagnostics log at the
   start and end of each launch, and the clips before and after the restart (file
   names only, no paths);
-- `preview-3s.png`: the preview at 3 s, and a screenshot of the page for a step
-  that failed.
+- `preview-3s.png`: the middle of the preview at 3 s, the part whose colours
+  the script counts, and a screenshot of the page for a step that failed.
 
-It never deletes projects, so each run leaves its project in the app. Then
-check the file with:
+It always stops the app it started, also on Ctrl+C, and every wait has a time
+limit. It never deletes projects, so each run leaves its project in the app.
+Then, from the output directory, check the file with:
 
 ```sh
 ffprobe -v error -show_entries stream=codec_name,profile,width,height,r_frame_rate,duration,sample_rate,channels -of compact m1-windows.mp4

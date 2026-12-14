@@ -6,23 +6,34 @@
 // It starts `src-tauri/target/release/social-sync.exe` (build it first with `npm run tauri build`)
 // with WebView2 remote debugging on port 9333 and `SOCIAL_SYNC_AUTOMATION_PICKS` holding the base,
 // the second base and the clip, in that order, so each "choose a file" takes the next one without
-// a dialog. It connects with Playwright and drives the interface by accessible name. The one
-// exception is seeking: the playhead has no control with an accessible name (the timeline's ruler
-// is a pointer-only scrubber hidden from assistive technology), so this one step is driven by
-// position: the script presses the ruler just above the row named "Video" at the time's position,
-// and confirms the playhead from the transport's time readout.
+// a dialog. It connects with Playwright and drives the interface by accessible name, with two
+// exceptions:
+//
+// - Seeking: the playhead has no control with an accessible name (the timeline's ruler is a
+//   pointer-only scrubber hidden from assistive technology), so this one step is driven by
+//   position: the script presses the ruler just above the row named "Video" at the time's
+//   position, and confirms the playhead from the transport's time readout.
+// - Reading the description: the text sits in a `<pre>` with no role of its own inside the region
+//   named "Description", so it is read from that element, to keep its line breaks.
+//
+// The "preview is not blank" check counts the colours in the middle of the preview only (see
+// `PREVIEW_COUNTED`), after clearing the selection and waiting for the toast to go, so that nothing
+// the page draws over the preview is counted.
 //
 // Test instrumentation: before Export, the script wraps `URL.createObjectURL` in the page to keep
 // the Blobs passed to it, because the app's content security policy blocks `fetch` of a `blob:`
 // address. The finished file is the largest of them; it is read in 1 MiB slices with
-// `FileReader` and written from Node. Nothing else in the page is changed.
+// `FileReader` and written from Node, and then the original `URL.createObjectURL` is put back.
+// Nothing else in the page is changed.
 //
 // It writes `m1-windows.mp4`, `description.txt` and `run.json` (step timings, export time, the
 // diagnostics log, the clips before and after the restart) to the output directory, plus
-// `preview-3s.png` and, when a step fails, a screenshot of the page. It exits non-zero at the
-// first check that does not hold. It never deletes projects: it finds its own by the id the app
-// gave it. The diagnostics log lives in memory for one launch of the app, so it is read at the
-// start and the end of each launch and must have gained no entries.
+// `preview-3s.png` (the part of the preview that was counted) and, when a step fails, a
+// screenshot of the page. It exits non-zero at the first check that does not hold, and every wait
+// has a time limit. It always stops the app it started, also on Ctrl+C (SIGINT) or SIGTERM. It
+// never deletes projects: it finds its own by the id the app gave it. The diagnostics log lives in
+// memory for one launch of the app, so it is read at the start and the end of each launch and
+// must have gained no entries.
 import { spawn } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import {
@@ -44,7 +55,7 @@ import { inflateSync } from 'node:zlib';
 import { chromium } from 'playwright';
 
 // Node's and the web view's globals that ESLint does not know in a plain script.
-/* global console, fetch, window, FileReader */
+/* global AbortSignal, clearTimeout, console, fetch, FileReader, setTimeout, window */
 
 const EXE = fileURLToPath(new URL('../src-tauri/target/release/social-sync.exe', import.meta.url));
 const PORT = 9333;
@@ -52,6 +63,10 @@ const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 /** The ruler's height in CSS pixels (`.ruler` in `Timeline.css`); it sits on top of the rows. */
 const RULER_HEIGHT = 26;
+/** The part of the preview whose colours are counted, as fractions of its width and height. */
+const PREVIEW_COUNTED = { left: 0.1, right: 0.9, top: 0.4, bottom: 0.85 };
+/** The fewest colours (channels reduced to 16 levels) that part must show to count as a picture. */
+const MIN_PREVIEW_COLOURS = 16;
 const CREDIT = 'Proof Channel';
 const TITLE_WORDS = 'Proof run';
 
@@ -105,6 +120,51 @@ async function waitUntil(probe, what, timeoutMs = 15_000) {
 }
 
 /**
+ * Gives up on a promise after a while.
+ *
+ * @param promise - The promise.
+ * @param what - What is awaited, for the error.
+ * @param timeoutMs - How long to wait.
+ * @returns What the promise gives.
+ */
+async function bounded(promise, what, timeoutMs) {
+  let timer;
+  const late = new Promise((_, fail) => {
+    timer = setTimeout(() => {
+      fail(new Error(`Timed out after ${String(timeoutMs / 1000)} s waiting for ${what}`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The app this script started and has not stopped yet, so a signal can stop it. */
+let running = null;
+
+/**
+ * Stops the app this script started, by its own pid.
+ *
+ * @returns Whether a stop was sent.
+ */
+function stopApp() {
+  const child = running;
+  running = null;
+  if (child?.pid === undefined || child.exitCode !== null) {
+    return false;
+  }
+  try {
+    process.kill(child.pid);
+    return true;
+  } catch (error) {
+    console.log(`Stopping the app: ${String(error)} (exit code ${String(child.exitCode)})`);
+    return false;
+  }
+}
+
+/**
  * Parses a time as the app shows it, such as `2:35.0`.
  *
  * @param text - The time.
@@ -125,7 +185,8 @@ function parseTime(text) {
  */
 async function portOpen() {
   try {
-    return (await fetch(`http://127.0.0.1:${String(PORT)}/json/version`)).ok;
+    const address = `http://127.0.0.1:${String(PORT)}/json/version`;
+    return (await fetch(address, { signal: AbortSignal.timeout(2000) })).ok;
   } catch {
     return false;
   }
@@ -214,10 +275,26 @@ async function withApp(session, picks, out, body) {
     },
     stdio: 'ignore',
   });
+  let startError = null;
+  child.once('error', (error) => {
+    startError = error;
+  });
+  running = child;
   let browser = null;
   try {
-    await waitUntil(portOpen, 'the web view to open its debugging port', 30_000);
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${String(PORT)}`);
+    await waitUntil(
+      async () => {
+        if (startError) {
+          throw new Error(`The app could not be started: ${startError.message}`);
+        }
+        return portOpen();
+      },
+      'the web view to open its debugging port',
+      30_000,
+    );
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${String(PORT)}`, {
+      timeout: 30_000,
+    });
     run.webview = browser.version();
     const context = browser.contexts()[0];
     const page = await waitUntil(() => context?.pages()[0], 'the app window');
@@ -249,13 +326,9 @@ async function withApp(session, picks, out, body) {
     await body(page, step);
   } finally {
     if (browser) {
-      await browser.close().catch(() => undefined);
+      await bounded(browser.close(), 'the connection to close', 10_000).catch(() => undefined);
     }
-    try {
-      process.kill(child.pid);
-    } catch (error) {
-      console.log(`Stopping the app: ${String(error)} (exit code ${String(child.exitCode)})`);
-    }
+    stopApp();
     await waitUntil(async () => !(await portOpen()), 'the app to stop', 20_000).catch(() => {
       console.log(`Port ${String(PORT)} still open after stopping the app`);
     });
@@ -449,6 +522,22 @@ async function toggleClip(page, prefix, selected) {
 }
 
 /**
+ * Clears the selection by tapping each selected clip again.
+ *
+ * @param page - The page.
+ */
+async function clearSelection(page) {
+  const selected = timeline(page).getByRole('button', {
+    name: /^(Video|Overlay \d+|Text): /,
+    pressed: true,
+  });
+  for (let i = 0; i < 3 && (await selected.count()) > 0; i += 1) {
+    await selected.first().click();
+  }
+  check((await selected.count()) === 0, 'no clip is selected');
+}
+
+/**
  * The first launch: make, edit and export the short, and leave it saved.
  *
  * @param page - The page.
@@ -601,11 +690,34 @@ async function firstLaunch(page, step, inputs, out) {
 
   await step('preview at 3 s is not blank', async () => {
     run.playheads['preview at 3 s'] = await seek(page, 3);
+    // Nothing the page draws over the preview may be counted: no selection box, no toast.
+    await clearSelection(page);
+    await waitUntil(
+      async () =>
+        (await page.getByRole('status').getByRole('button', { name: 'Undo' }).count()) === 0,
+      'the toast to go',
+    );
     await sleep(2000);
-    const png = await page.getByRole('img', { name: 'Preview, 1080 by 1920' }).screenshot();
+    // Only the middle of the picture is counted: clear of the rounded corners, the overlay slot
+    // and the title above it, and the toast's place near the bottom.
+    const box = await page.getByRole('img', { name: 'Preview, 1080 by 1920' }).boundingBox();
+    if (!box) {
+      throw new Error('The preview is not on screen');
+    }
+    const clip = {
+      x: box.x + box.width * PREVIEW_COUNTED.left,
+      y: box.y + box.height * PREVIEW_COUNTED.top,
+      width: box.width * (PREVIEW_COUNTED.right - PREVIEW_COUNTED.left),
+      height: box.height * (PREVIEW_COUNTED.bottom - PREVIEW_COUNTED.top),
+    };
+    const png = await page.screenshot({ clip });
     writeFileSync(join(out, 'preview-3s.png'), png);
+    run.previewCounted = PREVIEW_COUNTED;
     run.previewColours = pngColours(png);
-    check(run.previewColours > 1, 'the preview canvas shows more than one colour');
+    check(
+      run.previewColours >= MIN_PREVIEW_COLOURS,
+      `the middle of the preview shows at least ${String(MIN_PREVIEW_COLOURS)} colours`,
+    );
   });
 
   run.firstLaunchClips = await clipNames(page);
@@ -614,11 +726,11 @@ async function firstLaunch(page, step, inputs, out) {
   const exported = await step('Export', async () => {
     // Test instrumentation: keep every Blob given an address (see the header comment).
     await page.evaluate(() => {
-      const original = URL.createObjectURL.bind(URL);
+      window.proofCreateObjectURL = URL.createObjectURL;
       window.proofBlobs = [];
       URL.createObjectURL = (blob) => {
         window.proofBlobs.push(blob);
-        return original(blob);
+        return window.proofCreateObjectURL.call(URL, blob);
       };
     });
     const started = Date.now();
@@ -635,18 +747,37 @@ async function firstLaunch(page, step, inputs, out) {
     }
     const player = await sheet.getByLabel('Your short', { exact: true }).evaluate(async (video) => {
       if (video.readyState < 1) {
-        await new Promise((done) => {
-          video.addEventListener('loadedmetadata', done, { once: true });
-        });
+        await Promise.race([
+          new Promise((done) => {
+            video.addEventListener('loadedmetadata', done, { once: true });
+          }),
+          new Promise((done) => {
+            setTimeout(done, 30_000);
+          }),
+        ]);
       }
-      return { width: video.videoWidth, height: video.videoHeight, duration: video.duration };
+      return {
+        loaded: video.readyState >= 1,
+        error: video.error ? video.error.message : null,
+        width: video.videoWidth,
+        height: video.videoHeight,
+        duration: video.duration,
+      };
     });
     return { seconds, player, sheet };
   });
   run.export = { seconds: exported.seconds, player: exported.player };
   check(
+    exported.player.loaded,
+    `the result's player loads within 30 s (${exported.player.error ?? 'no error given'})`,
+  );
+  check(
     exported.player.width === 1080 && exported.player.height === 1920,
     'the result plays at 1080 by 1920 in the sheet',
+  );
+  check(
+    Math.abs(exported.player.duration - run.project.length) <= 0.1,
+    `the result's length (${String(exported.player.duration)} s) is within 0.1 s of the project's`,
   );
 
   await step('read the description', async () => {
@@ -677,6 +808,9 @@ async function firstLaunch(page, step, inputs, out) {
         const base64 = await page.evaluate(
           async ([i, from, to]) => {
             const url = await new Promise((done, fail) => {
+              setTimeout(() => {
+                fail(new Error('Reading a slice of the exported file took over 30 s'));
+              }, 30_000);
               const reader = new FileReader();
               reader.onload = () => {
                 done(reader.result);
@@ -694,6 +828,12 @@ async function firstLaunch(page, step, inputs, out) {
       }
     } finally {
       closeSync(fd);
+      // The instrumentation ends here: the page gets its own createObjectURL back.
+      await page.evaluate(() => {
+        URL.createObjectURL = window.proofCreateObjectURL;
+        delete window.proofCreateObjectURL;
+        delete window.proofBlobs;
+      });
     }
     run.export.bytes = statSync(file).size;
     check(run.export.bytes === size, 'the whole file was written');
@@ -779,6 +919,16 @@ async function secondLaunch(page, step, inputs) {
     );
   });
 
+  await step('the title reads Proof run', async () => {
+    await toggleClip(page, 'Text: Title banner', true);
+    const sheet = await openTool(page, 'Text', 'Text');
+    run.reopen.titleWords = await sheet.getByRole('textbox', { name: 'Words' }).inputValue();
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await sheetClosed(page);
+    await toggleClip(page, 'Text: Title banner', false);
+    check(run.reopen.titleWords === TITLE_WORDS, `the title's words are ${TITLE_WORDS}`);
+  });
+
   await step('phone layout below 900 px', async () => {
     await toggleClip(page, 'Video: Take 1', true);
     const desktop = {
@@ -836,8 +986,11 @@ async function main() {
   };
   const out = resolve(values.out);
   for (const [key, path] of Object.entries(inputs)) {
-    if (!existsSync(path)) {
+    if (!existsSync(path) || !statSync(path).isFile()) {
       throw new Error(`--${key}: no such file`);
+    }
+    if (path.includes(';')) {
+      throw new Error(`--${key}: the path contains ";", which would split the app's pick list`);
     }
     // File names and sizes only: run.json never holds a path.
     run.inputs[key] = { file: basename(path), bytes: statSync(path).size };
@@ -846,6 +999,21 @@ async function main() {
     throw new Error('The release build is missing: run `npm run tauri build` first');
   }
   mkdirSync(out, { recursive: true });
+
+  // Ctrl+C or a stop request must not leave the app running: stop it by its pid and exit.
+  for (const [signal, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ]) {
+    process.on(signal, () => {
+      const stopped = stopApp();
+      console.log(`${signal}: ${stopped ? 'stopped the app' : 'no app was running'}; exiting`);
+      run.result = 'interrupted';
+      run.finishedAt = new Date().toISOString();
+      writeFileSync(join(out, 'run.json'), `${JSON.stringify(run, null, 2)}\n`);
+      process.exit(code);
+    });
+  }
 
   try {
     await withApp('first launch', [inputs.base, inputs.base2, inputs.clip], out, (page, step) =>

@@ -138,6 +138,8 @@ const topBarExport = (): HTMLElement =>
   within(screen.getByRole('banner')).getByRole('button', { name: 'Export' });
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Export' });
 const inDialog = (name: string): HTMLElement => within(dialog()).getByRole('button', { name });
+/** The dimmed backdrop behind an open sheet on a phone. */
+const scrim = (): Element => defined(document.querySelector('.sheets .scrim'));
 
 /** The options the latest `exportProject` call got. */
 function exportOptions(): NonNullable<Parameters<typeof exportProject>[1]> {
@@ -298,6 +300,21 @@ describe('ExportSheet', () => {
     );
   });
 
+  it('says so when the device can neither share nor save the video', async () => {
+    // A phone (no Save copy) whose web view cannot share files (no navigator.canShare).
+    await finishedExport({ platform: 'android' });
+    expect(
+      within(dialog()).getByText("This device can't share or save the video from the app yet."),
+    ).toBeInTheDocument();
+    expect(within(dialog()).queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+    expect(within(dialog()).queryByRole('button', { name: 'Save copy' })).not.toBeInTheDocument();
+  });
+
+  it('says nothing of the kind where the video can be saved or shared', async () => {
+    await finishedExport();
+    expect(within(dialog()).queryByText(/can't share or save/)).not.toBeInTheDocument();
+  });
+
   it('saves a copy on desktop, then shows where and offers Show in folder', async () => {
     vi.mocked(saveFile).mockResolvedValue('C:\\out\\a.mp4');
     vi.mocked(revealFile).mockResolvedValue();
@@ -442,6 +459,38 @@ describe('ExportSheet', () => {
     expect(revokeUrl).not.toHaveBeenCalled();
     fireEvent.click(inDialog('Close'));
     expect(revokeUrl).toHaveBeenCalledWith('blob:result-1');
+  });
+
+  it('stays open on a tap beside it, running or finished; Close still closes it', async () => {
+    const held = holdExport();
+    await openEditor();
+    await startExport();
+    const { signal } = exportOptions();
+    fireEvent.click(scrim());
+    expect(dialog()).toBeInTheDocument();
+    expect(signal?.aborted).toBe(false);
+    await held.succeed();
+    await screen.findByRole('heading', { name: 'Your short is ready' });
+    fireEvent.click(scrim());
+    expect(within(dialog()).getByText('Ready to post')).toBeInTheDocument();
+    expect(revokeUrl).not.toHaveBeenCalled();
+    fireEvent.click(inDialog('Close'));
+    expect(screen.queryByRole('dialog', { name: 'Export' })).not.toBeInTheDocument();
+  });
+
+  it('leaves other sheets closing on a tap beside them, after an export too', async () => {
+    holdExport();
+    await openEditor();
+    await startExport();
+    fireEvent.click(inDialog('Close'));
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Editing tools' })).getByRole('button', {
+        name: 'Text',
+      }),
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(scrim());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('replaces another open sheet and exports the project as it is', async () => {

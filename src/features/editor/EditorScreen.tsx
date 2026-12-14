@@ -1,4 +1,4 @@
-import { type JSX, useEffect } from 'react';
+import { type JSX, useCallback, useEffect, useRef } from 'react';
 import { IMPORT_WARNING_TEXT } from '../../engine/probe';
 import type { Storage } from '../../platform/storage';
 import { Icon } from '../common/Icon';
@@ -8,6 +8,7 @@ import { EditorContext, useEditorContext } from './EditorContext';
 import { takeImportWarnings } from './importFlow';
 import { MissingMediaNotice } from './MissingMediaNotice';
 import { PreviewCanvas } from './PreviewCanvas';
+import { ScrimChoice } from './Sheet';
 import { SHEETS } from './sheets';
 import { Timeline } from './Timeline';
 import { Toast } from './Toast';
@@ -38,6 +39,11 @@ function EditorView(): JSX.Element {
   useShortcuts();
   const { wide, measure } = useWideLayout();
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
+  /** Whether a tap on the scrim closes the open sheet, as the sheet chose (see `ScrimChoice`). */
+  const scrimCloses = useRef(true);
+  const chooseScrim = useCallback((closes: boolean): void => {
+    scrimCloses.current = closes;
+  }, []);
 
   // Warnings from creating the project are shown once, when it first opens.
   const projectId = project.id;
@@ -114,10 +120,14 @@ function EditorView(): JSX.Element {
             className="scrim"
             aria-hidden="true"
             onClick={() => {
-              openSheet(null);
+              if (scrimCloses.current) {
+                openSheet(null);
+              }
             }}
           />
-          {OpenSheet && <OpenSheet />}
+          <ScrimChoice.Provider value={chooseScrim}>
+            {OpenSheet && <OpenSheet />}
+          </ScrimChoice.Provider>
           {sheet === null && wide && <ClipInspector />}
         </div>
 

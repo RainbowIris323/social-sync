@@ -10,6 +10,8 @@ import { DescriptionBlock } from './DescriptionBlock';
 /**
  * The finished short: a player, its name, length and size, "Share" where the device can share
  * files, "Save copy" on desktop (then where it went and "Show in folder"), and the description.
+ * Where neither is possible a line in the sheet's problem style says so, since the video then
+ * cannot leave the app.
  *
  * @param props - The exported video, the name it is saved and shared under, the project's name,
  *   the video's length in seconds, the description, and whether the device has a save dialog.
@@ -91,6 +93,11 @@ export function ExportResult(props: {
           {savedPath !== null && <small className="res-path">{`Saved to ${savedPath}`}</small>}
         </div>
       </div>
+      {shareable === null && !canSave && (
+        <p className="exp-problem" role="status">
+          This device can't share or save the video from the app yet.
+        </p>
+      )}
       {(shareable !== null || canSave) && (
         <div className="share">
           {shareable !== null && (

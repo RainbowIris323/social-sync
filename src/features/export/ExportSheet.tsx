@@ -177,7 +177,8 @@ export function ExportSheet(): JSX.Element {
         ? 'Your short is ready'
         : "Couldn't export";
   return (
-    <Sheet title={title} label="Export" onClose={close}>
+    // A stray tap beside the sheet would cancel the export or lose the finished file.
+    <Sheet title={title} label="Export" scrimCloses={false} onClose={close}>
       <div className="exp">
         {phase.kind === 'running' && (
           <>

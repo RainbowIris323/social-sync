@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
 
 const outDir = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
 // Each fixture's size limit in bytes; a file not listed has the default.
@@ -152,6 +153,22 @@ try {
     ...['-t', '2', '-movflags', '+faststart', vfr],
   ]);
 
+  // 2 s, 320×180, whose video track starts 0.4 s after its sound, as phone footage without an
+  // edit list starting at zero can: red until 1 s, then blue. The sound is silent until 1 s, then
+  // a stereo 48 kHz 440 Hz tone, so the picture changes and the tone starts together at 1 s.
+  // -itsoffset makes ffmpeg write an empty edit before the video, which readers honour.
+  const offset = join(outDir, 'offset.mp4');
+  ffmpeg([
+    ...['-itsoffset', '0.4', '-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=1.6'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2'],
+    ...['-map', '0:v', '-map', '1:a'],
+    ...['-vf', "drawbox=x=0:y=0:w=320:h=180:color=blue:t=fill:enable='gte(t,1)'"],
+    ...['-af', "volume=volume=0:enable='lt(t,1)'"],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30', '-g', '30'],
+    ...['-c:a', 'aac', '-ac', '2', '-b:a', '64k'],
+    ...['-movflags', '+faststart', offset],
+  ]);
+
   const rotatedVideo = probe(rotated, 'v:0', 'stream=width,height:stream_side_data=rotation');
   check(
     rotatedVideo.split(/\r?\n/).join(' ') === 'width=320 height=180 rotation=-90',
@@ -180,7 +197,27 @@ try {
     `vfr.mp4 must have a stereo 48 kHz AAC track, got: ${vfrAudio}`,
   );
 
-  for (const file of [landscape, rotated, bands, card, tone, long, vfr]) {
+  // Checked as the app reads it: Mediabunny must see the video start about 0.4 s after the sound
+  // (whose first timestamp is a little below 0: the AAC encoder's priming).
+  const offsetInput = new Input({ source: new FilePathSource(offset), formats: ALL_FORMATS });
+  try {
+    const videoStart = await (await offsetInput.getPrimaryVideoTrack())?.getFirstTimestamp();
+    const audioStart = await (await offsetInput.getPrimaryAudioTrack())?.getFirstTimestamp();
+    check(
+      videoStart !== undefined &&
+        audioStart !== undefined &&
+        Math.abs(videoStart - 0.4) < 0.02 &&
+        Math.abs(audioStart) < 0.05,
+      `offset.mp4 must start its video at 0.4 s and its sound at 0 s, got: ${String(videoStart)} and ${String(audioStart)}`,
+    );
+    process.stdout.write(
+      `offset.mp4 starts: video ${String(videoStart)} s, audio ${String(audioStart)} s\n`,
+    );
+  } finally {
+    offsetInput.dispose();
+  }
+
+  for (const file of [landscape, rotated, bands, card, tone, long, vfr, offset]) {
     const { size } = statSync(file);
     const maxBytes = maxBytesFor[basename(file)] ?? defaultMaxBytes;
     check(

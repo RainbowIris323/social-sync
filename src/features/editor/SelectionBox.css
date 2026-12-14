@@ -1,0 +1,66 @@
+/* The selection box on the preview. The mockup draws none, so it takes the timeline's selected
+   clip: the accent with its soft halo, and the accent for the handles. */
+.sbox {
+  position: absolute;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px var(--c-accent),
+    0 0 0 4px rgba(63, 208, 180, 0.25);
+}
+.sbox button {
+  pointer-events: auto;
+  touch-action: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+}
+.sbox-body {
+  position: absolute;
+  inset: 0;
+}
+/* A 44 px touch area (--tap) centred on the corner; the square drawn in it is smaller. */
+.sbox-h {
+  position: absolute;
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+}
+.sbox-h::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--c-accent);
+  border: 2px solid var(--c-accent-ink);
+  box-sizing: border-box;
+}
+.sbox-h.nw {
+  left: calc(var(--tap) / -2);
+  top: calc(var(--tap) / -2);
+}
+.sbox-h.ne {
+  right: calc(var(--tap) / -2);
+  top: calc(var(--tap) / -2);
+}
+.sbox-h.sw {
+  left: calc(var(--tap) / -2);
+  bottom: calc(var(--tap) / -2);
+}
+.sbox-h.se {
+  right: calc(var(--tap) / -2);
+  bottom: calc(var(--tap) / -2);
+}
+.sbox-h.nw,
+.sbox-h.se {
+  cursor: nwse-resize;
+}
+.sbox-h.ne,
+.sbox-h.sw {
+  cursor: nesw-resize;
+}
+.sbox button:focus-visible {
+  outline: 2px solid var(--c-accent-hi);
+  outline-offset: 2px;
+}

@@ -1,6 +1,7 @@
 import { type CSSProperties, type JSX, type ReactNode, Fragment, useRef } from 'react';
 import type { ClipRef } from '../../project/editorState';
 import { formatTime } from '../common/format';
+import { DRAG_THRESHOLD, HANDLE_THRESHOLD } from './dragThresholds';
 import { type DragHandlers, usePointerDrag } from './usePointerDrag';
 import './Lane.css';
 
@@ -53,15 +54,6 @@ function clipKey(ref: ClipRef): string {
 
 /** The width of a trim handle's touch area, in CSS pixels, as `--tap`. */
 const HANDLE_REACH = 44;
-
-/**
- * How far a body drag must go before it counts as a drag and not a tap, in CSS pixels: a little
- * under the touch slop of Android (8 dp) and iOS (about 10 pt), so a tap that wobbles is a tap.
- */
-const DRAG_THRESHOLD = 8;
-
-/** How far a press on a trim handle must go before it trims, in CSS pixels. */
-const HANDLE_THRESHOLD = 4;
 
 /** What a drag tells its row: it began, it ended, or it was cancelled and must be undone. */
 export type GesturePhase = 'start' | 'end' | 'cancel';

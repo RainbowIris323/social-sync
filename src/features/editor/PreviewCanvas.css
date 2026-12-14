@@ -16,3 +16,8 @@
   height: 100%;
   display: block;
 }
+/* The layer that takes taps on the preview and holds the selection box over the canvas. */
+.canvas-tap {
+  position: absolute;
+  inset: 0;
+}

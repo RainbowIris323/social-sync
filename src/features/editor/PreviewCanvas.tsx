@@ -1,11 +1,12 @@
 import { type JSX, useEffect, useRef } from 'react';
 import { useEditorContext } from './EditorContext';
+import { OverlaySelection } from './OverlaySelection';
 import './PreviewCanvas.css';
 
 /**
  * The live preview: a 9:16 canvas the player paints on. Its pixel size follows its size on screen
  * and the device's pixel ratio, and the player is attached again after each change, as its
- * contract asks.
+ * contract asks. Over it sits the selection layer (`OverlaySelection`).
  *
  * @returns The preview.
  */
@@ -43,6 +44,7 @@ export function PreviewCanvas(): JSX.Element {
   return (
     <div className="canvas">
       <canvas ref={canvasRef} role="img" aria-label="Preview, 1080 by 1920" />
+      <OverlaySelection canvasRef={canvasRef} />
     </div>
   );
 }

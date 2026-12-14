@@ -9,7 +9,7 @@
 use crate::net::download::{Accept, Cancel, Limits, Sink, download};
 use crate::net::sniff::FileKind;
 use crate::net::{FETCH_USER_AGENT, NetConfig};
-use crate::sources::{FetchFrom, Sources};
+use crate::sources::{FetchFrom, Sources, is_hidden, is_wikimedia_file};
 use crate::storage::media::{self, FinishedImport};
 use crate::storage::{ErrorCode, Result, StorageError, validate_id};
 use reqwest::Url;
@@ -224,8 +224,9 @@ impl Throttle<'_> {
 /// Fetches a file into `media/<projectId>/` as `<mediaId>.<ext>`.
 ///
 /// Both ids are checked before anything is asked. A link takes a video or an image, an Openverse
-/// result an image only, both fetched with [`FETCH_USER_AGENT`]; a Commons file's link is asked
-/// for first, then the image is fetched within Wikimedia's limits. `progress` hears how far the
+/// result an image only, both fetched with [`FETCH_USER_AGENT`] unless they are on Wikimedia's
+/// file hosts; a Commons file's link is asked for first. A file on Wikimedia's hosts is fetched
+/// with Wikimedia's client and within its limits. `progress` hears how far the
 /// fetch has got at most ten times a second, and once more at the end with every byte. A second
 /// fetch of the same media id while one runs is `refused`; [`FetchState::cancel`] stops one at
 /// any point before its file is finished. A fetch that fails or is cancelled leaves no file.
@@ -253,6 +254,35 @@ pub async fn run(
     }
 }
 
+/// Which way a fetch's file is fetched.
+#[derive(Debug, PartialEq, Eq)]
+enum Via<'a> {
+    /// A Commons title, whose file's link is asked for first, then fetched as an image from
+    /// Wikimedia.
+    Commons(&'a str),
+    /// A link on Wikimedia's file hosts, fetched with Wikimedia's client and within its limits.
+    Wikimedia(Url, Accept),
+    /// A link to any other site, fetched with the client that sends [`FETCH_USER_AGENT`].
+    Elsewhere(Url, Accept),
+}
+
+/// Decides how a fetch's file is fetched. A link takes a video or an image and an Openverse file
+/// an image only; either goes through Wikimedia when [`is_wikimedia_file`] holds for it, since
+/// Openverse lists many Commons files. A link that does not parse is `refused`.
+fn route(from: &FetchFrom) -> Result<Via<'_>> {
+    let (url, accept) = match from {
+        FetchFrom::Commons { title } => return Ok(Via::Commons(title)),
+        FetchFrom::Link { url } => (url, Accept::Visual),
+        FetchFrom::Openverse { url } => (url, Accept::Image),
+    };
+    let url = Url::parse(url).map_err(|_| StorageError::new(ErrorCode::Refused, NOT_A_LINK))?;
+    Ok(if is_wikimedia_file(&url) {
+        Via::Wikimedia(url, accept)
+    } else {
+        Via::Elsewhere(url, accept)
+    })
+}
+
 /// The body of [`run`], once the ids are checked and the fetch is recorded as running.
 async fn fetch_into(
     mut sink: MediaSink<'_>,
@@ -267,16 +297,8 @@ async fn fetch_into(
         seen: Mutex::new((None, None)),
     };
     let report = |received: u64, total: Option<u64>| throttle.offer(received, total);
-    let downloaded = match from {
-        FetchFrom::Link { url } | FetchFrom::Openverse { url } => {
-            // An Openverse result's file lives on another site, so it gets no service's client.
-            let accept = if matches!(from, FetchFrom::Link { .. }) {
-                Accept::Visual
-            } else {
-                Accept::Image
-            };
-            let url =
-                Url::parse(url).map_err(|_| StorageError::new(ErrorCode::Refused, NOT_A_LINK))?;
+    let downloaded = match route(from)? {
+        Via::Elsewhere(url, accept) => {
             let config = sources.config();
             let client = state.client(config)?;
             download(
@@ -291,10 +313,15 @@ async fn fetch_into(
             )
             .await?
         }
-        FetchFrom::Commons { title } => {
+        Via::Wikimedia(url, accept) => {
+            sources
+                .download_wikimedia(&url, accept, &mut sink, &report, cancel)
+                .await?
+        }
+        Via::Commons(title) => {
             let url = sources.commons_file_url(title).await?;
             sources
-                .download_commons(&url, &mut sink, &report, cancel)
+                .download_wikimedia(&url, Accept::Image, &mut sink, &report, cancel)
                 .await?
         }
     };
@@ -322,7 +349,8 @@ async fn fetch_into(
 
 /// A name to show for a fetched file. For a link or an Openverse file, the last part of the
 /// link's path, percent-decoded, without its query; for a Commons file, its title without `File:`.
-/// Path separators and control characters are left out. When nothing is left, or a link's name is
+/// Path separators, control characters and bidirectional and zero-width characters are left out.
+/// When nothing is left, or a link's name is
 /// longer than [`MAX_NAME_CHARS`] characters, the name is `fetched.<ext>`; a name without an
 /// extension gets the kind's. The name is for showing only, never a path.
 pub fn display_name(from: &FetchFrom, kind: FileKind) -> String {
@@ -376,11 +404,12 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
-/// A name without path separators or control characters, trimmed.
+/// A name without path separators, control characters or the characters catalogue text hides
+/// (see [`is_hidden`]), trimmed.
 fn clean(name: &str) -> String {
     let kept: String = name
         .chars()
-        .filter(|c| !c.is_control() && *c != '/' && *c != '\\')
+        .filter(|&c| !c.is_control() && !is_hidden(c) && c != '/' && c != '\\')
         .collect();
     kept.trim().to_string()
 }
@@ -523,6 +552,82 @@ mod tests {
         assert_eq!(named(&long, FileKind::Png), "fetched.png");
         let longest = format!("https://example.com/{}.png", "a".repeat(116));
         assert_eq!(named(&longest, FileKind::Png).chars().count(), 120);
+    }
+
+    #[test]
+    fn files_on_wikimedias_hosts_go_through_wikimedia() {
+        let link = |url: &str| FetchFrom::Link {
+            url: url.to_string(),
+        };
+        let openverse = |url: &str| FetchFrom::Openverse {
+            url: url.to_string(),
+        };
+        let parsed = |url: &str| Url::parse(url).unwrap();
+        for url in [
+            "https://upload.wikimedia.org/wikipedia/commons/a/a5/Lake.jpg",
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Lake.jpg/330px-Lake.jpg",
+        ] {
+            assert_eq!(
+                route(&link(url)).unwrap(),
+                Via::Wikimedia(parsed(url), Accept::Visual),
+                "{url}"
+            );
+            assert_eq!(
+                route(&openverse(url)).unwrap(),
+                Via::Wikimedia(parsed(url), Accept::Image),
+                "{url}"
+            );
+        }
+        for url in [
+            "https://upload.wikimedia.org:8443/wikipedia/commons/a/a5/Lake.jpg",
+            "http://upload.wikimedia.org/wikipedia/commons/a/a5/Lake.jpg",
+            "https://upload.wikimedia.org.example.com/Lake.jpg",
+            "https://live.staticflickr.com/4459/37504444722_f8220066f5_b.jpg",
+        ] {
+            assert_eq!(
+                route(&link(url)).unwrap(),
+                Via::Elsewhere(parsed(url), Accept::Visual),
+                "{url}"
+            );
+            assert_eq!(
+                route(&openverse(url)).unwrap(),
+                Via::Elsewhere(parsed(url), Accept::Image),
+                "{url}"
+            );
+        }
+        let commons = FetchFrom::Commons {
+            title: "File:Lake.jpg".to_string(),
+        };
+        assert_eq!(route(&commons).unwrap(), Via::Commons("File:Lake.jpg"));
+        assert_refused(&route(&link("not a link")).unwrap_err(), NOT_A_LINK);
+    }
+
+    #[tokio::test]
+    async fn a_fetched_name_hides_no_reordering_characters() {
+        let server = start(vec![file("/files/%E2%80%AEgnp.exe", "image/png", png(300))]).await;
+        let root = tempfile::tempdir().unwrap();
+        let ran = fetch(
+            root.path(),
+            &sources(&server),
+            &FetchState::default(),
+            "m1",
+            &link(&server, "/files/%E2%80%AEgnp.exe"),
+        )
+        .await;
+        let fetched = ran.result.unwrap();
+        assert_eq!(fetched.name, "gnp.exe");
+        assert!(!fetched.name.contains('\u{202e}'));
+        assert_eq!(fetched.file, "m1.png");
+        // Zero-width and isolate characters are left out too.
+        assert_eq!(
+            display_name(
+                &FetchFrom::Link {
+                    url: "https://example.com/a%E2%80%8Bb%E2%81%A6c%EF%BB%BF.png".to_string()
+                },
+                FileKind::Png
+            ),
+            "abc.png"
+        );
     }
 
     #[tokio::test]

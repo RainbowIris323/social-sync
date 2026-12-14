@@ -19,6 +19,7 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Instant;
+pub(crate) use text::is_hidden;
 use throttle::{Clock, Gate, OPENVERSE_SLOTS, WIKIMEDIA_SLOTS};
 
 /// How many results each service is asked for per page.
@@ -176,6 +177,16 @@ fn is_plain_https(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+/// Whether a link is on one of Wikimedia's file hosts, `upload.wikimedia.org` or
+/// `thumb.wikimedia.org`, over plain `https` on the default port. Such a file is fetched with
+/// Wikimedia's client and within its limits, whoever gave the link.
+pub fn is_wikimedia_file(url: &Url) -> bool {
+    is_plain_https(url)
+        && url
+            .host_str()
+            .is_some_and(|host| WIKIMEDIA_FILE_HOSTS.contains(&host))
+}
+
 /// Whether a link is an Openverse thumbnail, `/v1/images/<id>/thumb/` with an id of letters,
 /// digits and hyphens, so the thumbnail command cannot be used to run other API requests.
 fn is_openverse_thumbnail(url: &Url) -> bool {
@@ -309,24 +320,21 @@ impl Sources {
         let request = commons::file_url(&self.commons_api, title);
         let answer = self.ask(&self.wikimedia, &request, MAX_API_BYTES).await?;
         let file = commons::parse_file(&answer)?;
-        let on_wikimedia = self.config.is_automation(&file)
-            || (is_plain_https(&file)
-                && file
-                    .host_str()
-                    .is_some_and(|host| WIKIMEDIA_FILE_HOSTS.contains(&host)));
-        if on_wikimedia {
+        if self.config.is_automation(&file) || is_wikimedia_file(&file) {
             Ok(file)
         } else {
             Err(refused(NOT_A_LINK))
         }
     }
 
-    /// Downloads a Commons file from the link [`Self::commons_file_url`] gave into `sink`: an
-    /// image only, with Wikimedia's client and within Wikimedia's limits. One of its slots is held
-    /// for the whole download, and a busy answer leaves Wikimedia alone for the wait it asked for.
-    pub async fn download_commons(
+    /// Downloads a file on Wikimedia's hosts into `sink`, taking what `accept` allows: the link
+    /// [`Self::commons_file_url`] gave, or any link for which [`is_wikimedia_file`] holds. It is
+    /// fetched with Wikimedia's client and within Wikimedia's limits: one of its slots is held for
+    /// the whole download, and a busy answer leaves Wikimedia alone for the wait it asked for.
+    pub async fn download_wikimedia(
         &self,
         url: &Url,
+        accept: Accept,
         sink: &mut dyn Sink,
         progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
         cancel: &Cancel,
@@ -337,7 +345,7 @@ impl Sources {
             &service.client,
             &self.config,
             url,
-            Accept::Image,
+            accept,
             Limits::default(),
             sink,
             progress,
@@ -363,14 +371,13 @@ impl Sources {
                 &self.openverse
             });
         }
-        if !is_plain_https(url) {
-            return None;
+        if is_wikimedia_file(url) {
+            return Some(&self.wikimedia);
         }
-        match url.host_str()? {
-            OPENVERSE_HOST if is_openverse_thumbnail(url) => Some(&self.openverse),
-            host if WIKIMEDIA_FILE_HOSTS.contains(&host) => Some(&self.wikimedia),
-            _ => None,
-        }
+        let openverse = is_plain_https(url)
+            && url.host_str() == Some(OPENVERSE_HOST)
+            && is_openverse_thumbnail(url);
+        openverse.then_some(&self.openverse)
     }
 
     /// Sends one request to a service with its client, keeping to its limits (see [`Gate`]). A

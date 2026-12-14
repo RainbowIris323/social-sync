@@ -91,7 +91,7 @@ fn entity(text: &str) -> Option<(char, usize)> {
 /// Whether a character is one [`plain_text`] drops: a control character that is not white space,
 /// a bidirectional mark, embedding, override or isolate (U+061C, U+200E, U+200F, U+202A to
 /// U+202E, U+2066 to U+2069), or a zero-width character (U+200B to U+200D, U+2060, U+FEFF).
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     (c.is_control() && !c.is_whitespace())
         || matches!(
             c,

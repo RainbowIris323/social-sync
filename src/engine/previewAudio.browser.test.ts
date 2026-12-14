@@ -101,4 +101,28 @@ describe('the preview audio on Web Audio', () => {
     audio.stop();
     expect(audio.position()).toBeNull();
   });
+
+  it('tells its listeners, once, of a sound it cannot open', async () => {
+    output = defined(createWebAudioOutput());
+    audio = createPreviewAudio(output);
+    const told: string[] = [];
+    audio.onError((message) => {
+      told.push(message);
+    });
+    audio.setProject(PROJECT);
+    // The music's file is an image: its sound cannot be read.
+    audio.setAccess(
+      new Map([
+        [BANDS.id, await simAccess('bands.mp4')],
+        [MUSIC.id, await simAccess('card.png')],
+      ]),
+    );
+    await audio.start(0);
+    expect(audio.position()).toBeNull();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatch(/^The preview cannot play the sound of "music\.mp3": /);
+    // The next start finds the same file, and tells nothing new.
+    await audio.start(0);
+    expect(told).toHaveLength(1);
+  });
 });

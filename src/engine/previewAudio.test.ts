@@ -494,6 +494,73 @@ function chromiumOutput(): ChromiumOutput {
   return { ...fake, running: () => running };
 }
 
+describe('createPreviewAudio, telling its listeners of a problem', () => {
+  /** Every message the listener was given. */
+  let told: string[];
+
+  beforeEach(() => {
+    told = [];
+    audio.onError((message) => {
+      told.push(message);
+    });
+  });
+
+  it('tells once, and records, that the device did not let the sound start', async () => {
+    const before = getErrors().length;
+    output.resume.mockResolvedValue(false);
+    await audio.start(2);
+    await advance(1);
+    expect(told).toEqual(["The preview's sound stopped: The device did not let the sound start."]);
+    expect(
+      getErrors()
+        .slice(before)
+        .map((e) => e.message),
+    ).toEqual(told);
+  });
+
+  it('tells once, and records, that decoding failed', async () => {
+    const before = getErrors().length;
+    const mixer = fakeMixer(2 * RATE);
+    mixer.next.mockRejectedValue(new Error('Decoding failed'));
+    openMix.mockResolvedValue(mixer);
+    await audio.start(2);
+    await advance(1);
+    expect(told).toEqual(["The preview's sound stopped: Decoding failed"]);
+    expect(
+      getErrors()
+        .slice(before)
+        .map((e) => e.message),
+    ).toEqual(told);
+  });
+
+  it('tells once, and records, that the sound took too long to start', async () => {
+    const before = getErrors().length;
+    openMix.mockReturnValue(new Promise<Mixer>(() => undefined));
+    void audio.start(2);
+    await vi.advanceTimersByTimeAsync(START_TIMEOUT_SECONDS * 1000 + 1000);
+    expect(told).toEqual([
+      'The sound took too long to start, so the preview is playing without it.',
+    ]);
+    expect(
+      getErrors()
+        .slice(before)
+        .map((e) => e.message),
+    ).toEqual(told);
+  });
+
+  it('stops telling a listener once it is removed', async () => {
+    const other: string[] = [];
+    const remove = audio.onError((message) => {
+      other.push(message);
+    });
+    remove();
+    output.resume.mockResolvedValue(false);
+    await audio.start(2);
+    expect(told).toHaveLength(1);
+    expect(other).toEqual([]);
+  });
+});
+
 describe('createPreviewAudio, held while it starts', () => {
   let chromium: ChromiumOutput;
 

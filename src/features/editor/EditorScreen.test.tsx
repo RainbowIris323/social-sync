@@ -157,6 +157,18 @@ describe('EditorScreen', () => {
     expect(second.dataset.subrow).toBe('1');
   });
 
+  it("shows a problem with the preview's sound in the toast", async () => {
+    await openEditor();
+    await screen.findByRole('button', { name: 'Play' });
+    act(() => {
+      thePlayer().failSound('This device did not let the video start. Press Play again.');
+    });
+    const toast = screen.getByRole('status');
+    expect(toast).toHaveTextContent('This device did not let the video start. Press Play again.');
+    expect(toast).toHaveClass('on');
+    expect(within(toast).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
   it('plays inside the tap and turns Play into Pause', async () => {
     await openEditor();
     const user = userEvent.setup();

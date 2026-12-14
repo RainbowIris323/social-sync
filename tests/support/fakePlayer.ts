@@ -17,6 +17,7 @@ export interface FakePlayer extends PreviewPlayer {
   seek: Mock<PreviewPlayer['seek']>;
   dispose: Mock<PreviewPlayer['dispose']>;
   onSourceError: Mock<PreviewPlayer['onSourceError']>;
+  onSoundError: Mock<PreviewPlayer['onSoundError']>;
   /**
    * Moves the playhead as a playing player does on each animation frame, and tells the listeners.
    *
@@ -36,13 +37,20 @@ export interface FakePlayer extends PreviewPlayer {
    * @param message - Why, as a sentence.
    */
   failSource: (mediaId: string, message: string) => void;
+  /**
+   * Tells the sound-error listeners of a problem with the preview's sound, as the real player
+   * does when its sound cannot start or stops, or the device refuses to start the clip.
+   *
+   * @param message - The problem, as a sentence.
+   */
+  failSound: (message: string) => void;
 }
 
 /**
  * Makes a stand-in for the preview player, for jsdom tests where no video plays. Its methods are
  * mocks; `play`, `pause`, `seek` and `setProject` update the snapshot and tell the listeners, as
- * the real player does, `advance` stands in for the frames of playback, and `failSource` for a
- * `<video>` that stops playing.
+ * the real player does, `advance` and `stopAtEnd` stand in for the frames of playback,
+ * `failSource` for a `<video>` that stops playing and `failSound` for a problem with the sound.
  *
  * @returns The fake player.
  */
@@ -50,6 +58,7 @@ export function fakePlayer(): FakePlayer {
   let snapshot: PreviewSnapshot = { time: 0, duration: 0, playing: false, waiting: false };
   const listeners = new Set<() => void>();
   const sourceErrorListeners = new Set<(mediaId: string, message: string) => void>();
+  const soundErrorListeners = new Set<(message: string) => void>();
   const update = (patch: Partial<PreviewSnapshot>): void => {
     snapshot = { ...snapshot, ...patch };
     for (const listener of [...listeners]) {
@@ -87,6 +96,12 @@ export function fakePlayer(): FakePlayer {
         sourceErrorListeners.delete(listener);
       };
     }),
+    onSoundError: vi.fn((listener: (message: string) => void) => {
+      soundErrorListeners.add(listener);
+      return () => {
+        soundErrorListeners.delete(listener);
+      };
+    }),
     advance: (time: number) => {
       update({ time });
     },
@@ -96,6 +111,11 @@ export function fakePlayer(): FakePlayer {
     failSource: (mediaId: string, message: string) => {
       for (const listener of [...sourceErrorListeners]) {
         listener(mediaId, message);
+      }
+    },
+    failSound: (message: string) => {
+      for (const listener of [...soundErrorListeners]) {
+        listener(message);
       }
     },
   };

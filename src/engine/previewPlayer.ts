@@ -112,9 +112,19 @@ export interface PreviewPlayer {
    */
   onSourceError(listener: (mediaId: string, message: string) => void): () => void;
   /**
+   * Calls a listener when the preview's sound has a problem a person should know of: each
+   * problem the preview audio tells (see `PreviewAudio.onError`), and, with mixed sound, the
+   * device refusing to start the current clip after the tap ("This device did not let the video
+   * start. Press Play again."), when the player pauses. Each problem is told once.
+   *
+   * @param listener - Called with the problem, as a sentence.
+   * @returns A function that removes the listener.
+   */
+  onSoundError(listener: (message: string) => void): () => void;
+  /**
    * Stops playback and the sound and releases every `<video>`, the animation frame, the listeners
-   * and the player's own `visibilitychange` listener (it pauses while the page is hidden). The
-   * preview audio is the caller's to dispose.
+   * (its own on the preview audio too) and the player's own `visibilitychange` listener (it pauses
+   * while the page is hidden). The preview audio is the caller's to dispose.
    */
   dispose(): void;
 }
@@ -206,6 +216,7 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
   const streams = new Map<string, Stream>();
   const listeners = new Set<() => void>();
   const sourceErrorListeners = new Set<(mediaId: string, message: string) => void>();
+  const soundErrorListeners = new Set<(message: string) => void>();
   let time = 0;
   let playing = false;
   let waiting = false;
@@ -215,6 +226,18 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
   let disposed = false;
 
   const duration = (): number => (project ? totalDuration(project.segments) : 0);
+
+  /**
+   * Tells the sound-error listeners of a problem.
+   *
+   * @param message - The problem, as a sentence.
+   */
+  function tellSoundError(message: string): void {
+    for (const listener of [...soundErrorListeners]) {
+      listener(message);
+    }
+  }
+  const stopListeningToAudio = audio?.onError(tellSoundError) ?? null;
 
   /**
    * Tells whether a target's own element is heard: only without mixed sound.
@@ -396,7 +419,9 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
         if (playing) {
           pause();
           if (audio) {
-            recordError('This device did not let the video start. Press Play again.');
+            const message = 'This device did not let the video start. Press Play again.';
+            recordError(message);
+            tellSoundError(message);
           }
         }
         return;
@@ -637,6 +662,12 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
         sourceErrorListeners.delete(listener);
       };
     },
+    onSoundError(listener) {
+      soundErrorListeners.add(listener);
+      return () => {
+        soundErrorListeners.delete(listener);
+      };
+    },
     dispose() {
       disposed = true;
       playing = false;
@@ -651,6 +682,8 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
       }
       listeners.clear();
       sourceErrorListeners.clear();
+      soundErrorListeners.clear();
+      stopListeningToAudio?.();
       canvas = null;
       ctx = null;
       project = null;

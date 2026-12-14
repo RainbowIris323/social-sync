@@ -144,8 +144,8 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
  * Opens a project for editing: loads and validates it (repairing rounding errors, which it notes
  * in the diagnostics log), drops media nothing uses (not an undo step) and sweeps their stored files, finds each media file (again for media added later),
  * creates the preview player (with the mixed sound, where the web view has Web Audio and an
- * `AudioDecoder`) and keeps it in step, saves as it is edited, and renders the poster
- * again when the editor closes.
+ * `AudioDecoder`) and keeps it in step, shows a problem with the preview's sound in the toast,
+ * saves as it is edited, and renders the poster again when the editor closes.
  *
  * @param projectId - The project.
  * @param storage - Where it is kept.
@@ -391,6 +391,16 @@ export function useEditor(
   const hideToast = useCallback((): void => {
     setToastMessage((previous) => previous && { ...previous, on: false });
   }, []);
+
+  // A problem with the preview's sound is told in the toast (and kept in the diagnostics log).
+  useEffect(() => {
+    if (!player) {
+      return undefined;
+    }
+    return player.onSoundError((message) => {
+      toast(message);
+    });
+  }, [player, toast]);
 
   if (failure !== null) {
     return { status: 'failed', message: failure };

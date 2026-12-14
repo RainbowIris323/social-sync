@@ -51,8 +51,8 @@ export interface PreviewAudio {
   /**
    * Starts the mix at a timeline time; call it inside the tap, where a web view lets sound start.
    * When the device refuses or does not answer within a second, no block is scheduled within
-   * `START_TIMEOUT_SECONDS`, or decoding fails, the sound stops itself and the error is recorded;
-   * the next start tries again.
+   * `START_TIMEOUT_SECONDS`, or decoding fails, the sound stops itself and the error is recorded
+   * and told to the `onError` listeners; the next start tries again.
    *
    * @param time - The timeline time, in seconds.
    * @returns A promise settled once sound is scheduled (after any rebuild made meanwhile), or as
@@ -78,7 +78,20 @@ export interface PreviewAudio {
    *   first block is scheduled, after `stop`, and when no sound runs.
    */
   position(): number | null;
-  /** Stops the sound and releases every input it opened. The output is the caller's to close. */
+  /**
+   * Calls a listener when the sound has a problem a person should know of: a media's sound cannot
+   * be opened, the device does not let the sound start, decoding fails, or the sound takes longer
+   * than `START_TIMEOUT_SECONDS` to start. Each problem is told once, as the sentence also kept in
+   * the diagnostics log.
+   *
+   * @param listener - Called with the problem, as a sentence.
+   * @returns A function that removes the listener.
+   */
+  onError(listener: (message: string) => void): () => void;
+  /**
+   * Stops the sound and releases every input it opened, and forgets its listeners. The output is
+   * the caller's to close.
+   */
   dispose(): void;
 }
 
@@ -107,20 +120,25 @@ interface OpenedSound {
 }
 
 /**
- * Opens a media's sound for the preview. A failure is recorded and leaves the media silent.
+ * Opens a media's sound for the preview. A failure is reported and leaves the media silent.
  *
  * @param media - The media entry.
  * @param access - How its file is read.
+ * @param report - Records and tells a problem.
  * @returns The opened sound; it never rejects.
  */
-async function openPreviewSound(media: MediaEntry, access: MediaAccess): Promise<OpenedSound> {
+async function openPreviewSound(
+  media: MediaEntry,
+  access: MediaAccess,
+  report: (message: string) => void,
+): Promise<OpenedSound> {
   let input: Input | null = null;
   try {
     input = openMediaInput(access);
     const track = await openSound(media, input);
     return { input, track, range: track && (await soundRange(track)) };
   } catch (error) {
-    recordError(`The preview cannot play the sound of "${media.name}": ${messageOf(error)}`);
+    report(`The preview cannot play the sound of "${media.name}": ${messageOf(error)}`);
     return { input, track: null, range: null };
   }
 }
@@ -149,9 +167,10 @@ interface SoundCache {
  * Keeps one input per sounding media open while its access is unchanged, with its sound range,
  * and builds the preview's mixer from them.
  *
+ * @param report - Records and tells a sound that cannot be opened; once per media and access.
  * @returns The cache.
  */
-function createSoundCache(): SoundCache {
+function createSoundCache(report: (message: string) => void): SoundCache {
   const cache = new Map<string, { access: MediaAccess; opened: Promise<OpenedSound> }>();
   const drop = (mediaId: string): void => {
     const entry = cache.get(mediaId);
@@ -178,7 +197,7 @@ function createSoundCache(): SoundCache {
         }
         let entry = cache.get(media.id);
         if (!entry) {
-          entry = { access: file, opened: openPreviewSound(media, file) };
+          entry = { access: file, opened: openPreviewSound(media, file, report) };
           cache.set(media.id, entry);
         }
         return { mediaId: media.id, ...(await entry.opened) };
@@ -296,12 +315,24 @@ interface Run {
  * @returns The preview audio; the caller disposes it.
  */
 export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): PreviewAudio {
+  const errorListeners = new Set<(message: string) => void>();
+  /**
+   * Records a problem in the diagnostics log and tells the listeners.
+   *
+   * @param message - The problem, as a sentence.
+   */
+  const report = (message: string): void => {
+    recordError(message);
+    for (const listener of [...errorListeners]) {
+      listener(message);
+    }
+  };
   let sounds: SoundCache | null = null;
   let open: OpenMix;
   if (openMix) {
     open = openMix;
   } else {
-    sounds = createSoundCache();
+    sounds = createSoundCache(report);
     open = sounds.openMix;
   }
   let project: Project | null = null;
@@ -383,7 +414,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       return;
     }
     stop();
-    recordError(`The preview's sound stopped: ${messageOf(error)}`);
+    report(`The preview's sound stopped: ${messageOf(error)}`);
   };
 
   /**
@@ -559,7 +590,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       const timer = setTimeout(() => {
         if (current?.settle === settle && current.startClock === null) {
           stop();
-          recordError('The sound took too long to start, so the preview is playing without it.');
+          report('The sound took too long to start, so the preview is playing without it.');
         }
       }, START_TIMEOUT_SECONDS * 1000);
       const settle = (): void => {
@@ -619,11 +650,19 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       return run.startTime + Math.max(0, output.now() - startClock);
     },
 
+    onError(listener) {
+      errorListeners.add(listener);
+      return () => {
+        errorListeners.delete(listener);
+      };
+    },
+
     dispose() {
       disposed = true;
       stop();
       sounds?.dispose();
       project = null;
+      errorListeners.clear();
     },
   };
 }

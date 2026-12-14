@@ -344,6 +344,13 @@ interface FakeAudio extends PreviewAudio {
   setAccess: Mock<PreviewAudio['setAccess']>;
   hold: Mock<PreviewAudio['hold']>;
   release: Mock<PreviewAudio['release']>;
+  onError: Mock<PreviewAudio['onError']>;
+  /**
+   * Tells the listeners given to `onError` of a problem, as the preview audio does.
+   *
+   * @param message - The problem, as a sentence.
+   */
+  fail(message: string): void;
   /** The last time `position` told, or `null`. */
   told: number | null;
 }
@@ -365,8 +372,20 @@ function fakeAudio(
   const { silent = false, startDelayMs = 0 } = options;
   let started: { time: number; at: number } | null = null;
   let generation = 0;
+  const errorListeners = new Set<(message: string) => void>();
   const fake: FakeAudio = {
     told: null,
+    onError: vi.fn((listener: (message: string) => void) => {
+      errorListeners.add(listener);
+      return () => {
+        errorListeners.delete(listener);
+      };
+    }),
+    fail(message) {
+      for (const listener of [...errorListeners]) {
+        listener(message);
+      }
+    },
     setProject: vi.fn(),
     setAccess: vi.fn(),
     start: vi.fn(async (time: number) => {
@@ -529,6 +548,52 @@ describe('the preview player with mixed sound', () => {
     expect(p.getSnapshot().time).toBeGreaterThan(0.3);
     expect(p.getSnapshot().time).toBeLessThan(0.7);
     p.pause();
+  });
+
+  it("tells its sound listeners of the sound's problems, until disposed", () => {
+    const audio = fakeAudio(1);
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]), audio);
+    const told: string[] = [];
+    const stop = p.onSoundError((message) => {
+      told.push(message);
+    });
+    const other: string[] = [];
+    p.onSoundError((message) => {
+      other.push(message);
+    });
+    audio.fail('The sound took too long to start, so the preview is playing without it.');
+    expect(told).toEqual([
+      'The sound took too long to start, so the preview is playing without it.',
+    ]);
+    stop();
+    audio.fail("The preview's sound stopped: Decoding failed");
+    expect(told).toHaveLength(1);
+    expect(other).toHaveLength(2);
+    p.dispose();
+    player = null;
+    audio.fail("The preview's sound stopped: Decoding failed");
+    expect(other).toHaveLength(2);
+  });
+
+  it('tells its sound listeners when the device refuses to start the clip', async () => {
+    const audio = fakeAudio(1);
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 10 }]), audio);
+    const told: string[] = [];
+    p.onSoundError((message) => {
+      told.push(message);
+    });
+    p.seek(0.5);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValue(new DOMException('Not allowed', 'NotAllowedError'));
+    try {
+      await p.play();
+      await waitUntil(() => !p.getSnapshot().playing, 'the player to pause', 2_000);
+    } finally {
+      play.mockRestore();
+    }
+    expect(told).toEqual(['This device did not let the video start. Press Play again.']);
   });
 
   it('pauses, and says so, when the device refuses to start the clip after the tap', async () => {

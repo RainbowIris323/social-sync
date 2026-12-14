@@ -24,6 +24,11 @@ export interface FakePlayer extends PreviewPlayer {
    */
   advance: (time: number) => void;
   /**
+   * Stops as a playing player does at the end of the timeline: the playhead at the end, no longer
+   * playing, and the listeners told; `pause` is not called.
+   */
+  stopAtEnd: () => void;
+  /**
    * Tells the source-error listeners that a media's video stopped playing, as the real player does
    * on a `<video>` element's `error` event.
    *
@@ -84,6 +89,9 @@ export function fakePlayer(): FakePlayer {
     }),
     advance: (time: number) => {
       update({ time });
+    },
+    stopAtEnd: () => {
+      update({ time: snapshot.duration, playing: false });
     },
     failSource: (mediaId: string, message: string) => {
       for (const listener of [...sourceErrorListeners]) {

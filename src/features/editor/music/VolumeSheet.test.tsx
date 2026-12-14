@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../../engine/previewPlayer';
@@ -144,6 +144,43 @@ describe('the Volume sheet', () => {
     expect(current().mix.duck).toBe(true);
     fireEvent.click(undo());
     expect(current().mix.duck).toBe(false);
+  });
+
+  it('keeps the preview playing when it opens, and a range moved then reaches the player', async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(thePlayer().getSnapshot().playing).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Volume' }));
+    const sheet = screen.getByRole('dialog', { name: 'Volume' });
+    expect(thePlayer().pause).not.toHaveBeenCalled();
+    expect(thePlayer().getSnapshot().playing).toBe(true);
+    fireEvent.change(within(sheet).getByRole('slider', { name: 'Music' }), {
+      target: { value: '60' },
+    });
+    expect(current().mix.music).toBe(0.6);
+    expect(thePlayer().getSnapshot().playing).toBe(true);
+    // Another sheet still pauses.
+    fireEvent.click(screen.getByRole('button', { name: 'Music' }));
+    expect(thePlayer().pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('has a Play and Pause button of its own, which follows the player', async () => {
+    const sheet = await openVolume();
+    const play = within(sheet).getByRole('button', { name: 'Play' });
+    expect(play.compareDocumentPosition(within(sheet).getByRole('button', { name: 'Done' }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    fireEvent.click(play);
+    expect(thePlayer().play).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Pause' }));
+    expect(thePlayer().pause).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Play' }));
+    expect(within(sheet).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    // The player stops by itself at the end of the timeline.
+    act(() => {
+      thePlayer().stopAtEnd();
+    });
+    expect(within(sheet).getByRole('button', { name: 'Play' })).toBeInTheDocument();
   });
 
   it('keeps an overlay that was muted muted after the sheet opens and closes', async () => {

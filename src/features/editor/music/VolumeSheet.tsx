@@ -3,6 +3,7 @@ import { MAX_GAIN, type MixSettings } from '../../../project/schema';
 import { Switch } from '../../common/Switch';
 import { useEditorContext } from '../EditorContext';
 import { Sheet } from '../Sheet';
+import { PlayButton } from '../Transport';
 import './VolumeSheet.css';
 
 /** The three volumes, in the mockup's order, with each row's colour (the timeline row's). */
@@ -106,6 +107,8 @@ function VolumeRow(props: {
  * "Overlay clips" and "Music" (0 to 150 %, as the project's mix) and the switch "Lower music while
  * you talk". Every change is an edit of the project's mix, so Undo and Redo and the saved file
  * follow it; a drag of a range is one undo step, and so is each key press or switch press.
+ * Opening it does not pause the preview, and its footer has the transport's Play and Pause button
+ * left of Done, so that each change can be heard as it is made.
  *
  * @returns The sheet.
  */
@@ -127,9 +130,12 @@ export function VolumeSheet(): JSX.Element {
       half
       onClose={close}
       footer={
-        <button type="button" className="btn pri" onClick={close}>
-          Done
-        </button>
+        <>
+          <PlayButton />
+          <button type="button" className="btn pri" onClick={close}>
+            Done
+          </button>
+        </>
       }
     >
       {ROWS.map((row) => (

@@ -84,7 +84,8 @@ export interface EditorHandle {
   /** The open sheet, or `null`. */
   sheet: SheetId | null;
   /**
-   * Opens a sheet, or closes the open one with `null`. Opening pauses playback. Moving away from
+   * Opens a sheet, or closes the open one with `null`. Opening pauses playback, except opening the
+   * Volume sheet, under which the preview plays on so that a change can be heard. Moving away from
    * an open sheet cancels a gesture it holds, as its close button does.
    *
    * @param sheet - The sheet, or `null`.
@@ -373,7 +374,7 @@ export function useEditor(
 
   const openSheet = useCallback(
     (next: SheetId | null): void => {
-      if (next !== null) {
+      if (next !== null && next !== 'volume') {
         player?.pause();
       }
       if (sheet !== null && sheet !== next) {

@@ -7,6 +7,7 @@ import {
   Input,
 } from 'mediabunny';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadCrossOriginImage } from '../../tests/support/crossOrigin';
 import { simAccess, takeAssetSimLog } from '../../tests/support/simAccess';
 import type { MediaAccess } from '../platform/storage';
 import type { Rect } from '../project/geometry';
@@ -30,11 +31,11 @@ import {
   exportProject,
   type ExportResult,
 } from './exportProject';
-import { textOpBox } from './paint';
+import { drawScene, textOpBox } from './paint';
 import type { PauseGate } from './pauseGate';
 import { openMediaInput } from './mediaSource';
 import { probeMp4 } from './proofExport';
-import { textOpOf } from './scene';
+import { buildScene, textOpOf } from './scene';
 
 type Rgb = readonly [number, number, number];
 
@@ -544,6 +545,23 @@ describe('exportProject', () => {
     expect(await videoFrames(result.file)).toBe(30);
     expect(reads).toBeGreaterThan(0);
     expect((await takeAssetSimLog()).filter((entry) => entry.path === url)).toEqual([]);
+  });
+
+  it('exports a blurred clip after the preview blurred a picture from another origin', async () => {
+    // The preview's media come from the asset protocol, another origin than the page; a blur
+    // painted from them must not reach the export's canvas.
+    const p = project([clip('bands.mp4', 0, 1, { mode: 'fit', background: 'blur' })]);
+    const tainted = await loadCrossOriginImage('card.png');
+    const preview = document.createElement('canvas');
+    preview.width = 1080;
+    preview.height = 1920;
+    const previewCtx = defined(preview.getContext('2d'));
+    drawScene(previewCtx, buildScene(p, 0.5), { frame: () => tainted });
+    expect(() => previewCtx.getImageData(0, 0, 1, 1)).toThrow();
+
+    const result = await run(p);
+    expect(await videoFrames(result.file)).toBe(30);
+    expectPixel(await pixelAt(result.file, 0.5, 100, 960), isRed);
   });
 
   it('fits a frame over its blurred self', async () => {

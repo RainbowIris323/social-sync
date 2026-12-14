@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadCrossOriginImage } from '../../tests/support/crossOrigin';
 import type { Rect } from '../project/geometry';
 import { ABOVE_HEAD_SLOT, OVERLAY_RADIUS, TITLE_CENTER } from '../project/layout';
 import { defaultReframe, moveCrop, reframeFor } from '../project/reframe';
@@ -355,5 +356,40 @@ describe('drawScene', () => {
     ctx = makeContext();
     drawScene(ctx, [black], provider({}));
     expect(pixels(ctx, area).some(white)).toBe(false);
+  });
+
+  it('keeps a destination clean when another was blurred from a tainted picture', async () => {
+    // The preview draws asset-protocol media from another origin; the export draws decoded frames.
+    // Both blur through scratch canvases of the same sizes, as both canvases are 1080 by 1920.
+    const blurred = (mediaId: string): MediaOp => ({
+      kind: 'media',
+      key: mediaId,
+      role: 'base',
+      mediaId,
+      sourceTime: 0,
+      src: WHOLE,
+      dst: CANVAS_RECT,
+      blur: true,
+      radius: 0,
+    });
+    const tainted = await loadCrossOriginImage('card.png');
+    const a = makeContext();
+    drawScene(a, [blurred('tainted')], provider({ tainted }));
+    expect(() => a.getImageData(0, 0, 1, 1)).toThrow();
+
+    const green = new OffscreenCanvas(320, 180);
+    const greenCtx = defined(green.getContext('2d'));
+    greenCtx.fillStyle = '#00FF00';
+    greenCtx.fillRect(0, 0, 320, 180);
+    const b = new OffscreenCanvas(1080, 1920);
+    const bCtx = defined(b.getContext('2d'));
+    drawScene(bCtx, [blurred('clean')], provider({ clean: green }));
+    const [r = 0, g = 0, bl = 0] = bCtx.getImageData(540, 960, 1, 1).data;
+    // Green, darkened by the blur's shade.
+    expect(g).toBeGreaterThan(150);
+    expect(r).toBeLessThan(40);
+    expect(bl).toBeLessThan(40);
+    const frame = new VideoFrame(b, { timestamp: 0 });
+    frame.close();
   });
 });

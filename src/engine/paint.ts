@@ -50,34 +50,54 @@ const CREDIT = {
   bottom: 0.87,
 };
 
-/** Small canvases reused by the blur, by size. */
-const scratchCanvases = new Map<string, { canvas: ExportCanvas; ctx: Context2D }>();
+/**
+ * Small canvases reused by the blur, by size, kept apart for each destination context. A canvas
+ * drawn from a picture of another origin (the preview's asset-protocol media) is tainted for good,
+ * and clearing it does not make it clean again; shared, it would carry the taint into a
+ * destination that only ever receives clean pictures, such as the export's canvas, which then
+ * could not be encoded. Each destination reuses its own, frame after frame, and they go when it
+ * does.
+ */
+const scratchCanvases = new WeakMap<
+  Context2D,
+  Map<string, { canvas: ExportCanvas; ctx: Context2D }>
+>();
 
-/** The most scratch canvases kept; the blur needs two per destination size. */
+/** The most scratch canvases kept for one destination; the blur needs two per blurred size. */
 const MAX_SCRATCH_CANVASES = 8;
 
 /**
- * Returns a scratch canvas of a size, cleared.
+ * Returns a scratch canvas of a size for a destination, cleared.
  *
+ * @param destination - The context the blur is painted onto; its scratch canvases are its own.
  * @param width - The width in pixels.
  * @param height - The height in pixels.
  * @returns The canvas and its context.
  * @throws Error if the web view cannot provide a 2D canvas context.
  */
-function scratch(width: number, height: number): { canvas: ExportCanvas; ctx: Context2D } {
+function scratch(
+  destination: Context2D,
+  width: number,
+  height: number,
+): { canvas: ExportCanvas; ctx: Context2D } {
+  let canvases = scratchCanvases.get(destination);
+  if (!canvases) {
+    canvases = new Map();
+    scratchCanvases.set(destination, canvases);
+  }
   const key = `${String(width)}x${String(height)}`;
-  let entry = scratchCanvases.get(key);
+  let entry = canvases.get(key);
   if (!entry) {
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('This device could not create a drawing canvas.');
     }
-    if (scratchCanvases.size >= MAX_SCRATCH_CANVASES) {
-      scratchCanvases.clear();
+    if (canvases.size >= MAX_SCRATCH_CANVASES) {
+      canvases.clear();
     }
     entry = { canvas, ctx };
-    scratchCanvases.set(key, entry);
+    canvases.set(key, entry);
   }
   entry.ctx.clearRect(0, 0, width, height);
   entry.ctx.imageSmoothingEnabled = true;
@@ -138,7 +158,8 @@ function paintPlaceholder(ctx: Context2D, dst: Rect): void {
 
 /**
  * Paints part of a picture blurred and darkened, without `ctx.filter` (WebKit lacks it): it is
- * drawn small at 1/8 of the destination's size, smaller at 1/32, then scaled back up smoothly.
+ * drawn small at 1/8 of the destination's size, smaller at 1/32, then scaled back up smoothly,
+ * through scratch canvases that belong to `ctx` alone.
  *
  * @param ctx - The context.
  * @param image - The picture.
@@ -154,7 +175,7 @@ function paintBlurred(ctx: Context2D, image: CanvasImageSource, source: Rect, ds
     width: Math.max(1, Math.round(dst.width / 32)),
     height: Math.max(1, Math.round(dst.height / 32)),
   };
-  const a = scratch(first.width, first.height);
+  const a = scratch(ctx, first.width, first.height);
   a.ctx.drawImage(
     image,
     source.x,
@@ -166,7 +187,7 @@ function paintBlurred(ctx: Context2D, image: CanvasImageSource, source: Rect, ds
     first.width,
     first.height,
   );
-  const b = scratch(second.width, second.height);
+  const b = scratch(ctx, second.width, second.height);
   b.ctx.drawImage(a.canvas, 0, 0, second.width, second.height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';

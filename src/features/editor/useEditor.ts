@@ -272,7 +272,7 @@ export function useEditor(
   const sources = useMemo(() => {
     const result = new Map<string, PreviewSource>();
     for (const [id, status] of media) {
-      if (status.state === 'ready') {
+      if (status.state === 'ready' && status.source !== null) {
         result.set(id, status.source);
       }
     }

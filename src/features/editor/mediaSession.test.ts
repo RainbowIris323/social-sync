@@ -54,6 +54,16 @@ describe('resolveMedia', () => {
     });
   });
 
+  it('gives a sound file no preview source, and never loads it as an image', async () => {
+    vi.mocked(loadImageLayer).mockClear();
+    const storage = createMemoryStorage({ urlFor });
+    const project = sampleProjectWithMusic();
+    storage.files.set('a1.mp3', new File(['s'], 'song.mp3'));
+    const media = await resolveMedia(storage, 'p1', project.media);
+    expect(media.get('a1')).toMatchObject({ state: 'ready', source: null });
+    expect(loadImageLayer).not.toHaveBeenCalled();
+  });
+
   it('names a missing file in the editor', async () => {
     const storage = createMemoryStorage({ urlFor });
     storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));

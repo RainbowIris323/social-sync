@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultReframe } from '../../project/reframe';
-import { sampleProject } from '../../project/sampleProject';
+import { sampleProject, sampleProjectWithMusic } from '../../project/sampleProject';
 import type { MediaEntry } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
 import { relinkProblem, usedSourceEnd } from './relink';
@@ -48,6 +48,13 @@ describe('usedSourceEnd', () => {
 
 describe('relinkProblem', () => {
   const sample = sampleProject();
+
+  it('refuses a replacement of music that is not a sound file, with its own sentence', () => {
+    const withMusic = sampleProjectWithMusic();
+    expect(relinkProblem(withMusic, 'a1', video(30, 1, 1))).toBe(
+      'Choose a music file to replace this one.',
+    );
+  });
 
   it('refuses a file of another kind', () => {
     const image = { ...video(0, 320, 180), kind: 'image' as const };

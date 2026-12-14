@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../tests/support/fakePlayer';
 import { openBlobInput } from '../../engine/mediaSource';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
-import { type MediaProbe, probeVideo } from '../../engine/probe';
+import { type MediaProbe, probeAudio, probeVideo } from '../../engine/probe';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { StorageError } from '../../platform/storage';
 import { defaultReframe } from '../../project/reframe';
-import { sampleProject } from '../../project/sampleProject';
+import { sampleProject, sampleProjectWithMusic } from '../../project/sampleProject';
 import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
 import { chooseFile } from './chooseFile';
@@ -26,6 +26,7 @@ vi.mock('../../engine/mediaSource', () => ({
 }));
 vi.mock('../../engine/probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../engine/probe')>()),
+  probeAudio: vi.fn(),
   probeVideo: vi.fn(),
   probeImage: vi.fn(),
 }));
@@ -157,6 +158,47 @@ describe('MissingMediaNotice (Review Focus 5)', () => {
     expect(screen.getByRole('img', { name: 'Preview, 1080 by 1920' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Timeline' })).toBeInTheDocument();
     expect(screen.queryByText(/talk\.mp4/)).not.toBeInTheDocument();
+  });
+
+  it('lists a missing music file by name, with Locate and Remove from project', async () => {
+    await openEditor({ project: sampleProjectWithMusic(), absent: ['m2.mp4'] });
+    const missing = row('Missing file: song.mp3');
+    expect(within(missing).getByRole('button', { name: 'Locate' })).toBeEnabled();
+    expect(within(missing).getByRole('button', { name: 'Remove from project' })).toBeEnabled();
+  });
+
+  it('offers sound files to replace music, and relinks one as music', async () => {
+    vi.mocked(probeAudio).mockResolvedValue({
+      ...probeOf(30),
+      kind: 'audio',
+      codedSize: { width: 1, height: 1 },
+      videoCodec: null,
+      videoDecodable: false,
+      hasAudio: true,
+      audioCodec: 'mp3',
+      audioDecodable: true,
+    });
+    await openEditor({ project: sampleProjectWithMusic(), absent: ['m2.mp4'] });
+    const found = new File(['s'], 'found.mp3', { type: 'audio/mpeg' });
+    vi.mocked(chooseFile).mockResolvedValue(found);
+    fireEvent.click(within(row('Missing file: song.mp3')).getByRole('button', { name: 'Locate' }));
+    await waitFor(() => {
+      expect(current().media.find((m) => m.id === 'a1')?.name).toBe('found.mp3');
+    });
+    expect(chooseFile).toHaveBeenCalledWith('audio');
+    expect(probeVideo).not.toHaveBeenCalled();
+  });
+
+  it('refuses a replacement of music that does not probe as sound', async () => {
+    vi.mocked(probeAudio).mockResolvedValue({
+      ...probeOf(30),
+      hasAudio: true,
+      audioDecodable: true,
+    });
+    await openEditor({ project: sampleProjectWithMusic(), absent: ['m2.mp4'] });
+    fireEvent.click(within(row('Missing file: song.mp3')).getByRole('button', { name: 'Locate' }));
+    expect(await screen.findByText('Choose a music file to replace this one.')).toBeInTheDocument();
+    expect(within(notice()).getByText('Missing file: song.mp3')).toBeInTheDocument();
   });
 
   it('relinks a located replacement without an undo step', async () => {

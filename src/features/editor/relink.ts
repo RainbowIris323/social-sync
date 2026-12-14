@@ -55,8 +55,10 @@ export function relinkProblem(
     return null;
   }
   if (replacement.kind !== old.kind) {
-    const KINDS = { video: 'a video file', image: 'an image file', audio: 'an audio file' };
-    const kind = KINDS[old.kind];
+    if (old.kind === 'audio') {
+      return 'Choose a music file to replace this one.';
+    }
+    const kind = old.kind === 'video' ? 'a video file' : 'an image file';
     return `Choose ${kind} to replace "${old.name}".`;
   }
   const before = mediaDisplaySize(old);
@@ -116,9 +118,15 @@ export async function relinkMedia(
   const outcome = await importMedia({
     storage: handle.storage,
     projectId: project.id,
-    role: project.segments.some((s) => s.mediaId === mediaId) ? 'base' : 'overlay',
-    // Either kind, so that a file of the wrong kind is refused by name, below.
-    accept: 'visual',
+    role:
+      old.kind === 'audio'
+        ? 'music'
+        : project.segments.some((s) => s.mediaId === mediaId)
+          ? 'base'
+          : 'overlay',
+    // Either kind of picture, so that a file of the wrong kind is refused by name, below; a
+    // music file's replacement must be a sound file.
+    accept: old.kind === 'audio' ? 'audio' : 'visual',
     ...(file && { file }),
     ...(options.onProgress && { onProgress: options.onProgress }),
     ...(options.signal && { signal: options.signal }),

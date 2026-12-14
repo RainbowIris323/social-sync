@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openBlobInput, openMediaInput } from '../../engine/mediaSource';
-import { type MediaProbe, probeImage, probeVideo } from '../../engine/probe';
+import { type MediaProbe, probeAudio, probeImage, probeVideo } from '../../engine/probe';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { importMedia } from './importFlow';
 
@@ -11,6 +11,7 @@ vi.mock('../../engine/mediaSource', () => ({
 }));
 vi.mock('../../engine/probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../engine/probe')>()),
+  probeAudio: vi.fn(),
   probeVideo: vi.fn(),
   probeImage: vi.fn(),
 }));
@@ -24,6 +25,20 @@ const VIDEO: MediaProbe = {
   videoCodec: 'avc',
   audioCodec: 'aac',
   videoDecodable: true,
+  audioDecodable: true,
+  hdr: false,
+};
+
+/** What probing a 5 s sound file finds. */
+const MUSIC: MediaProbe = {
+  kind: 'audio',
+  durationSeconds: 5,
+  codedSize: { width: 1, height: 1 },
+  rotation: 0,
+  hasAudio: true,
+  videoCodec: null,
+  audioCodec: 'mp3',
+  videoDecodable: false,
   audioDecodable: true,
   hdr: false,
 };
@@ -178,5 +193,64 @@ describe('importMedia', () => {
       media: { name: 'desk.mp4', storage: { kind: 'linked' } },
     });
     expect(openMediaInput).toHaveBeenCalledWith(expect.objectContaining({ url: 'blob:desk.mp4' }));
+  });
+
+  it('imports a music file as an audio entry with its length', async () => {
+    vi.mocked(probeAudio).mockResolvedValue(MUSIC);
+    const storage = createMemoryStorage({ urlFor });
+    const file = new File(['sound'], 'song.mp3', { type: 'audio/mpeg' });
+    const outcome = await importMedia({
+      storage,
+      projectId: 'p1',
+      role: 'music',
+      accept: 'audio',
+      file,
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      warnings: [],
+      media: {
+        kind: 'audio',
+        name: 'song.mp3',
+        durationSeconds: 5,
+        codedSize: { width: 1, height: 1 },
+        rotation: 0,
+        hasAudio: true,
+      },
+    });
+    expect(probeAudio).toHaveBeenCalledTimes(1);
+    expect(probeVideo).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalled();
+  });
+
+  it('never copies a music file that is refused, and says why', async () => {
+    vi.mocked(probeAudio).mockResolvedValue({ ...MUSIC, hasAudio: false, durationSeconds: 0 });
+    const storage = createMemoryStorage({ urlFor });
+    const copy = vi.spyOn(storage, 'copyMedia');
+    const outcome = await importMedia({
+      storage,
+      projectId: 'p1',
+      role: 'music',
+      accept: 'audio',
+      file: new File(['x'], 'quiet.mp4', { type: 'video/mp4' }),
+    });
+    expect(outcome).toEqual({
+      ok: false,
+      message: 'This file has no sound in it. Choose a music file.',
+    });
+    expect(copy).not.toHaveBeenCalled();
+  });
+
+  it('probes a picked music file as sound in link mode', async () => {
+    vi.mocked(probeAudio).mockResolvedValue(MUSIC);
+    const storage = createMemoryStorage({
+      mode: 'link',
+      urlFor,
+      picks: [new File(['sound'], 'song.m4a')],
+    });
+    const pick = vi.spyOn(storage, 'pickMedia');
+    const outcome = await importMedia({ storage, projectId: 'p1', role: 'music', accept: 'audio' });
+    expect(pick).toHaveBeenCalledWith('audio');
+    expect(outcome).toMatchObject({ ok: true, media: { kind: 'audio', name: 'song.m4a' } });
   });
 });

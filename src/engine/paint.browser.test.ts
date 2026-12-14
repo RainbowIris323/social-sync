@@ -3,7 +3,7 @@ import { loadCrossOriginImage } from '../../tests/support/crossOrigin';
 import type { Rect } from '../project/geometry';
 import { ABOVE_HEAD_SLOT, OVERLAY_RADIUS, TITLE_CENTER } from '../project/layout';
 import { defaultReframe, moveCrop, reframeFor } from '../project/reframe';
-import type { MediaEntry, Project, Reframe } from '../project/schema';
+import { MIX_DEFAULTS, type MediaEntry, type Project, type Reframe } from '../project/schema';
 import { defined } from '../project/testHelpers';
 import { drawScene, type FrameProvider, textOpBox } from './paint';
 import { buildScene, type DrawOp, type MediaOp, type TextOp } from './scene';
@@ -160,7 +160,7 @@ function near(rgb: Rgb, hex: string, tolerance: number): boolean {
  */
 function bandsProject(reframe: Reframe, withCard = false): Project {
   return {
-    version: 1,
+    version: 2,
     id: 'p',
     name: 'Paint',
     createdAt: 0,
@@ -185,6 +185,8 @@ function bandsProject(reframe: Reframe, withCard = false): Project {
         ]
       : [],
     texts: [],
+    music: [],
+    mix: { ...MIX_DEFAULTS },
   };
 }
 

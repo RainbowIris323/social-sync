@@ -1,4 +1,4 @@
-import type { ClipRef } from '../../../project/editorState';
+import type { ClipRef } from '../../../project/edits';
 import { defaultText } from '../../../project/items';
 import { newId, type Project, type TextItem } from '../../../project/schema';
 import { EPSILON, totalDuration } from '../../../project/timeline';

@@ -2,7 +2,8 @@
 
 Social Sync turns videos on your device into one vertical short, 1080 by 1920,
 and gives you an MP4 to post yourself. It never posts for you and never goes
-online to do its work.
+online to do its work. The one thing it does with the internet is open
+ncs.io in your browser when you ask it to (see "Music from NCS").
 
 ## Projects
 
@@ -48,7 +49,8 @@ there is no sound.
 
 The preview shows your short as it will be exported. Press play under it to
 watch. The timeline below has a row for your videos (Video), a row for each
-layer of overlays (Overlay 1, Overlay 2 and so on) and a row for Text.
+layer of overlays (Overlay 1, Overlay 2 and so on), a row for Text and, once
+you add music, a row for Music.
 
 - **Select** a clip by pressing it. The details of the selected clip show in the
   bar above the timeline, and on a wide window in the panel on the right.
@@ -95,9 +97,8 @@ above the speaker's head. Press **Overlay**, then **Choose a video or image**
 - **Source credit**: who made the clip or image. It shows at the bottom left of
   the overlay, and it goes into your description when you export.
 
-Overlay clips play without their sound, in the preview and in the export: the
-sheet says so for a video. The sound your short carries is the sound of the
-clips on the Video row.
+A video overlay that has sound plays it, in the preview and in the export: see
+"Overlay sound" below.
 
 Press **Add to slot** to place it. An overlay plays where the playhead is and
 for as long as the part you chose. Drag it on the timeline to move it. Select it
@@ -126,11 +127,154 @@ look from the four styles: Banner, Tape, Outline and Shadow. Press **Done** to
 finish. On the timeline, drag text to move it, or select it and drag its
 ends to change how long it shows.
 
+## Add music
+
+Press **Music** in the tool bar and then **Choose a music file** ("MP3, M4A or
+WAV from this device"). On a computer the file stays where it is, as a video
+does; on a phone the app copies it in, with progress and a Cancel button.
+
+The music goes on its own row, Music, and the app selects it and closes the
+sheet. A new piece of music:
+
+- starts at the very beginning, at the playhead or right after the last piece:
+  the first of these, in that order, where the row is free and has room for at
+  least 0.2 seconds of music;
+- runs to the end of the file, the end of the video or the next piece of music,
+  whichever comes first;
+- fades out over its last 1.5 seconds (less if it is shorter).
+
+If no room is left, the toast says **The music track is full. Remove or shorten
+a track first.** Music files you already added to this project are listed under
+"In this project" in the same sheet, each with an **Add** button.
+
+A file is refused, with a sentence, when it has no sound in it (**This file has
+no sound in it. Choose a music file.**), when the device cannot read its sound
+(**This device cannot read this file's** and the codec's name **sound. Convert it
+to MP3 or M4A and try again.**) or when it is under one second long (**This sound
+is too short to use. Choose one at least 1 second long.**).
+
+With a piece of music selected, its details show in the bar above the timeline
+(on a wide window, in the panel on the right):
+
+- **Credit, added to your description**: see "Music from NCS". Until you change
+  it, it holds the file's name without its extension.
+- **Fade in** and **Fade out**: each is on or off, and on means 1.5 seconds. A
+  new piece starts with Fade out on.
+- **Split** cuts it in two at the playhead (the first part then ends without a
+  fade out, and the second starts without a fade in), and **Delete** removes it.
+
+On the timeline, drag the selected music to move it and drag its ends to trim
+it. Trimming the start moves the part of the file that plays with it, so the
+music stays in step with the video. Music cannot overlap other music, and it
+cannot be dragged past the end of the video or trimmed past the ends of its
+file.
+
+## Music from NCS
+
+[NCS](https://ncs.io/) (NoCopyrightSounds) lets creators use its music for free
+on YouTube, Twitch, Facebook, Instagram, Snapchat and TikTok if they credit the
+track. Social Sync does not browse or download from NCS: the site's terms do not
+allow downloading by automated means ([why](adr/0009-ncs-music-by-hand-off.md)).
+You do the download, and the app carries the credit.
+
+1. In the Music sheet, press **Open ncs.io**. Your browser opens NCS's page of
+   free music. If it cannot open, the app says **Couldn't open the browser. Go to
+   ncs.io/free-music.**
+2. Find a track and download it there.
+3. On the track's page, press **Copy credit**.
+4. Back in Social Sync, press **Choose a music file** and pick the file you
+   downloaded.
+5. With the music selected, paste the credit into **Credit, added to your
+   description**. It is kept when you leave the field.
+
+When you export, the description lists the credit under **Music:**, and, because
+the credit names NoCopyrightSounds, adds the line `@nocopyrightsounds #ncs` at
+the end. NCS asks creators to tag its account and `#ncs` on TikTok, Instagram
+and YouTube Shorts; the app does not know where you will post, so the line is
+always there for an NCS credit, and you can delete it from your post where it is
+not needed. Any other music's credit is listed under **Music:** the same way,
+without the tag line.
+
+The app cannot tell that a file came from NCS or that the credit you paste
+belongs to it. **A credit is not permission:** check NCS's usage policy for the
+platform you post to.
+
+## Volumes
+
+Press **Volume** in the tool bar. The sheet has three sliders, each from 0 % to
+150 %:
+
+- **Your voice**: the sound of the clips on the Video row. It starts at 100 %.
+- **Overlay clips**: the sound of video overlays that have sound. It starts
+  at 40 %.
+- **Music**: it starts at 18 %.
+
+Opening the sheet does not pause the preview, and the sheet has its own Play and
+Pause button, left of **Done**, so that you can listen while you change a
+volume. Press **Done** to close it. You can move a slider while the preview
+plays and hear the change a moment later (under a second). Each change, or a whole drag,
+is one step for **Undo**. The volumes are saved with the project and used by the
+export.
+
+If the voice, the overlay clips and the music are all turned up, the sum would
+be louder than a file can hold. The app bends the loudest peaks smoothly so
+that they stay inside the limit instead of breaking up; very high volumes can
+still sound crowded.
+
+### Lower music while you talk
+
+In the Volume sheet, **Lower music while you talk** ("Music dips under speech,
+rises in pauses") is on by default. While the voice is speaking, the music drops
+to half its level, quickly, and comes back more slowly in the pauses. It listens
+to the voice at the volume you set, so a voice at 0 % does not lower the music.
+Switch it off to keep the music at a steady level.
+
+## Overlay sound
+
+A video overlay that has sound plays it, at the **Overlay clips** volume. To
+silence one overlay, select it and turn **Sound** off in its details; turn it
+back on to hear it again. The switch is not there for an image or for a video
+without sound. Overlays in projects made before music was added stay silent
+until you turn **Sound** on.
+
+## What the sound cannot do yet
+
+- **One music row.** Music pieces sit one after another or with gaps, never at
+  the same time.
+- **Music does not loop.** A short file ends where the file ends, and the rest
+  of the video has no music unless you add another piece after it.
+- **Music does not move when you cut the video.** Cutting or deleting part of
+  the Video row does not shift the music; it keeps its place on the timeline.
+  If the video becomes shorter than the music, the music is cut at the new end,
+  and a piece that would be left shorter than 0.2 seconds is removed. A longer
+  video does not stretch the music.
+- **A device without an audio decoder.** On a device whose web view has no audio
+  decoder, the preview plays only the sound of the Video row's current clip,
+  without the volumes, the music or the overlay sound. That device can read only
+  uncompressed WAV sound: it refuses MP3 and M4A music, and the export leaves
+  out any sound it cannot read, so a video's sound can be missing from the
+  export.
+- **Sound that will not start.** If the device does not let the preview's sound
+  start, it takes more than about 3 seconds, or it stops on an error, the
+  preview plays on without sound; if one file's sound cannot be read, it plays
+  without that file's sound. Either way a short message over the timeline says
+  why, and the reason is also in the diagnostics list. To try the sound again,
+  press Pause and then Play. If the preview stops by itself with the
+  message **This device did not let the video start. Press Play again.**, press
+  Play again. The export is not affected.
+- **What has been tried.** Milestone 2's sound has been proven by a script on
+  Windows. No script can hear, so listening to the preview, the volumes and the
+  dip on a real recording is still a hand check, and nothing has yet been run on
+  an iPhone or an Android phone. See the
+  [Milestone 2 proof](proofs/2026-12-milestone-2-sound.md).
+
 ## Export
 
 Press **Export** in the top bar. The export starts at once and shows a progress
 ring, then three steps: checking the device, rendering the video and sound, and
-writing the file. The file is an MP4 with H.264 video and AAC sound.
+writing the file. The file is an MP4 with H.264 video and AAC sound: the
+voice, the unmuted overlays and the music, mixed as the preview plays them, and
+exactly as long as the Video row.
 
 - **Length limit.** A computer can export up to 15 minutes, a phone up to
   5 minutes. A longer short is not exported, and the sheet tells you its length.
@@ -168,7 +312,10 @@ The file is named after the project.
 
 Under the player is a description ready to paste into your post. It starts with
 the project's name, followed by **Clips used:** and the source credit of each
-overlay, one per line (each name once, however many overlays use it). Press
+overlay, one per line (each name once, however many overlays use it), then
+**Music:** and the credit of each piece of music (each once, in timeline order),
+and, if a music credit names NoCopyrightSounds, `@nocopyrightsounds #ncs`. A
+part is left out when it has nothing to list. Press
 **Copy** to put it on your clipboard. If the device will not let the app copy,
 the text is selected and the button says **Select and copy**, so you can copy it
 yourself. The count under it shows how many characters it is, for platforms that
@@ -176,23 +323,25 @@ limit them.
 
 ## If a file is missing
 
-On a computer a project uses each video and image where it is; on a phone it
-uses its own copy. If a file the project uses was moved, renamed or deleted,
-the project still opens. A bar under the top bar names it:
+On a computer a project uses each video, image and music file where it is; on a
+phone it uses its own copy. If a file the project uses was moved, renamed or
+deleted, the project still opens. A bar under the top bar names it:
 **Missing file:** and the file's name, or **Can't read** and the name with the
 reason when the file is there but cannot be opened. The preview shows a grey
-"Missing media" box where it would be, and **Export** does not start until the
-file is found or removed. Each file has two buttons:
+"Missing media" box where a missing video or image would be, and plays without
+the sound of a missing file. **Export** does not start until the file is found
+or removed. Each file has two buttons:
 
 - **Locate** lets you choose the file again, or another copy of it. On a phone
   the new file is copied into the app first, with its progress and a Cancel
   button. The file must be the same kind (a video for a video, an image for an
-  image). A video must also have the same shape, so that your reframes and
-  crops still fit, and be at least as long as the part of it your project uses.
+  image, a music file for a music file). A video must also have the same shape,
+  so that your reframes and crops still fit, and a video or music file must be
+  at least as long as the part of it your project uses.
   If it is not, the bar says why and nothing changes. Once it fits, the file's
   line goes away. Locating is not an edit, so there is nothing to undo.
-- **Remove from project** takes the file out, with every clip and overlay that
-  uses it, as one step that **Undo** brings back. Removing a Video clip closes
+- **Remove from project** takes the file out, with every clip, overlay and
+  piece of music that uses it, as one step that **Undo** brings back. Removing a Video clip closes
   its gap, as **Delete** does, so overlays and text that sat only over it go
   too. It is not offered when the
   file is behind every clip on the Video row, because a short needs at least

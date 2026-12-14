@@ -4,7 +4,13 @@ import { defaultReframe } from './reframe';
 import { EPSILON, MIN_CLIP_SECONDS } from './timeline';
 
 /** The version of the project format that this build reads and writes. */
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
+
+/** The largest gain a mix setting may have: 1.5 is half as loud again as the source. */
+export const MAX_GAIN = 1.5;
+
+/** How long a new music item fades out, in seconds. */
+export const MUSIC_FADE_SECONDS = 1.5;
 
 /** The most overlays that show at once: phones can run only a few video decoders together. */
 export const MAX_OVERLAY_LAYERS = 4;
@@ -37,7 +43,7 @@ const storageSchema = z.discriminatedUnion('kind', [
 
 const mediaSchema = z.object({
   id: z.string(),
-  kind: z.enum(['video', 'image']),
+  kind: z.enum(['video', 'image', 'audio']),
   name: z.string(),
   durationSeconds: nonNegative,
   codedSize: z.object({ width: positive, height: positive }),
@@ -89,6 +95,32 @@ const overlaySchema = z
   })
   .refine((o) => o.end > o.start, { error: 'must end after it starts', path: ['end'] });
 
+const musicSchema = z
+  .object({
+    id: z.string(),
+    mediaId: z.string(),
+    start: nonNegative,
+    end: positive,
+    sourceStart: nonNegative,
+    credit: z.string(),
+    fadeIn: nonNegative,
+    fadeOut: nonNegative,
+  })
+  .refine((m) => m.end > m.start, { error: 'must end after it starts', path: ['end'] })
+  .refine((m) => m.end - m.start >= MIN_CLIP_SECONDS - EPSILON, {
+    error: `must be at least ${String(MIN_CLIP_SECONDS)} seconds long`,
+    path: ['end'],
+  });
+
+const gain = z.number().min(0).max(MAX_GAIN);
+
+const mixSchema = z.object({
+  voice: gain,
+  overlays: gain,
+  music: gain,
+  duck: z.boolean(),
+});
+
 const textSchema = z
   .object({
     id: z.string(),
@@ -115,7 +147,8 @@ const projectSchema = z
     overlays: z.array(overlaySchema),
     texts: z.array(textSchema),
     captions: z.array(z.unknown()).optional(),
-    music: z.array(z.unknown()).optional(),
+    music: z.array(musicSchema),
+    mix: mixSchema,
   })
   .check((ctx) => {
     const project = ctx.value;
@@ -134,8 +167,9 @@ const projectSchema = z
       seen.add(segment.id);
     });
     project.overlays.forEach((overlay, i) => {
-      if (!kindOf.has(overlay.mediaId)) {
-        fail(['overlays', i, 'mediaId'], 'must be in the media table');
+      const kind = kindOf.get(overlay.mediaId);
+      if (kind !== 'video' && kind !== 'image') {
+        fail(['overlays', i, 'mediaId'], 'must be a video or an image in the media table');
       }
       const clash = project.overlays.some(
         (other, j) =>
@@ -148,13 +182,27 @@ const projectSchema = z
         fail(['overlays', i, 'layer'], 'overlaps another overlay on the same layer');
       }
     });
+    project.music.forEach((item, i) => {
+      if (kindOf.get(item.mediaId) !== 'audio') {
+        fail(['music', i, 'mediaId'], 'must be audio in the media table');
+      }
+      const clash = project.music.some(
+        (other, j) => j < i && other.start < item.end && item.start < other.end,
+      );
+      if (clash) {
+        fail(['music', i, 'start'], 'overlaps another music item');
+      }
+    });
   });
 
 /** A rectangle as fractions (0 to 1) of the upright source frame. */
 export type NormRect = z.infer<typeof normRectSchema>;
 /** Where a media file's bytes live: linked in place by path, or stored in the app's media folder. */
 export type MediaStorage = z.infer<typeof storageSchema>;
-/** A video or image the project uses. `durationSeconds` is 0 for images; `sourceUrl` is reserved for link-sourced media. */
+/**
+ * A video, image or audio file the project uses. `durationSeconds` is 0 for images; `sourceUrl` is
+ * reserved for link-sourced media. An audio entry has `codedSize` 1 by 1, `rotation` 0 and `hasAudio` true.
+ */
 export type MediaEntry = z.infer<typeof mediaSchema>;
 /** How a clip is fitted to the canvas. */
 export type Reframe = z.infer<typeof reframeSchema>;
@@ -166,7 +214,11 @@ export type OverlayItem = z.infer<typeof overlaySchema>;
 export type TextStyleId = z.infer<typeof textSchema>['styleId'];
 /** A title or free text on the canvas. */
 export type TextItem = z.infer<typeof textSchema>;
-/** A whole project. `captions` and `music` are reserved: opaque in version 1 and preserved on save. */
+/** A stretch of an audio file that plays under the video, on the Music row. */
+export type MusicItem = z.infer<typeof musicSchema>;
+/** The loudness of each sound, as gains from 0 to `MAX_GAIN`, and whether music ducks under speech. */
+export type MixSettings = z.infer<typeof mixSchema>;
+/** A whole project. `captions` is reserved: opaque and preserved on save. */
 export type Project = z.infer<typeof projectSchema>;
 
 /**
@@ -180,6 +232,9 @@ export type Project = z.infer<typeof projectSchema>;
  */
 export const LOAD_TOLERANCE = EPSILON;
 
+/** The mix of a new project, and of one migrated from version 1. */
+export const MIX_DEFAULTS: MixSettings = { voice: 1, overlays: 0.4, music: 0.18, duck: true };
+
 /** The outcome of reading a project: the project, or why it could not be read. */
 export type ParseResult =
   | {
@@ -188,6 +243,8 @@ export type ParseResult =
       project: Project;
       /** The paths of the values repaired, such as `overlays.0.sourceStart`; empty for most files. */
       repairs: string[];
+      /** Whether the data was a version 1 file, read as version 2; `repairs` is for rounding alone. */
+      migrated: boolean;
     }
   | { ok: false; reason: 'newer-version' | 'invalid'; message: string };
 
@@ -271,29 +328,43 @@ function repairRounding(data: Record<string, unknown>): string[] {
   for (const [i, text] of entriesOf(data, 'texts')) {
     atLeastZero(text, 'start', `texts.${String(i)}`);
   }
-  // Two overlays on one layer that overlap by a rounding error: the earlier one ends where the
-  // later one starts. One that starts at the same time, or lies inside the other, is a real clash.
-  for (const [i, a] of overlays) {
-    for (const [j, b] of overlays) {
-      const { start: aStart, end: aEnd } = a;
-      const { start: bStart, end: bEnd } = b;
-      if (
-        i === j ||
-        a.layer !== b.layer ||
-        typeof aStart !== 'number' ||
-        typeof aEnd !== 'number' ||
-        typeof bStart !== 'number' ||
-        typeof bEnd !== 'number'
-      ) {
-        continue;
-      }
-      const overlap = aEnd - bStart;
-      if (aStart < bStart && aEnd <= bEnd && overlap > 0 && overlap <= LOAD_TOLERANCE) {
-        a.end = bStart;
-        repairs.push(`overlays.${String(i)}.end`);
+  const music = entriesOf(data, 'music');
+  for (const [i, item] of music) {
+    atLeastZero(item, 'start', `music.${String(i)}`);
+    atLeastZero(item, 'sourceStart', `music.${String(i)}`);
+  }
+  // Two items of one row (an overlay layer, or the Music row) that overlap by a rounding error:
+  // the earlier one ends where the later one starts. One that starts at the same time, or lies
+  // inside the other, is a real clash.
+  const trimOverlaps = (
+    items: [number, Record<string, unknown>][],
+    sameRow: (a: Record<string, unknown>, b: Record<string, unknown>) => boolean,
+    name: string,
+  ): void => {
+    for (const [i, a] of items) {
+      for (const [j, b] of items) {
+        const { start: aStart, end: aEnd } = a;
+        const { start: bStart, end: bEnd } = b;
+        if (
+          i === j ||
+          !sameRow(a, b) ||
+          typeof aStart !== 'number' ||
+          typeof aEnd !== 'number' ||
+          typeof bStart !== 'number' ||
+          typeof bEnd !== 'number'
+        ) {
+          continue;
+        }
+        const overlap = aEnd - bStart;
+        if (aStart < bStart && aEnd <= bEnd && overlap > 0 && overlap <= LOAD_TOLERANCE) {
+          a.end = bStart;
+          repairs.push(`${name}.${String(i)}.end`);
+        }
       }
     }
-  }
+  };
+  trimOverlaps(overlays, (a, b) => a.layer === b.layer, 'overlays');
+  trimOverlaps(music, () => true, 'music');
   return repairs;
 }
 
@@ -301,6 +372,9 @@ function repairRounding(data: Record<string, unknown>): string[] {
  * Reads and validates a project from untrusted data, such as a parsed project file. Data that
  * fails the schema only by rounding errors no larger than `LOAD_TOLERANCE` is repaired (see
  * {@link LOAD_TOLERANCE}) and read; the data given is not changed.
+ *
+ * A version 1 file is migrated: read as version 2 with no music and the default mix, which
+ * `migrated` reports apart from `repairs`.
  *
  * @param data - The data to read.
  * @returns The project with the paths of any values repaired, or the reason it was refused: a
@@ -320,16 +394,22 @@ export function parseProject(data: unknown): ParseResult {
       message: 'This project was made by a newer version of Social Sync.',
     };
   }
-  const result = projectSchema.safeParse(data);
+  // A version 1 file becomes version 2 with no music (what version 1 reserved there is dropped) and
+  // the default mix; then it is read like any other.
+  const migrated = isRecord(data) && data.version === 1;
+  const source = migrated
+    ? { ...data, version: PROJECT_VERSION, music: [], mix: MIX_DEFAULTS }
+    : data;
+  const result = projectSchema.safeParse(source);
   if (result.success) {
-    return { ok: true, project: result.data, repairs: [] };
+    return { ok: true, project: result.data, repairs: [], migrated };
   }
-  if (isRecord(data)) {
-    const copy = structuredClone(data);
+  if (isRecord(source)) {
+    const copy = structuredClone(source);
     const repairs = repairRounding(copy);
     const repaired = repairs.length > 0 ? projectSchema.safeParse(copy) : null;
     if (repaired?.success) {
-      return { ok: true, project: repaired.data, repairs };
+      return { ok: true, project: repaired.data, repairs, migrated };
     }
   }
   const message = result.error.issues
@@ -371,6 +451,8 @@ export function newProject(args: {
     ],
     overlays: [],
     texts: [],
+    music: [],
+    mix: { ...MIX_DEFAULTS },
   };
 }
 

@@ -34,6 +34,7 @@ export function FilePicker(props: {
   const { fileImport, onPick } = props;
   const { project, storage } = useEditorContext();
   const lineId = useId();
+  const recent = project.media.filter((m) => m.kind !== 'audio');
   return (
     <>
       <div className="grp">
@@ -58,11 +59,11 @@ export function FilePicker(props: {
         onCancel={fileImport.cancel}
         onDismiss={fileImport.dismiss}
       />
-      {project.media.length > 0 && (
+      {recent.length > 0 && (
         <div className="grp">
           <span className="lab">Recent on this device</span>
           <div className="recent">
-            {project.media.map((media) => (
+            {recent.map((media) => (
               <button
                 key={media.id}
                 type="button"

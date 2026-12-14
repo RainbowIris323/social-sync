@@ -87,6 +87,8 @@ pub enum PickAccept {
     Image,
     /// Video and image files.
     Visual,
+    /// Music files.
+    Audio,
 }
 
 impl PickAccept {
@@ -98,10 +100,12 @@ impl PickAccept {
         const VISUAL: &[&str] = &[
             "mp4", "mov", "m4v", "webm", "mkv", "png", "jpg", "jpeg", "webp",
         ];
+        const AUDIO: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac"];
         match self {
             Self::Video => ("Videos", VIDEO),
             Self::Image => ("Images", IMAGE),
             Self::Visual => ("Videos and images", VISUAL),
+            Self::Audio => ("Music", AUDIO),
         }
     }
 }
@@ -393,6 +397,17 @@ mod tests {
         let info = app_info();
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert!(!info.platform.is_empty());
+    }
+
+    #[test]
+    fn audio_pick_accepts_music_extensions() {
+        let accept: PickAccept = serde_json::from_str("\"audio\"").unwrap();
+        let (name, extensions) = accept.filter();
+        assert_eq!(name, "Music");
+        assert_eq!(
+            extensions,
+            ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac"]
+        );
     }
 
     #[test]

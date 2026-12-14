@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { overlayRoom } from '../../../project/editorState';
+import { overlayRoom } from '../../../project/edits';
 import { MIN_CLIP_SECONDS } from '../../../project/timeline';
 import { type MediaEntry, type OverlayItem } from '../../../project/schema';
 import { formatDuration, formatTime } from '../../common/format';

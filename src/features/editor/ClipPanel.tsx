@@ -1,6 +1,7 @@
 import { type JSX, useEffect } from 'react';
 import { Icon } from '../common/Icon';
 import { formatTime } from '../common/format';
+import { Switch } from '../common/Switch';
 import {
   canDelete,
   canMove,
@@ -12,6 +13,7 @@ import {
   splitSelected,
 } from './clipActions';
 import { useEditorContext } from './EditorContext';
+import { MusicPanel } from './music/MusicPanel';
 import { LayerButtons } from './overlay/LayerButtons';
 import { usePreviewSnapshot } from './previewSnapshot';
 import { Sheet } from './Sheet';
@@ -29,7 +31,7 @@ const EMPTY_TEXT = 'Select a clip on the timeline to see its details, or pick a 
 function useSelectedDetails(): {
   title: string;
   label: string;
-  kind: 'video' | 'overlay' | 'text';
+  kind: 'video' | 'overlay' | 'text' | 'music';
   start: number;
   end: number;
   file: string | null;
@@ -50,7 +52,7 @@ function useSelectedDetails(): {
     credit = overlay && overlay.credit.trim() !== '' ? overlay.credit.trim() : null;
   }
   return {
-    title: `${range.row} clip`,
+    title: selection.track === 'music' ? 'Music' : `${range.row} clip`,
     label: range.label,
     kind: selection.track,
     start: range.start,
@@ -85,7 +87,7 @@ function PanelSplit(): JSX.Element {
 }
 
 /**
- * The panel's content: the clip's name, Starts, Ends, Length, File or Credit, Split and Delete,
+ * The panel's content: for a music item the `MusicPanel`; for any other clip its name, Starts, Ends, Length, File or Credit, Split and Delete,
  * Move earlier and Move later for a Video clip, and the hint line; or the "Nothing selected" text.
  *
  * @param props - Whether to show the title line, which the inspector shows in its own header.
@@ -104,6 +106,61 @@ function ClipDetails(props: { withTitle: boolean }): JSX.Element {
     );
   }
   const { project, selection } = editor;
+  const actions = (
+    <div className="cp-actions">
+      <PanelSplit />
+      <button
+        type="button"
+        className="btn sec danger"
+        disabled={locked || !canDelete(project, selection)}
+        onClick={() => {
+          deleteSelected(editor);
+        }}
+      >
+        <Icon name="trash" />
+        Delete
+      </button>
+      {details.kind === 'video' && (
+        <>
+          <button
+            type="button"
+            className="btn sec"
+            disabled={locked || !canMove(project, selection, -1)}
+            onClick={() => {
+              moveSelected(editor, -1);
+            }}
+          >
+            Move earlier
+          </button>
+          <button
+            type="button"
+            className="btn sec"
+            disabled={locked || !canMove(project, selection, 1)}
+            onClick={() => {
+              moveSelected(editor, 1);
+            }}
+          >
+            Move later
+          </button>
+        </>
+      )}
+      {selection?.track === 'overlay' && <LayerButtons id={selection.id} disabled={locked} />}
+    </div>
+  );
+  const hint = <p className="hint">Split cuts at the playhead. Drag a clip's ends to trim it.</p>;
+  if (selection?.track === 'music') {
+    return (
+      <>
+        <MusicPanel
+          key={selection.id}
+          id={selection.id}
+          title={props.withTitle ? details.title : null}
+        />
+        {actions}
+        {hint}
+      </>
+    );
+  }
   return (
     <>
       {props.withTitle && <p className="cp-title">{details.title}</p>}
@@ -131,47 +188,41 @@ function ClipDetails(props: { withTitle: boolean }): JSX.Element {
           </>
         )}
       </dl>
-      <div className="cp-actions">
-        <PanelSplit />
-        <button
-          type="button"
-          className="btn sec danger"
-          disabled={locked || !canDelete(project, selection)}
-          onClick={() => {
-            deleteSelected(editor);
-          }}
-        >
-          <Icon name="trash" />
-          Delete
-        </button>
-        {details.kind === 'video' && (
-          <>
-            <button
-              type="button"
-              className="btn sec"
-              disabled={locked || !canMove(project, selection, -1)}
-              onClick={() => {
-                moveSelected(editor, -1);
-              }}
-            >
-              Move earlier
-            </button>
-            <button
-              type="button"
-              className="btn sec"
-              disabled={locked || !canMove(project, selection, 1)}
-              onClick={() => {
-                moveSelected(editor, 1);
-              }}
-            >
-              Move later
-            </button>
-          </>
-        )}
-        {selection?.track === 'overlay' && <LayerButtons id={selection.id} disabled={locked} />}
-      </div>
-      <p className="hint">Split cuts at the playhead. Drag a clip's ends to trim it.</p>
+      {selection?.track === 'overlay' && <OverlaySound id={selection.id} disabled={locked} />}
+      {actions}
+      {hint}
     </>
+  );
+}
+
+/**
+ * The "Sound" switch of a selected overlay whose media is a video with sound: on means the
+ * overlay is heard (not muted). Each press is one undo step.
+ *
+ * @param props - The overlay's id, and whether the switch is disabled (a sheet holds a gesture).
+ * @returns The switch, or nothing for an overlay without sound of its own.
+ */
+function OverlaySound(props: { id: string; disabled: boolean }): JSX.Element | null {
+  const { project, dispatch } = useEditorContext();
+  const overlay = project.overlays.find((o) => o.id === props.id);
+  const media = project.media.find((m) => m.id === overlay?.mediaId);
+  if (!overlay || media?.kind !== 'video' || !media.hasAudio) {
+    return null;
+  }
+  return (
+    <div className="grp">
+      <Switch
+        label="Sound"
+        checked={!overlay.muted}
+        disabled={props.disabled}
+        onChange={(on) => {
+          dispatch({
+            type: 'edit',
+            action: { type: 'updateOverlay', id: overlay.id, patch: { muted: !on } },
+          });
+        }}
+      />
+    </div>
   );
 }
 

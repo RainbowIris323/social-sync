@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { simAccess } from '../../tests/support/simAccess';
 import { defaultReframe } from '../project/reframe';
-import type { MediaEntry, Project } from '../project/schema';
+import { MIX_DEFAULTS, type MediaEntry, type Project } from '../project/schema';
 import { defined } from '../project/testHelpers';
 import { grabFrame } from './grabFrame';
 import { renderPoster } from './poster';
@@ -24,7 +24,7 @@ const BANDS: MediaEntry = {
  */
 function bandsProject(): Project {
   return {
-    version: 1,
+    version: 2,
     id: 'poster',
     name: 'Poster',
     createdAt: 0,
@@ -42,6 +42,8 @@ function bandsProject(): Project {
     ],
     overlays: [],
     texts: [],
+    music: [],
+    mix: { ...MIX_DEFAULTS },
   };
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defined } from './testHelpers';
 import {
   LOAD_TOLERANCE,
+  MIX_DEFAULTS,
   newProject,
   parseProject,
   type MediaEntry,
@@ -10,7 +11,7 @@ import {
   type Segment,
   type TextItem,
 } from './schema';
-import { sampleProject } from './sampleProject';
+import { sampleProject, sampleProjectWithMusic } from './sampleProject';
 import { TEXT_STYLES } from './textStyles';
 
 /** Deep-clones a project through JSON so a test can edit it freely. */
@@ -24,7 +25,7 @@ describe('parseProject', () => {
   });
 
   it('reports a newer version', () => {
-    const data = { ...clone(sampleProject()), version: 2 };
+    const data = { ...clone(sampleProject()), version: 3 };
     expect(parseProject(data)).toEqual({
       ok: false,
       reason: 'newer-version',
@@ -180,7 +181,6 @@ describe('parseProject', () => {
   it('preserves reserved fields and sourceUrl through a round trip', () => {
     const data = clone(sampleProject());
     data.captions = [{ a: 1 }];
-    data.music = [{ b: 2 }];
     defined(
       (data.media as { id: string; sourceUrl?: string }[]).find((m) => m.id === 'm2'),
     ).sourceUrl = 'https://example.com/v';
@@ -188,6 +188,137 @@ describe('parseProject', () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(JSON.parse(JSON.stringify(parsed.project))).toEqual(data);
+    }
+  });
+});
+
+describe('version 2', () => {
+  /** The sample project as a version 1 file would hold it: no mix, and an opaque `music`. */
+  function versionOne(music?: unknown): Record<string, unknown> {
+    const data = clone(sampleProject());
+    data.version = 1;
+    delete data.mix;
+    if (music === undefined) {
+      delete data.music;
+    } else {
+      data.music = music;
+    }
+    return data;
+  }
+
+  it('migrates a version 1 file, dropping whatever its music held', () => {
+    for (const data of [versionOne(), versionOne([{ b: 2 }])]) {
+      const result = parseProject(data);
+      expect(result).toMatchObject({ ok: true, migrated: true, repairs: [] });
+      if (result.ok) {
+        expect(result.project).toEqual(sampleProject());
+        expect(result.project.version).toBe(2);
+        expect(result.project.music).toEqual([]);
+        expect(result.project.mix).toEqual(MIX_DEFAULTS);
+      }
+    }
+  });
+
+  it('reads a version 2 file as not migrated', () => {
+    expect(parseProject(clone(sampleProject()))).toMatchObject({ ok: true, migrated: false });
+    expect(parseProject(clone(sampleProjectWithMusic()))).toMatchObject({
+      ok: true,
+      migrated: false,
+      repairs: [],
+    });
+  });
+
+  it('validates a migrated file as version 2', () => {
+    const data = versionOne();
+    defined((data.overlays as { mediaId: string }[])[0]).mediaId = 'nope';
+    expect(parseProject(data)).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+
+  it('round-trips music and a non-default mix', () => {
+    const project = sampleProjectWithMusic();
+    const parsed = parseProject(JSON.parse(JSON.stringify(project)));
+    expect(parsed.ok && parsed.project).toEqual(project);
+  });
+
+  /** The music project as data, with its first music item changed. */
+  function withMusic(change: Record<string, unknown>): Record<string, unknown> {
+    const data = clone(sampleProjectWithMusic());
+    Object.assign(defined((data.music as Record<string, unknown>[])[0]), change);
+    return data;
+  }
+
+  it('refuses a music item that names a video, or nothing', () => {
+    expect(parseProject(withMusic({ mediaId: 'm1' })).ok).toBe(false);
+    expect(parseProject(withMusic({ mediaId: 'nope' })).ok).toBe(false);
+  });
+
+  it('refuses two music items that overlap, and accepts ones that touch', () => {
+    const base = sampleProjectWithMusic();
+    const u1 = defined(base.music[0]);
+    const touching = { ...u1, id: 'u2', start: u1.end, end: u1.end + 1 };
+    expect(parseProject({ ...clone(base), music: [u1, touching] }).ok).toBe(true);
+    const clash = { ...u1, id: 'u2', start: u1.end - 1, end: u1.end + 1 };
+    expect(parseProject({ ...clone(base), music: [u1, clash] })).toMatchObject({
+      ok: false,
+      message: 'music.1.start: overlaps another music item',
+    });
+  });
+
+  it('refuses music that is too short, backwards, or has a negative source start or fade', () => {
+    expect(parseProject(withMusic({ end: 0.1 })).ok).toBe(false);
+    expect(parseProject(withMusic({ start: 3, end: 2 })).ok).toBe(false);
+    expect(parseProject(withMusic({ sourceStart: -1 })).ok).toBe(false);
+    expect(parseProject(withMusic({ fadeIn: -0.5 })).ok).toBe(false);
+    expect(parseProject(withMusic({ fadeOut: -0.5 })).ok).toBe(false);
+  });
+
+  it('refuses an overlay of audio and a segment of audio', () => {
+    const data = clone(sampleProjectWithMusic());
+    defined((data.overlays as { mediaId: string }[])[0]).mediaId = 'a1';
+    expect(parseProject(data).ok).toBe(false);
+    const data2 = clone(sampleProjectWithMusic());
+    defined((data2.segments as { mediaId: string }[])[0]).mediaId = 'a1';
+    expect(parseProject(data2).ok).toBe(false);
+  });
+
+  it('refuses a mix gain outside 0 to the maximum', () => {
+    const data = clone(sampleProject());
+    (data.mix as Record<string, number>).music = 1.6;
+    expect(parseProject(data).ok).toBe(false);
+    (data.mix as Record<string, number>).music = -0.1;
+    expect(parseProject(data).ok).toBe(false);
+    (data.mix as Record<string, number>).music = 1.5;
+    expect(parseProject(data).ok).toBe(true);
+  });
+
+  it('refuses a version 2 file with no mix', () => {
+    const data = clone(sampleProject());
+    delete data.mix;
+    expect(parseProject(data).ok).toBe(false);
+  });
+
+  it('repairs a rounding error in music like one overlay layer', () => {
+    const base = sampleProjectWithMusic();
+    const u1 = defined(base.music[0]);
+    const data = {
+      ...clone(base),
+      music: [
+        { ...u1, start: -LOAD_TOLERANCE / 2, sourceStart: -LOAD_TOLERANCE / 2, end: 2 },
+        { ...u1, id: 'u2', start: 2 - LOAD_TOLERANCE / 2, end: 4 },
+      ],
+    };
+    const result = parseProject(data);
+    expect(result).toMatchObject({ ok: true, migrated: false });
+    if (result.ok) {
+      expect(result.repairs.sort()).toEqual([
+        'music.0.end',
+        'music.0.sourceStart',
+        'music.0.start',
+      ]);
+      expect(result.project.music.map((m) => [m.start, m.end, m.sourceStart])).toEqual([
+        [0, 2 - LOAD_TOLERANCE / 2, 0],
+        [2 - LOAD_TOLERANCE / 2, 4, u1.sourceStart],
+      ]);
     }
   });
 });

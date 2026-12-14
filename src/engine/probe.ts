@@ -4,13 +4,13 @@ import { EPSILON, MIN_CLIP_SECONDS } from '../project/timeline';
 
 /** What the app needs to know about a media file before using it. */
 export interface MediaProbe {
-  /** Whether the file is a video or an image. */
-  kind: 'video' | 'image';
+  /** Whether the file is a video, an image or a sound file. */
+  kind: 'video' | 'image' | 'audio';
   /** The length in seconds; 0 for images. */
   durationSeconds: number;
-  /** The stored frame size, before rotation; for images, the upright size. */
+  /** The stored frame size, before rotation; for images, the upright size; 1×1 for sound files. */
   codedSize: Size;
-  /** The clockwise rotation from the file's metadata; 0 for images. */
+  /** The clockwise rotation from the file's metadata; 0 for images and sound files. */
   rotation: Rotation;
   /** Whether the file has a sound track. */
   hasAudio: boolean;
@@ -18,7 +18,7 @@ export interface MediaProbe {
   videoCodec: string | null;
   /** The audio codec, for example `aac`; `null` without a sound track. */
   audioCodec: string | null;
-  /** Whether this device can decode the video track; `true` for images. */
+  /** Whether this device can decode the video track; `true` for images, `false` for sound files. */
   videoDecodable: boolean;
   /** Whether this device can decode the sound track; `false` without one. */
   audioDecodable: boolean;
@@ -90,6 +90,42 @@ export async function probeVideo(input: Input): Promise<MediaProbe> {
       );
     }
     throw failure('Reading the video file', error);
+  }
+}
+
+/**
+ * Reads what the app needs to know about a sound file, from its primary sound track only: any
+ * other track, such as an attached cover picture, is ignored. The input stays open; the caller
+ * disposes it.
+ *
+ * @param input - The opened file, from `openMediaInput` or `openBlobInput`.
+ * @returns The probe, with `kind: 'audio'`, a 1×1 `codedSize` and rotation 0. A file without a
+ *   sound track has `hasAudio: false` and duration 0.
+ * @throws Error saying the file is not a format the app can read, or what failed while reading it.
+ */
+export async function probeAudio(input: Input): Promise<MediaProbe> {
+  try {
+    const audio = await input.getPrimaryAudioTrack();
+    return {
+      kind: 'audio',
+      durationSeconds: audio ? await audio.computeDuration() : 0,
+      codedSize: { width: 1, height: 1 },
+      rotation: 0,
+      hasAudio: audio !== null,
+      videoCodec: null,
+      audioCodec: audio ? ((await audio.getCodec()) ?? 'unknown') : null,
+      videoDecodable: false,
+      audioDecodable: audio ? await audio.canDecode() : false,
+      hdr: false,
+    };
+  } catch (error) {
+    if (error instanceof UnsupportedInputFormatError) {
+      throw new Error(
+        'The sound file is not in a format Social Sync can read. Use an MP3 or M4A file.',
+        { cause: error },
+      );
+    }
+    throw failure('Reading the sound file', error);
   }
 }
 
@@ -178,7 +214,12 @@ export type ImportVerdict =
       /** The file cannot be imported. */
       ok: false;
       /** Why not. */
-      reason: 'no-video-track' | 'undecodable-video' | 'too-short';
+      reason:
+        | 'no-video-track'
+        | 'undecodable-video'
+        | 'no-audio-track'
+        | 'undecodable-audio'
+        | 'too-short';
       /** The reason as a sentence a person can read. */
       message: string;
     };
@@ -190,17 +231,60 @@ export const IMPORT_WARNING_TEXT: Readonly<Record<ImportWarning, string>> = {
   'audio-undecodable': "This device cannot read this video's sound. The export will be silent.",
 };
 
+/** The shortest sound file that can be used as music, in seconds. */
+const MIN_MUSIC_SECONDS = 1;
+
 /**
- * Decides whether a probed file can be used, before any long copy starts. A video without a
- * video track, whose codec the device cannot decode, or shorter than `MIN_CLIP_SECONDS` (the
- * shortest a clip or an overlay may be) is refused, in either role. Sound warnings apply only to
- * the Video row (`base`): an overlay is often silent, and its sound is not the export's sound.
+ * Decides whether a probed file can be used as music: it needs a sound track this device can
+ * decode, at least {@link MIN_MUSIC_SECONDS} long.
  *
  * @param probe - The probe.
- * @param role - `base` for the Video row, `overlay` for an overlay.
+ * @returns The verdict, never with warnings.
+ */
+function checkMusic(probe: MediaProbe): ImportVerdict {
+  if (!probe.hasAudio) {
+    return {
+      ok: false,
+      reason: 'no-audio-track',
+      message: 'This file has no sound in it. Choose a music file.',
+    };
+  }
+  if (!probe.audioDecodable) {
+    return {
+      ok: false,
+      reason: 'undecodable-audio',
+      message: `This device cannot read this file's ${probe.audioCodec ?? 'unknown'} sound. Convert it to MP3 or M4A and try again.`,
+    };
+  }
+  if (probe.durationSeconds < MIN_MUSIC_SECONDS - EPSILON) {
+    return {
+      ok: false,
+      reason: 'too-short',
+      message: `This sound is too short to use. Choose one at least ${String(MIN_MUSIC_SECONDS)} second long.`,
+    };
+  }
+  return { ok: true, warnings: [] };
+}
+
+/**
+ * Decides whether a probed file can be used, before any long copy starts. As a clip or an
+ * overlay, a video without a video track (a sound file included), whose codec the device cannot
+ * decode, or shorter than `MIN_CLIP_SECONDS` (the shortest a clip or an overlay may be) is
+ * refused. Sound warnings apply only to the Video row (`base`): an overlay is often silent, and
+ * its sound is not the export's sound. As music, a file without a sound track this device can
+ * decode, or shorter than 1 second, is refused.
+ *
+ * @param probe - The probe.
+ * @param role - `base` for the Video row, `overlay` for an overlay, `music` for the Music row.
  * @returns The verdict.
  */
-export function checkImportable(probe: MediaProbe, role: 'base' | 'overlay'): ImportVerdict {
+export function checkImportable(
+  probe: MediaProbe,
+  role: 'base' | 'overlay' | 'music',
+): ImportVerdict {
+  if (role === 'music') {
+    return checkMusic(probe);
+  }
   if (probe.kind === 'image') {
     return { ok: true, warnings: [] };
   }

@@ -2,8 +2,8 @@
 
 An open-source, cross-platform maker for vertical short-form videos. Build a
 1080×1920 short from a talking-head or screen recording, add a clip or image
-above the speaker with a source credit, a title banner, captions and music,
-then export an MP4 you post by hand to YouTube, TikTok, Instagram, Facebook or
+above the speaker with a source credit, a title banner, music under your voice
+and captions, then export an MP4 you post by hand to YouTube, TikTok, Instagram, Facebook or
 X.
 
 Social Sync never posts for you. There is no account connection and no
@@ -11,13 +11,32 @@ scheduling; the app produces the video and a ready-to-copy description.
 
 ## Status
 
-Pre-release. Milestone 1 is built: the editor turns local videos into a 1080×1920
-short with a reframe per clip, overlays with credits, a title and text, saved
-projects and an MP4 export, with a ready-to-copy description. Captions, music
-and clips from links come in later milestones. There is nothing to install yet.
-On Windows a script has driven the built app through the editor from end to end
-([Milestone 1 proof](docs/proofs/2026-12-milestone-1-editor.md)). iOS and
-Android build in CI and are not yet proven on real hardware for this milestone.
+Pre-release. Milestones 1 and 2 are built. The editor turns local videos into a
+1080×1920 short with a reframe per clip, overlays with credits, a title and
+text, saved projects and an MP4 export with a ready-to-copy description. It also
+carries sound and music:
+
+- music files (MP3, M4A or WAV) on a Music row, each with a credit that goes
+  into the description;
+- NCS music by hand-off: the app opens ncs.io in your browser, you download a
+  track and choose the file, and you paste NCS's credit, which the export's
+  description carries with `@nocopyrightsounds #ncs`. The app never reads
+  ncs.io ([why](docs/adr/0009-ncs-music-by-hand-off.md));
+- a volume each for your voice, overlay clips and music, with "Lower music while
+  you talk";
+- sound from video overlays, with a switch for each;
+- a preview that plays the same mix the export writes
+  ([why](docs/adr/0008-one-mix-for-preview-and-export.md)).
+
+Not built yet: images from search, clips from links, captions and silence
+cutting. There is nothing to install yet.
+
+On Windows a script has driven the built app from end to end for each milestone
+([Milestone 1 proof](docs/proofs/2026-12-milestone-1-editor.md),
+[Milestone 2 proof](docs/proofs/2026-12-milestone-2-sound.md)). No script can
+hear, so listening to the preview is a hand check that has not been done yet.
+iOS and Android build in CI and have not been run on an iPhone or an Android
+phone for either milestone.
 [Using the editor](docs/using-the-editor.md) explains how it works.
 
 ## Platforms

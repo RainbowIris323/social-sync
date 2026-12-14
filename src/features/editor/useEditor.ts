@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { type AudioOutput, createWebAudioOutput } from '../../engine/audioOutput';
+import { detectCapabilities } from '../../engine/capabilities';
 import { renderPoster } from '../../engine/poster';
+import { createPreviewAudio, type PreviewAudio } from '../../engine/previewAudio';
 import {
   createPreviewPlayer,
   type PreviewPlayer,
@@ -8,14 +11,14 @@ import {
 } from '../../engine/previewPlayer';
 import { recordError } from '../../platform/errorLog';
 import type { Storage } from '../../platform/storage';
+import type { ClipRef } from '../../project/edits';
 import {
-  type ClipRef,
   type EditorAction,
   type EditorState,
   editorReducer,
   initialEditorState,
 } from '../../project/editorState';
-import { parseProject, type Project } from '../../project/schema';
+import { MIX_DEFAULTS, parseProject, type Project } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 import { clipRange } from './clipActions';
 import { holdWhileEditorCloses } from './editorClosing';
@@ -31,7 +34,7 @@ import type { ToastMessage } from './Toast';
 import { type SaveState, useAutosave } from './useAutosave';
 
 /** The editor's sheets: the tool sheets, the clip panel and the export sheet. */
-export type SheetId = 'reframe' | 'overlay' | 'text' | 'clip' | 'export';
+export type SheetId = 'reframe' | 'overlay' | 'text' | 'clip' | 'music' | 'volume' | 'export';
 
 /** Everything the editor's components need, through `useEditorContext`. */
 export interface EditorHandle {
@@ -81,7 +84,8 @@ export interface EditorHandle {
   /** The open sheet, or `null`. */
   sheet: SheetId | null;
   /**
-   * Opens a sheet, or closes the open one with `null`. Opening pauses playback. Moving away from
+   * Opens a sheet, or closes the open one with `null`. Opening pauses playback, except opening the
+   * Volume sheet, under which the preview plays on so that a change can be heard. Moving away from
    * an open sheet cancels a gesture it holds, as its close button does.
    *
    * @param sheet - The sheet, or `null`.
@@ -108,7 +112,7 @@ export interface EditorHandle {
 
 /** Stands in for the project while it loads, so the autosave hook always has one. Never saved. */
 const NO_PROJECT: Project = {
-  version: 1,
+  version: 2,
   id: '',
   name: '',
   createdAt: 0,
@@ -118,6 +122,8 @@ const NO_PROJECT: Project = {
   segments: [],
   overlays: [],
   texts: [],
+  music: [],
+  mix: MIX_DEFAULTS,
 };
 
 /**
@@ -137,8 +143,9 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
 /**
  * Opens a project for editing: loads and validates it (repairing rounding errors, which it notes
  * in the diagnostics log), drops media nothing uses (not an undo step) and sweeps their stored files, finds each media file (again for media added later),
- * creates the preview player and keeps it in step, saves as it is edited, and renders the poster
- * again when the editor closes.
+ * creates the preview player (with the mixed sound, where the web view has Web Audio and an
+ * `AudioDecoder`) and keeps it in step, shows a problem with the preview's sound in the toast,
+ * saves as it is edited, and renders the poster again when the editor closes.
  *
  * @param projectId - The project.
  * @param storage - Where it is kept.
@@ -188,16 +195,22 @@ export function useEditor(
     latest.current = { project, saved: gestureStart ?? project, media };
   }, [project, gestureStart, media]);
 
-  // Load the project, then make the player.
+  // Load the project, then make the player, with the mixed sound where the web view can play it.
   useEffect(() => {
     // An object, not a variable, so the checks after each await read its current value.
-    const run: { cancelled: boolean; player: PreviewPlayer | null } = {
-      cancelled: false,
-      player: null,
-    };
+    const run: {
+      cancelled: boolean;
+      player: PreviewPlayer | null;
+      output: AudioOutput | null;
+      audio: PreviewAudio | null;
+    } = { cancelled: false, player: null, output: null, audio: null };
     void (async () => {
       try {
-        const parsed = parseProject(await storage.loadProject(projectId));
+        const [file, caps] = await Promise.all([
+          storage.loadProject(projectId),
+          detectCapabilities().catch(() => null),
+        ]);
+        const parsed = parseProject(file);
         if (run.cancelled) {
           return;
         }
@@ -212,7 +225,10 @@ export function useEditor(
           );
         }
         const loaded = withoutUnusedMedia(parsed.project);
-        run.player = createPreviewPlayer();
+        // Without an AudioDecoder most sound cannot be decoded: the clips' own elements play it.
+        run.output = caps?.audioDecoderPresent ? createWebAudioOutput() : null;
+        run.audio = run.output && createPreviewAudio(run.output);
+        run.player = createPreviewPlayer({ audio: run.audio });
         setPlayer(run.player);
         dispatch({ type: 'load', project: loaded });
         const keep = loaded.media.flatMap((m) =>
@@ -233,6 +249,8 @@ export function useEditor(
     return () => {
       run.cancelled = true;
       run.player?.dispose();
+      run.audio?.dispose();
+      run.output?.close();
     };
   }, [projectId, storage]);
 
@@ -270,17 +288,19 @@ export function useEditor(
   const sources = useMemo(() => {
     const result = new Map<string, PreviewSource>();
     for (const [id, status] of media) {
-      if (status.state === 'ready') {
+      if (status.state === 'ready' && status.source !== null) {
         result.set(id, status.source);
       }
     }
     return result;
   }, [media]);
+  const access = useMemo(() => accessOf(media), [media]);
   useEffect(() => {
     if (!player) {
       return;
     }
     player.setSources(sources);
+    player.setAccess(access);
     // Release the images the player no longer has.
     for (const [id, status] of shown.current) {
       if (media.get(id) !== status) {
@@ -288,7 +308,7 @@ export function useEditor(
       }
     }
     shown.current = media;
-  }, [player, sources, media]);
+  }, [player, sources, access, media]);
 
   // When the editor closes: release the images and render the poster again.
   useEffect(() => {
@@ -354,7 +374,7 @@ export function useEditor(
 
   const openSheet = useCallback(
     (next: SheetId | null): void => {
-      if (next !== null) {
+      if (next !== null && next !== 'volume') {
         player?.pause();
       }
       if (sheet !== null && sheet !== next) {
@@ -371,6 +391,16 @@ export function useEditor(
   const hideToast = useCallback((): void => {
     setToastMessage((previous) => previous && { ...previous, on: false });
   }, []);
+
+  // A problem with the preview's sound is told in the toast (and kept in the diagnostics log).
+  useEffect(() => {
+    if (!player) {
+      return undefined;
+    }
+    return player.onSoundError((message) => {
+      toast(message);
+    });
+  }, [player, toast]);
 
   if (failure !== null) {
     return { status: 'failed', message: failure };

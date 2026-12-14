@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { applyEdit, type EditAction } from '../../../project/editorState';
+import { applyEdit, type EditAction } from '../../../project/edits';
 import { MAX_OVERLAY_LAYERS } from '../../../project/schema';
 import { useEditorContext } from '../EditorContext';
 

@@ -458,12 +458,11 @@ describe('OverlaySheet: adding', () => {
     expect(poster.overlays.map((o) => o.id)).toEqual(['o1']);
   });
 
-  it('says that a video overlay plays without its sound', async () => {
+  it('no longer says that a video overlay plays without its sound', async () => {
     const sheet = await openSheet(3);
     fireEvent.click(within(sheet).getByRole('button', { name: /clip\.mp4/ }));
-    expect(
-      await within(sheet).findByText('Overlay clips play without their sound.'),
-    ).toBeInTheDocument();
+    expect(await within(sheet).findByRole('group', { name: 'Part to use' })).toBeInTheDocument();
+    expect(within(sheet).queryByText(/without their sound/)).not.toBeInTheDocument();
   });
 
   it('says nothing of sound for an image', async () => {

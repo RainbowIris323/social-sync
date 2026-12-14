@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import type { PreviewPlayer } from '../../engine/previewPlayer';
-import type { ClipRef, EditAction } from '../../project/editorState';
+import type { ClipRef, EditAction } from '../../project/edits';
 import { packRows } from '../../project/items';
 import type { Project } from '../../project/schema';
 import { totalDuration } from '../../project/timeline';
@@ -54,15 +54,21 @@ const ROW_ICON: Readonly<Record<LaneKind, IconName>> = {
   video: 'cam',
   overlay: 'overlay',
   text: 'text',
+  music: 'music',
 };
 
 /** The class of each kind of row head, which sets its colour as the row's. */
-const HEAD_CLASS: Readonly<Record<LaneKind, string>> = { video: 'v', overlay: 'o', text: 't' };
+const HEAD_CLASS: Readonly<Record<LaneKind, string>> = {
+  video: 'v',
+  overlay: 'o',
+  text: 't',
+  music: 'm',
+};
 
 /**
  * Lays a project out as timeline rows: Video; one row per overlay layer from the highest in use
  * down to layer 0 (so "Overlay 1" is always there, and an unused layer under a used one keeps its
- * empty row); then Text, with a sub-row per level where text clips overlap.
+ * empty row); then Text, with a sub-row per level where text clips overlap; then Music, when the project has any.
  *
  * @param project - The project.
  * @returns The rows, top to bottom.
@@ -98,6 +104,14 @@ function rowsOf(project: Project): Row[] {
     clips: project.texts.flatMap((t, i) => clip({ track: 'text', id: t.id }, levels[i] ?? 0)),
     subRows: Math.max(1, ...levels.map((level) => level + 1)),
   });
+  if (project.music.length > 0) {
+    rows.push({
+      name: 'Music',
+      kind: 'music',
+      clips: project.music.flatMap((m) => clip({ track: 'music', id: m.id })),
+      subRows: 1,
+    });
+  }
   return rows;
 }
 

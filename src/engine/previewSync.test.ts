@@ -22,14 +22,14 @@ function withSecondFile(): Project {
 }
 
 describe('playbackTargets', () => {
-  it('plays the current clip with sound and prepares an overlay about to start', () => {
+  it('plays the current clip, audible without mixed sound, and prepares an overlay about to start', () => {
     expect(playbackTargets(sampleProject(), 0.5)).toEqual({
       active: [{ key: 'base:m1', mediaId: 'm1', sourceTime: 2.5, audible: true }],
       upcoming: [{ key: 'o1', mediaId: 'm2', sourceTime: 4, audible: false }],
     });
   });
 
-  it('plays an active video overlay without sound', () => {
+  it('plays an active video overlay, never audible from its element', () => {
     const { active, upcoming } = playbackTargets(sampleProject(), 2);
     expect(active).toEqual([
       { key: 'base:m1', mediaId: 'm1', sourceTime: 4, audible: true },

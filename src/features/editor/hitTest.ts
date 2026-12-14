@@ -1,4 +1,4 @@
-import type { ClipRef } from '../../project/editorState';
+import type { ClipRef } from '../../project/edits';
 import type { Rect } from '../../project/geometry';
 import { overlaysAt } from '../../project/items';
 import type { Project, TextItem } from '../../project/schema';

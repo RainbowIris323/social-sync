@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../project/schema';
-import { sampleProject } from '../project/sampleProject';
+import { sampleProject, sampleProjectWithMusic } from '../project/sampleProject';
 import { defined } from '../project/testHelpers';
 import {
   checkExportable,
@@ -45,6 +45,17 @@ describe('checkExportable', () => {
       ok: false,
       reason: 'missing-media',
       message: 'Can\'t export: "clip.mp4" is missing. Locate it or remove it from the project.',
+    });
+  });
+
+  it('names a missing music file', () => {
+    expect(checkExportable(sampleProjectWithMusic(), new Set(['m1', 'm2']), 'ios')).toEqual({
+      ok: false,
+      reason: 'missing-media',
+      message: 'Can\'t export: "song.mp3" is missing. Locate it or remove it from the project.',
+    });
+    expect(checkExportable(sampleProjectWithMusic(), new Set(['m1', 'm2', 'a1']), 'ios')).toEqual({
+      ok: true,
     });
   });
 

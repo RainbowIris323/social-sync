@@ -24,7 +24,7 @@ export interface MediaImport {
 }
 
 /**
- * The editor's import flow, shared by "Add video" and the overlay sheet: choose a file (inside the
+ * The editor's import flow, shared by "Add video", the overlay sheet and the music sheet: choose a file (inside the
  * press, as iOS requires, in copy mode), import it into this project, and hand the finished media
  * over. A refusal is kept for the caller to show. Two quick presses open one chooser. When the
  * component using it goes away, a copy in progress is aborted and an answer that comes after
@@ -35,8 +35,8 @@ export interface MediaImport {
  * @returns The state to show and the actions.
  */
 export function useMediaImport(options: {
-  role: 'base' | 'overlay';
-  accept: 'video' | 'visual';
+  role: 'base' | 'overlay' | 'music';
+  accept: 'video' | 'visual' | 'audio';
   onImported: (media: MediaEntry, warnings: ImportWarning[]) => void;
 }): MediaImport {
   const { role, accept } = options;
@@ -68,7 +68,8 @@ export function useMediaImport(options: {
       const controller = new AbortController();
       abort.current = controller;
       setProblem(null);
-      const what = file ? (file.type.startsWith('image/') ? 'image' : 'video') : 'file';
+      const what =
+        file && accept !== 'audio' ? (file.type.startsWith('image/') ? 'image' : 'video') : 'file';
       setImporting({ fraction: copying ? 0 : null, what });
       try {
         const outcome = await importMedia({
@@ -115,7 +116,7 @@ export function useMediaImport(options: {
         busy.current = true;
         if (copying) {
           // The chooser opens inside the tap, as iOS requires.
-          void chooseFile(accept === 'video' ? 'video' : 'visual').then((file) => {
+          void chooseFile(accept).then((file) => {
             if (file && !gone.current) {
               void add(file);
             } else {

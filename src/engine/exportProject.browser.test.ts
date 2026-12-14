@@ -13,14 +13,16 @@ import type { MediaAccess } from '../platform/storage';
 import type { Rect } from '../project/geometry';
 import { ABOVE_HEAD_SLOT, TITLE_CENTER } from '../project/layout';
 import { defaultCrop, defaultReframe, reframeFor } from '../project/reframe';
-import type {
-  MediaEntry,
-  NormRect,
-  OverlayItem,
-  Project,
-  Reframe,
-  Segment,
-  TextItem,
+import {
+  MIX_DEFAULTS,
+  type MediaEntry,
+  type MusicItem,
+  type NormRect,
+  type OverlayItem,
+  type Project,
+  type Reframe,
+  type Segment,
+  type TextItem,
 } from '../project/schema';
 import { defined } from '../project/testHelpers';
 import { type ExportStage, ExportUnsupportedError } from './exportCore';
@@ -47,6 +49,22 @@ const FIXTURES: Readonly<Record<string, Omit<MediaEntry, 'id' | 'storage'>>> = {
   'vfr.mp4': video('vfr.mp4', 2, true),
   'offset.mp4': video('offset.mp4', 2, true),
   'rotated.mp4': { ...video('rotated.mp4', 1, false), rotation: 90 },
+  'music.m4a': {
+    kind: 'audio',
+    name: 'music.m4a',
+    durationSeconds: 5,
+    codedSize: { width: 1, height: 1 },
+    rotation: 0,
+    hasAudio: true,
+  },
+  'music-long.mp3': {
+    kind: 'audio',
+    name: 'music-long.mp3',
+    durationSeconds: 200,
+    codedSize: { width: 1, height: 1 },
+    rotation: 0,
+    hasAudio: true,
+  },
   'card.png': {
     kind: 'image',
     name: 'card.png',
@@ -129,21 +147,23 @@ function overlay(fixture: string, fields: Partial<OverlayItem> = {}): OverlayIte
 }
 
 /**
- * Makes a project from clips, overlays and texts; its media table lists every fixture used.
+ * Makes a project from clips, overlays, texts and music; its media table lists every fixture used.
  *
  * @param segments - The Video row.
  * @param overlays - The overlays.
  * @param texts - The texts.
+ * @param music - The music items.
  * @returns The project.
  */
 function project(
   segments: Segment[],
   overlays: OverlayItem[] = [],
   texts: TextItem[] = [],
+  music: MusicItem[] = [],
 ): Project {
-  const used = new Set([...segments, ...overlays].map((item) => item.mediaId));
+  const used = new Set([...segments, ...overlays, ...music].map((item) => item.mediaId));
   return {
-    version: 1,
+    version: 2,
     id: 'export-test',
     name: 'Export test',
     createdAt: 0,
@@ -157,6 +177,8 @@ function project(
     segments,
     overlays,
     texts,
+    music,
+    mix: { ...MIX_DEFAULTS },
   };
 }
 
@@ -368,6 +390,27 @@ async function toneHz(file: Blob, from: number, to: number): Promise<number> {
     }
   }
   return rising / (data.length / sampleRate);
+}
+
+/**
+ * Measures how loud one pitch is in an MP4's sound between two times, from a single DFT bin.
+ *
+ * @param file - The MP4.
+ * @param from - Start time in seconds.
+ * @param to - End time in seconds.
+ * @param hz - The pitch in hertz.
+ * @returns The amplitude of that pitch, from 0 to 1.
+ */
+async function toneLevel(file: Blob, from: number, to: number, hz: number): Promise<number> {
+  const { data, sampleRate } = await leftChannel(file, from, to);
+  let re = 0;
+  let im = 0;
+  data.forEach((value, i) => {
+    const phase = (2 * Math.PI * hz * i) / sampleRate;
+    re += value * Math.cos(phase);
+    im -= value * Math.sin(phase);
+  });
+  return (2 * Math.hypot(re, im)) / data.length;
 }
 
 /**
@@ -729,6 +772,60 @@ describe('exportProject', () => {
     const summary = await probeMp4(result.file);
     expect(summary.audioCodec?.startsWith('mp4a')).toBe(true);
     expect(Math.abs(summary.durationSeconds - 1)).toBeLessThanOrEqual(0.1);
+  });
+
+  it('mixes music under the clip, cut at the end of the video', async () => {
+    // Review Focus 1. long.mp4's tone is 440 Hz; music.m4a's 880 Hz, so each is measured apart.
+    const music: MusicItem = {
+      id: 'u1',
+      mediaId: 'music.m4a',
+      start: 0,
+      end: 5,
+      sourceStart: 0,
+      credit: '',
+      fadeIn: 0,
+      fadeOut: 0,
+    };
+    const p = project([clip('long.mp4', 1, 3)], [], [], [music]);
+    const result = await run({ ...p, mix: { ...p.mix, duck: false } });
+    const seconds = await trackSeconds(result.file);
+    expect(Math.abs(defined(seconds.audio) - 2)).toBeLessThanOrEqual(1 / 30);
+    expect(Math.abs(seconds.video - 2)).toBeLessThanOrEqual(1 / 30);
+    // The clip's tone at full volume (1/8), the music's at 18 % of its own (1/8).
+    expect(await toneLevel(result.file, 0.5, 1.5, 440)).toBeGreaterThan(0.08);
+    expect(await toneLevel(result.file, 0.5, 1.5, 880)).toBeGreaterThan(0.01);
+    // Without the music, there is no 880 Hz.
+    const alone = await run(project([clip('long.mp4', 1, 3)]));
+    expect(await toneLevel(alone.file, 0.5, 1.5, 880)).toBeLessThan(0.003);
+  });
+
+  it('takes music from 150 s into a 200 s MP3', async () => {
+    // music-long.mp3's pitch is 100 Hz higher every 10 s: 1700 Hz from 150 s to 160 s.
+    const music: MusicItem = {
+      id: 'u1',
+      mediaId: 'music-long.mp3',
+      start: 0,
+      end: 1,
+      sourceStart: 150,
+      credit: '',
+      fadeIn: 0,
+      fadeOut: 0,
+    };
+    const p = project([clip('bands.mp4', 0, 1)], [], [], [music]);
+    const result = await run({ ...p, mix: { ...p.mix, music: 1, duck: false } });
+    expect(await audioPeak(result.file, 0.1, 0.9)).toBeGreaterThan(0.15);
+    expect(Math.abs((await toneHz(result.file, 0.1, 0.9)) - 1700)).toBeLessThan(30);
+  });
+
+  it("mixes an unmuted video overlay's sound, and not a muted one's", async () => {
+    // bands.mp4 is silent; landscape.mp4 has a 440 Hz tone.
+    const unmuted = await run(
+      project([clip('bands.mp4', 0, 1)], [overlay('landscape.mp4', { muted: false })]),
+    );
+    expect(await audioPeak(unmuted.file, 0.1, 0.9)).toBeGreaterThan(0.02);
+    expect(Math.abs((await toneHz(unmuted.file, 0.1, 0.9)) - 440)).toBeLessThan(15);
+    const muted = await run(project([clip('bands.mp4', 0, 1)], [overlay('landscape.mp4')]));
+    expect(await audioPeak(muted.file, 0.1, 0.9)).toBeLessThan(0.01);
   });
 
   it('waits while paused and then completes', async () => {

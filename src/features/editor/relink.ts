@@ -26,6 +26,11 @@ export function usedSourceEnd(project: Project, mediaId: string): number {
       end = Math.max(end, overlay.sourceStart + (overlay.end - overlay.start));
     }
   }
+  for (const item of project.music) {
+    if (item.mediaId === mediaId) {
+      end = Math.max(end, item.sourceStart + (item.end - item.start));
+    }
+  }
   return end;
 }
 
@@ -50,6 +55,9 @@ export function relinkProblem(
     return null;
   }
   if (replacement.kind !== old.kind) {
+    if (old.kind === 'audio') {
+      return 'Choose a music file to replace this one.';
+    }
     const kind = old.kind === 'video' ? 'a video file' : 'an image file';
     return `Choose ${kind} to replace "${old.name}".`;
   }
@@ -110,9 +118,15 @@ export async function relinkMedia(
   const outcome = await importMedia({
     storage: handle.storage,
     projectId: project.id,
-    role: project.segments.some((s) => s.mediaId === mediaId) ? 'base' : 'overlay',
-    // Either kind, so that a file of the wrong kind is refused by name, below.
-    accept: 'visual',
+    role:
+      old.kind === 'audio'
+        ? 'music'
+        : project.segments.some((s) => s.mediaId === mediaId)
+          ? 'base'
+          : 'overlay',
+    // Either kind of picture, so that a file of the wrong kind is refused by name, below; a
+    // music file's replacement must be a sound file.
+    accept: old.kind === 'audio' ? 'audio' : 'visual',
     ...(file && { file }),
     ...(options.onProgress && { onProgress: options.onProgress }),
     ...(options.signal && { signal: options.signal }),

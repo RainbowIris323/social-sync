@@ -24,6 +24,9 @@ export interface MediaAccess {
   read(offset: number, length: number): Promise<Uint8Array>;
 }
 
+/** Which files a picker offers: videos, images, both (`visual`), or music (`audio`). */
+export type PickAccept = 'video' | 'image' | 'visual' | 'audio';
+
 /** One project as the projects home lists it. */
 export interface ProjectSummary {
   /** The project id. */
@@ -109,7 +112,7 @@ export interface Storage {
    * @param accept - Which files to offer.
    * @returns The picked file, or `null` when the person cancelled.
    */
-  pickMedia(accept: 'video' | 'image' | 'visual'): Promise<ImportedFile | null>;
+  pickMedia(accept: PickAccept): Promise<ImportedFile | null>;
   /**
    * Copies a file into the app in chunks, never reading it whole. Only in mode `copy`.
    *

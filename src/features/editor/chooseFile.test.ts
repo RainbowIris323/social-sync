@@ -35,6 +35,12 @@ describe('chooseFile', () => {
     expect(await chosen).toBe(file);
   });
 
+  it('offers sound files for music, by type and by extension', () => {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    void chooseFile('audio');
+    expect(defined(inputs()[0]).accept).toBe('audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac');
+  });
+
   it('gives null when the person cancels', async () => {
     vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
     const chosen = chooseFile('image');

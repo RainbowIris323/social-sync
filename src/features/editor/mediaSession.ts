@@ -7,11 +7,12 @@ import type { MediaEntry, Project } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 
 /**
- * Whether a project's media can be read now: how to read it and show it; `missing` when the file
+ * Whether a project's media can be read now: how to read it and show it (a sound file has no
+ * preview source: `null`); `missing` when the file
  * is gone; or `unreadable` with the reason when it is there but cannot be opened or decoded.
  */
 export type MediaStatus =
-  | { state: 'ready'; access: MediaAccess; source: PreviewSource }
+  | { state: 'ready'; access: MediaAccess; source: PreviewSource | null }
   | { state: 'missing' }
   | { state: 'unreadable'; reason: string };
 
@@ -35,6 +36,9 @@ async function resolveOne(
     }
     if (media.kind === 'video') {
       return { state: 'ready', access, source: { kind: 'video', url: access.url } };
+    }
+    if (media.kind === 'audio') {
+      return { state: 'ready', access, source: null };
     }
     const image = await loadImageLayer(await readMediaBlob(access));
     return { state: 'ready', access, source: { kind: 'image', image } };
@@ -66,7 +70,7 @@ export async function resolveMedia(
 }
 
 /**
- * Drops the media entries that no clip and no overlay uses.
+ * Drops the media entries that no clip, overlay or music item uses.
  *
  * @param project - The project as loaded.
  * @returns The project without them, or the same project when all are used.
@@ -75,6 +79,7 @@ export function withoutUnusedMedia(project: Project): Project {
   const used = new Set([
     ...project.segments.map((s) => s.mediaId),
     ...project.overlays.map((o) => o.mediaId),
+    ...project.music.map((m) => m.mediaId),
   ]);
   const media = project.media.filter((m) => used.has(m.id));
   return media.length === project.media.length ? project : { ...project, media };
@@ -86,7 +91,7 @@ export function withoutUnusedMedia(project: Project): Project {
  * @param status - The status, or `undefined`.
  */
 export function closeImage(status: MediaStatus | undefined): void {
-  if (status?.state === 'ready' && status.source.kind === 'image') {
+  if (status?.state === 'ready' && status.source?.kind === 'image') {
     const { image } = status.source;
     if ('close' in image && typeof image.close === 'function') {
       image.close();

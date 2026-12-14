@@ -1,6 +1,6 @@
 import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { recordError } from '../../platform/errorLog';
-import { applyEdit } from '../../project/editorState';
+import { applyEdit } from '../../project/edits';
 import type { MediaEntry } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 import { ImportStatus } from '../home/HomeParts';
@@ -71,8 +71,8 @@ function useWhenIdle(editor: EditorHandle): () => Promise<EditorHandle> {
 }
 
 /**
- * The notice under the top bar for a project's media that cannot be shown: each file that a clip
- * or an overlay uses and that is missing (`Missing file: <name>`) or cannot be read
+ * The notice under the top bar for a project's media that cannot be shown: each file that a clip,
+ * an overlay or a music item uses and that is missing (`Missing file: <name>`) or cannot be read
  * (`Can't read <name>: <reason>`), with "Locate" and, when removing it would leave a clip on the
  * Video row, "Remove from project"; and each video that stopped playing in the preview
  * (`"<name>" stopped playing: <message>`), with "Reload". Locate chooses a replacement (the file
@@ -179,7 +179,9 @@ export function MissingMediaNotice(): JSX.Element | null {
     busy.current = true;
     setProblem(null);
     if (copying) {
-      void chooseFile(entry.kind === 'image' ? 'image' : 'video').then((file) => {
+      void chooseFile(
+        entry.kind === 'audio' ? 'audio' : entry.kind === 'image' ? 'image' : 'video',
+      ).then((file) => {
         if (file && !gone.current) {
           void relink(entry, file);
         } else {
@@ -194,7 +196,8 @@ export function MissingMediaNotice(): JSX.Element | null {
   const rows = project.media.flatMap((m): NoticeRow[] => {
     const used =
       project.segments.some((s) => s.mediaId === m.id) ||
-      project.overlays.some((o) => o.mediaId === m.id);
+      project.overlays.some((o) => o.mediaId === m.id) ||
+      project.music.some((item) => item.mediaId === m.id);
     if (!used) {
       return [];
     }
@@ -285,7 +288,7 @@ export function MissingMediaNotice(): JSX.Element | null {
               {(mine !== null || refusal !== null) && (
                 <ImportStatus
                   importing={mine}
-                  what={entry.kind}
+                  what={entry.kind === 'audio' ? 'file' : entry.kind}
                   copying={copying}
                   problem={refusal}
                   onCancel={() => {

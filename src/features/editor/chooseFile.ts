@@ -1,8 +1,11 @@
+import type { PickAccept } from '../../platform/storage';
+
 /** What the page's file chooser offers for each kind of import. */
-const ACCEPT: Readonly<Record<'video' | 'image' | 'visual', string>> = {
+const ACCEPT: Readonly<Record<PickAccept, string>> = {
   video: 'video/*',
   image: 'image/png,image/jpeg,image/webp',
   visual: 'video/*,image/png,image/jpeg,image/webp',
+  audio: 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac',
 };
 
 /** The one hidden file input, made on first use and kept in the page. */
@@ -57,7 +60,7 @@ function theInput(): HTMLInputElement {
  * @param accept - Which files to offer.
  * @returns The chosen file, or `null` when the person cancelled or another pick started.
  */
-export function chooseFile(accept: 'video' | 'image' | 'visual'): Promise<File | null> {
+export function chooseFile(accept: PickAccept): Promise<File | null> {
   settle(null);
   const chooser = theInput();
   chooser.accept = ACCEPT[accept];

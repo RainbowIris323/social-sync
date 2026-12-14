@@ -1,4 +1,4 @@
-import { applyEdit, type ClipRef, type EditAction } from '../../project/editorState';
+import { applyEdit, type ClipRef, type EditAction } from '../../project/edits';
 import { newId, type Project } from '../../project/schema';
 import { EPSILON, MIN_CLIP_SECONDS, segmentStart } from '../../project/timeline';
 import { formatTime } from '../common/format';
@@ -21,12 +21,13 @@ export function overlayRowName(layer: number): string {
  * Finds where a clip sits on the timeline and what it is called. This is the one place clip
  * labels and row names come from: the timeline rows, the transport and the clip panel all use it.
  * A Video clip is "Take N" by position; an overlay is "`credit` clip" when it has a credit, and
- * otherwise its media's name; a title is "Title banner"; free text is its first 24 characters.
+ * otherwise its media's name; a title is "Title banner"; free text is its first 24 characters; a music item is the first
+ * line of its credit, or its file's name when the credit is blank.
  *
  * @param project - The project.
  * @param ref - The clip.
- * @returns Its span in seconds, its label and its row's name (`Video`, `Overlay 1`, … or
- *   `Text`), or `null` when there is no such clip.
+ * @returns Its span in seconds, its label and its row's name (`Video`, `Overlay 1`, …, `Text`
+ *   or `Music`), or `null` when there is no such clip.
  */
 export function clipRange(
   project: Project,
@@ -57,6 +58,20 @@ export function clipRange(
       end: overlay.end,
       label: credit === '' ? (media?.name ?? 'Overlay') : `${credit} clip`,
       row: overlayRowName(overlay.layer),
+    };
+  }
+  if (ref.track === 'music') {
+    const music = project.music.find((m) => m.id === ref.id);
+    if (!music) {
+      return null;
+    }
+    const firstLine = (music.credit.split('\n')[0] ?? '').trim();
+    const media = project.media.find((m) => m.id === music.mediaId);
+    return {
+      start: music.start,
+      end: music.end,
+      label: firstLine === '' ? (media?.name ?? 'Music') : firstLine,
+      row: 'Music',
     };
   }
   const text = project.texts.find((t) => t.id === ref.id);

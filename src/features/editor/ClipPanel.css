@@ -30,6 +30,9 @@
 .cp-swatch.text {
   background: var(--c-tr-text);
 }
+.cp-swatch.music {
+  background: var(--c-tr-music);
+}
 .kv {
   display: grid;
   grid-template-columns: auto 1fr;

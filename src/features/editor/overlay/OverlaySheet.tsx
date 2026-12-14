@@ -19,11 +19,11 @@ const FULL = `This spot already has ${String(MAX_OVERLAY_LAYERS)} overlays, the 
  * The overlay sheet, registered in `SHEETS` as `overlay`. Opened with no overlay selected it is
  * "Add overlay": choosing a file (or a recent one) makes a draft, an overlay at the playhead, and
  * the part, crop and credit change that draft. Opened with an overlay selected it is "Edit
- * overlay" on that overlay, with "Bring forward" and "Send backward". A video overlay carries the
- * hint "Overlay clips play without their sound." under its part. Either way the work is one
- * gesture: its primary button (Add to slot, Done) keeps it as one undo step; Cancel, the Close
- * button, Escape, another sheet and leaving the editor put everything back, including a media
- * file the draft brought in. A second file chosen replaces the draft inside the same gesture.
+ * overlay" on that overlay, with "Bring forward" and "Send backward". A video overlay shows its
+ * part to use; whether its sound is heard is the clip panel's "Sound" switch. Either way the work
+ * is one gesture: its primary button (Add to slot, Done) keeps it as one undo step; Cancel, the
+ * Close button, Escape, another sheet and leaving the editor put everything back, including a
+ * media file the draft brought in. A second file chosen replaces the draft inside the same gesture.
  *
  * @returns The sheet.
  */
@@ -128,12 +128,7 @@ export function OverlaySheet(): JSX.Element {
       {adding && <FilePicker fileImport={fileImport} onPick={makeDraft} />}
       {overlay && media && (
         <>
-          {media.kind === 'video' && (
-            <>
-              <PartToUse overlay={overlay} media={media} />
-              <p className="hint">Overlay clips play without their sound.</p>
-            </>
-          )}
+          {media.kind === 'video' && <PartToUse overlay={overlay} media={media} />}
           <CropPicker overlay={overlay} media={media} />
           <div className="grp">
             <label className="lab" htmlFor={creditId}>

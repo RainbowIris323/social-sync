@@ -102,7 +102,7 @@ export function SourceFrame(props: {
   const entry = project.media.find((m) => m.id === mediaId);
   const status = media.get(mediaId);
   const access = status?.state === 'ready' ? status.access : null;
-  const kind = entry?.kind ?? 'video';
+  const kind = entry?.kind === 'image' ? 'image' : 'video';
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   /** The window being dragged, if any. */

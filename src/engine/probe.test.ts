@@ -87,6 +87,72 @@ describe('checkImportable', () => {
   });
 });
 
+describe('checkImportable as music', () => {
+  /** A decodable 3-minute MP3, as `probeAudio` describes it. */
+  const SONG: MediaProbe = {
+    kind: 'audio',
+    durationSeconds: 180,
+    codedSize: { width: 1, height: 1 },
+    rotation: 0,
+    hasAudio: true,
+    videoCodec: null,
+    audioCodec: 'mp3',
+    videoDecodable: false,
+    audioDecodable: true,
+    hdr: false,
+  };
+
+  it('accepts a decodable sound file without warnings', () => {
+    expect(checkImportable(SONG, 'music')).toEqual({ ok: true, warnings: [] });
+  });
+
+  it('refuses a file with no sound', () => {
+    const silent: MediaProbe = {
+      ...SONG,
+      hasAudio: false,
+      audioCodec: null,
+      audioDecodable: false,
+    };
+    expect(checkImportable(silent, 'music')).toEqual({
+      ok: false,
+      reason: 'no-audio-track',
+      message: 'This file has no sound in it. Choose a music file.',
+    });
+  });
+
+  it('refuses sound the device cannot decode, naming the codec', () => {
+    expect(
+      checkImportable({ ...SONG, audioCodec: 'flac', audioDecodable: false }, 'music'),
+    ).toEqual({
+      ok: false,
+      reason: 'undecodable-audio',
+      message:
+        "This device cannot read this file's flac sound. Convert it to MP3 or M4A and try again.",
+    });
+  });
+
+  it('refuses a sound shorter than 1 second', () => {
+    const refusal = {
+      ok: false,
+      reason: 'too-short',
+      message: 'This sound is too short to use. Choose one at least 1 second long.',
+    };
+    expect(checkImportable({ ...SONG, durationSeconds: 0.9 }, 'music')).toEqual(refusal);
+    expect(checkImportable({ ...SONG, durationSeconds: 1 }, 'music')).toEqual({
+      ok: true,
+      warnings: [],
+    });
+  });
+
+  it('refuses a sound file as a clip or an overlay, for want of video', () => {
+    expect(checkImportable(SONG, 'base')).toMatchObject({ ok: false, reason: 'no-video-track' });
+    expect(checkImportable(SONG, 'overlay')).toMatchObject({
+      ok: false,
+      reason: 'no-video-track',
+    });
+  });
+});
+
 describe('IMPORT_WARNING_TEXT', () => {
   it('says each warning in a sentence', () => {
     expect(IMPORT_WARNING_TEXT.hdr).toBe(

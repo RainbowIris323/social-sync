@@ -10,13 +10,16 @@ use tauri::Manager;
 pub fn run() {
     let builder = tauri::Builder::default();
 
-    // Saving a copy of an export and picking files in place need dialogs and file writing, and
-    // showing a saved export in its folder needs the opener; only desktop has them.
+    // Opening ncs.io in the system browser and showing a saved export in its folder need the
+    // opener, on every platform. Its permissions are scoped in the capabilities.
+    let builder = builder.plugin(tauri_plugin_opener::init());
+
+    // Saving a copy of an export and picking files in place need dialogs and file writing; only
+    // desktop has them.
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_fs::init());
 
     builder
         .setup(|app| {

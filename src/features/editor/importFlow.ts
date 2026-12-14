@@ -3,10 +3,11 @@ import {
   checkImportable,
   type ImportWarning,
   type MediaProbe,
+  probeAudio,
   probeImage,
   probeVideo,
 } from '../../engine/probe';
-import type { ImportedFile, Storage } from '../../platform/storage';
+import type { ImportedFile, PickAccept, Storage } from '../../platform/storage';
 import { type MediaEntry, newId } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 
@@ -20,14 +21,18 @@ export type ImportOutcome =
 const IMAGE_EXTENSION = /\.(png|jpe?g|webp)$/i;
 
 /**
- * Probes a video through an opened input, disposing it afterwards.
+ * Probes a video, or a sound file, through an opened input, disposing it afterwards.
  *
  * @param input - The input.
+ * @param audio - Whether to probe it as a sound file.
  * @returns The probe.
  */
-async function probeInput(input: ReturnType<typeof openBlobInput>): Promise<MediaProbe> {
+async function probeInput(
+  input: ReturnType<typeof openBlobInput>,
+  audio: boolean,
+): Promise<MediaProbe> {
   try {
-    return await probeVideo(input);
+    return await (audio ? probeAudio(input) : probeVideo(input));
   } finally {
     input.dispose();
   }
@@ -40,7 +45,7 @@ async function probeInput(input: ReturnType<typeof openBlobInput>): Promise<Medi
  * @param kind - What the file is.
  * @returns The refusal to show, or `null` when the file fits.
  */
-function wrongKind(accept: 'video' | 'image' | 'visual', kind: 'video' | 'image'): string | null {
+function wrongKind(accept: PickAccept, kind: MediaProbe['kind']): string | null {
   if (accept === 'video' && kind === 'image') {
     return 'This is an image. Choose a video file.';
   }
@@ -61,13 +66,14 @@ function isAbort(error: unknown): boolean {
 }
 
 /**
- * Brings a video or image into a project. In `copy` mode (phones) the chosen `File` is probed
+ * Brings a video, an image or a music file into a project. In `copy` mode (phones) the chosen `File` is probed
  * first and checked with `checkImportable`, and only then copied in, so a refused file is never
  * copied. In `link` mode (desktop) the file is picked through storage, then probed where it is.
  * A file is an image when its MIME type starts with `image/` (copy mode) or its extension is
- * `png`, `jpg`, `jpeg` or `webp` (link mode); anything else is probed as a video.
+ * `png`, `jpg`, `jpeg` or `webp` (link mode); anything else is probed as a video. With `accept`
+ * `audio` the file is probed as a sound file and judged as music.
  *
- * @param args - The storage, the project, the media's role (`base` for the Video row), what to
+ * @param args - The storage, the project, the media's role (`base` for the Video row, `music` for the Music row), what to
  *   accept, the chosen file in copy mode, and copy progress and cancellation.
  * @returns The media entry, with a new id and its warnings; the refusal or failure as a sentence;
  *   or `cancelled` when nothing was chosen or the copy was cancelled.
@@ -75,8 +81,8 @@ function isAbort(error: unknown): boolean {
 export async function importMedia(args: {
   storage: Storage;
   projectId: string;
-  role: 'base' | 'overlay';
-  accept: 'video' | 'image' | 'visual';
+  role: 'base' | 'overlay' | 'music';
+  accept: PickAccept;
   file?: File;
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
@@ -102,9 +108,10 @@ export async function importMedia(args: {
       if (!file) {
         return { ok: 'cancelled' };
       }
-      probe = file.type.startsWith('image/')
-        ? await probeImage(file)
-        : await probeInput(openBlobInput(file));
+      probe =
+        accept !== 'audio' && file.type.startsWith('image/')
+          ? await probeImage(file)
+          : await probeInput(openBlobInput(file), accept === 'audio');
       verdict = judge(probe);
       if (!verdict.ok) {
         return verdict;
@@ -122,9 +129,10 @@ export async function importMedia(args: {
       if (!access) {
         return { ok: false, message: `The file ${picked.name} cannot be opened.` };
       }
-      probe = IMAGE_EXTENSION.test(picked.name)
-        ? await probeImage(await readMediaBlob(access))
-        : await probeInput(openMediaInput(access));
+      probe =
+        accept !== 'audio' && IMAGE_EXTENSION.test(picked.name)
+          ? await probeImage(await readMediaBlob(access))
+          : await probeInput(openMediaInput(access), accept === 'audio');
       signal?.throwIfAborted();
       verdict = judge(probe);
       if (!verdict.ok) {

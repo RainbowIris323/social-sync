@@ -1,7 +1,10 @@
+import type { MediaAccess } from '../platform/storage';
+import { recordError } from '../platform/errorLog';
 import { CANVAS } from '../project/layout';
 import type { Project } from '../project/schema';
 import { EPSILON, totalDuration } from '../project/timeline';
 import { drawScene, type FrameProvider } from './paint';
+import type { PreviewAudio } from './previewAudio';
 import {
   baseKey,
   clipWaiting,
@@ -25,13 +28,17 @@ export interface PreviewSnapshot {
   duration: number;
   /** Whether the preview is playing. */
   playing: boolean;
-  /** Whether the current clip's video is seeking or buffering, so the clock holds. */
+  /**
+   * Whether the clock holds: the current clip's video is seeking or buffering, or the mixed sound
+   * is starting.
+   */
   waiting: boolean;
 }
 
 /**
  * Plays a project on a canvas: keeps one `<video>` per playback target in step with a preview
- * clock and paints the scene each animation frame.
+ * clock and paints the scene each animation frame. With a preview audio, the sound is the mix
+ * and the clock follows it; without one, the current clip's `<video>` is heard.
  */
 export interface PreviewPlayer {
   /**
@@ -57,17 +64,27 @@ export interface PreviewPlayer {
    */
   setSources(sources: ReadonlyMap<string, PreviewSource>): void;
   /**
-   * Plays from the playhead, or from the start when it is at the end. Call it inside the tap
-   * that asks for playback: the current clip's video starts at once, inside that tap.
+   * Sets how each media file is read for the sound, keyed by media id. Without a preview audio
+   * this does nothing.
    *
-   * @returns A promise that settles once the clip's video has started, or once the player has
-   * paused because it could not start; it never rejects.
+   * @param access - The access of every media that can be read.
+   */
+  setAccess(access: ReadonlyMap<string, MediaAccess>): void;
+  /**
+   * Plays from the playhead, or from the start when it is at the end. Call it inside the tap
+   * that asks for playback: the mixed sound, or without one the current clip's video, starts at
+   * once, inside that tap. With mixed sound the preview waits, its playhead still, until the
+   * sound has started (or could not), and only then runs the videos, all muted.
+   *
+   * @returns A promise that settles once the sound and the clip's video have started, or once
+   * the player has paused or could not start; it never rejects. Called while already playing, it
+   * starts nothing and settles once the sound still starting (if any) and the clip's video have.
    */
   play(): Promise<void>;
   /** Pauses, keeping the playhead. */
   pause(): void;
   /**
-   * Moves the playhead.
+   * Moves the playhead. While playing, the sound starts again from the new time.
    *
    * @param time - The new time, in seconds; kept between 0 and the end.
    */
@@ -95,8 +112,19 @@ export interface PreviewPlayer {
    */
   onSourceError(listener: (mediaId: string, message: string) => void): () => void;
   /**
-   * Stops playback and releases every `<video>`, the animation frame, the listeners and the
-   * player's own `visibilitychange` listener (it pauses while the page is hidden).
+   * Calls a listener when the preview's sound has a problem a person should know of: each
+   * problem the preview audio tells (see `PreviewAudio.onError`), and, with mixed sound, the
+   * device refusing to start the current clip after the tap ("This device did not let the video
+   * start. Press Play again."), when the player pauses. Each problem is told once.
+   *
+   * @param listener - Called with the problem, as a sentence.
+   * @returns A function that removes the listener.
+   */
+  onSoundError(listener: (message: string) => void): () => void;
+  /**
+   * Stops playback and the sound and releases every `<video>`, the animation frame, the listeners
+   * (its own on the preview audio too) and the player's own `visibilitychange` listener (it pauses
+   * while the page is hidden). The preview audio is the caller's to dispose.
    */
   dispose(): void;
 }
@@ -162,9 +190,25 @@ function failed(stream: Stream | undefined): boolean {
 /**
  * Makes a preview player. It paints nothing until it has a canvas and a project.
  *
+ * @param options - `audio`: the preview's mixed sound. With it every `<video>` stays muted; from
+ *   Play (or a seek while playing) until the sound's `start` settles, the preview waits (clock
+ *   still, elements paused, `waiting` true); then, while playing and not waiting, the clock is the
+ *   time the sound tells, never moving back (the wall clock while it tells none). Once the sound
+ *   has started, it is held (`hold`) while the current clip's video cannot play on, and released
+ *   when it can; a sound still starting is never held. Without it (no Web Audio or no
+ *   `AudioDecoder`), the current clip's `<video>` is heard and the clock is the wall clock, as in
+ *   Milestone 1.
  * @returns The player.
  */
-export function createPreviewPlayer(): PreviewPlayer {
+export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {}): PreviewPlayer {
+  const audio = options.audio ?? null;
+  /** Whether the sound is held because the picture waits. */
+  let audioHeld = false;
+  /**
+   * The sound start the preview waits for, as a token holding the promise `startSound` gave;
+   * `null` when it waits for none.
+   */
+  let soundStart: { started: Promise<void> } | null = null;
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
   let project: Project | null = null;
@@ -172,6 +216,7 @@ export function createPreviewPlayer(): PreviewPlayer {
   const streams = new Map<string, Stream>();
   const listeners = new Set<() => void>();
   const sourceErrorListeners = new Set<(mediaId: string, message: string) => void>();
+  const soundErrorListeners = new Set<(message: string) => void>();
   let time = 0;
   let playing = false;
   let waiting = false;
@@ -181,6 +226,56 @@ export function createPreviewPlayer(): PreviewPlayer {
   let disposed = false;
 
   const duration = (): number => (project ? totalDuration(project.segments) : 0);
+
+  /**
+   * Tells the sound-error listeners of a problem.
+   *
+   * @param message - The problem, as a sentence.
+   */
+  function tellSoundError(message: string): void {
+    for (const listener of [...soundErrorListeners]) {
+      listener(message);
+    }
+  }
+  const stopListeningToAudio = audio?.onError(tellSoundError) ?? null;
+
+  /**
+   * Tells whether a target's own element is heard: only without mixed sound.
+   *
+   * @param target - The target.
+   * @returns `true` for the current clip when there is no preview audio.
+   */
+  const heard = (target: PlaybackTarget): boolean => audio === null && target.audible;
+
+  /** Stops the mixed sound, if any, and ends any wait for it to start. */
+  function stopSound(): void {
+    audio?.stop();
+    audioHeld = false;
+    soundStart = null;
+  }
+
+  /**
+   * Starts the mixed sound at the playhead, now (inside the caller's tap), and makes the preview
+   * wait until it has started or could not. A start that settles after a pause, a seek or another
+   * start changes nothing.
+   *
+   * @param sound - The preview audio.
+   * @returns A promise settled once the wait is over or was cancelled; it never rejects.
+   */
+  function startSound(sound: PreviewAudio): Promise<void> {
+    const token = { started: Promise.resolve() };
+    soundStart = token;
+    token.started = sound.start(time).then(() => {
+      if (soundStart !== token || disposed) {
+        return;
+      }
+      soundStart = null;
+      // The wall clock, if the sound tells no time, runs from now.
+      lastNow = performance.now();
+      refresh();
+    });
+    return token.started;
+  }
 
   const frames: FrameProvider = {
     frame(op) {
@@ -304,10 +399,11 @@ export function createPreviewPlayer(): PreviewPlayer {
   }
 
   /**
-   * Starts a video playing. If the autoplay policy refuses the audible clip, the player pauses
-   * rather than running on without its picture and sound. Any other refusal, such as a file that
-   * failed to load, marks the video as missing: it is painted as a placeholder and the clock runs
-   * on. A start cut short by a pause or a release is ignored.
+   * Starts a video playing. If the autoplay policy refuses the current clip (audible, or with mixed
+   * sound started after the tap), the player pauses rather than running on without its picture;
+   * with mixed sound it also records that the device refused. Any other refusal, such as a file
+   * that failed to load, or a refused overlay, marks the video as missing: it is painted as a
+   * placeholder and the clock runs on. A start cut short by a pause or a release is ignored.
    *
    * @param target - The playback target.
    * @param stream - The stream.
@@ -318,9 +414,15 @@ export function createPreviewPlayer(): PreviewPlayer {
       if (name === 'AbortError' || disposed || streams.get(target.key) !== stream) {
         return;
       }
+      // `audible` marks the current clip, whether or not its own element is heard.
       if (name === 'NotAllowedError' && target.audible && stream.video.error === null) {
         if (playing) {
           pause();
+          if (audio) {
+            const message = 'This device did not let the video start. Press Play again.';
+            recordError(message);
+            tellSoundError(message);
+          }
         }
         return;
       }
@@ -342,8 +444,9 @@ export function createPreviewPlayer(): PreviewPlayer {
       return;
     }
     const { video } = stream;
-    video.muted = !target.audible;
-    const run = active && playing;
+    video.muted = !heard(target);
+    // While the preview waits for its sound to start, the elements stand still.
+    const run = active && playing && soundStart === null;
     const tolerance = run ? SYNC_TOLERANCE_SECONDS : SEEK_PRECISION;
     const to = seekTime(video, target.sourceTime, stream.seekTarget, tolerance);
     if (to !== null) {
@@ -393,13 +496,19 @@ export function createPreviewPlayer(): PreviewPlayer {
     if (advance) {
       const now = performance.now();
       if (playing && !waiting) {
-        time += Math.min(Math.max(0, (now - lastNow) / 1000), MAX_STEP_SECONDS);
+        const heardTime = audio?.position() ?? null;
+        // The sound's time, never moving back: if it is behind, the picture holds until it is not.
+        time =
+          heardTime === null
+            ? time + Math.min(Math.max(0, (now - lastNow) / 1000), MAX_STEP_SECONDS)
+            : Math.max(time, heardTime);
       }
       lastNow = now;
     }
     if (playing && time >= total - EPSILON) {
       time = total;
       playing = false;
+      stopSound();
     }
     const { active, upcoming } = playbackTargets(project, time);
     reconcile([...active, ...upcoming]);
@@ -411,7 +520,19 @@ export function createPreviewPlayer(): PreviewPlayer {
     }
     const clipKey = active.find((t) => isBaseKey(t.key))?.key;
     const base = clipKey === undefined ? undefined : streams.get(clipKey);
-    waiting = base !== undefined && !failed(base) && clipWaiting(base.video, playing);
+    // Until the sound has started, the elements stand still: the clip is judged as paused.
+    const running = playing && soundStart === null;
+    const clipWaits = base !== undefined && !failed(base) && clipWaiting(base.video, running);
+    waiting = soundStart !== null || clipWaits;
+    // The sound holds while the picture waits for its clip; a sound still starting is not held.
+    if (audio && running && clipWaits !== audioHeld) {
+      audioHeld = clipWaits;
+      if (clipWaits) {
+        audio.hold();
+      } else {
+        audio.release();
+      }
+    }
     if (!unsettled(base)) {
       paint();
     }
@@ -447,6 +568,7 @@ export function createPreviewPlayer(): PreviewPlayer {
       return;
     }
     playing = false;
+    stopSound();
     for (const stream of streams.values()) {
       stream.video.pause();
     }
@@ -469,6 +591,7 @@ export function createPreviewPlayer(): PreviewPlayer {
     },
     setProject(next) {
       project = next;
+      audio?.setProject(next);
       time = Math.min(time, duration());
       refresh();
     },
@@ -482,6 +605,9 @@ export function createPreviewPlayer(): PreviewPlayer {
       sources = next;
       refresh();
     },
+    setAccess(next) {
+      audio?.setAccess(next);
+    },
     play() {
       if (disposed || !project) {
         return Promise.resolve();
@@ -489,17 +615,36 @@ export function createPreviewPlayer(): PreviewPlayer {
       if (time >= duration() - EPSILON) {
         time = 0;
       }
+      const startedClip = (): Promise<void> => {
+        if (!project || !playing) {
+          return Promise.resolve();
+        }
+        const clipKey = playbackTargets(project, time).active.find((t) => isBaseKey(t.key))?.key;
+        const base = clipKey === undefined ? undefined : streams.get(clipKey);
+        return base?.started ?? Promise.resolve();
+      };
+      // The sound starts now, inside the caller's tap; a player already playing keeps its own,
+      // and the promise waits for it if it is still starting.
+      let sound: Promise<void> | null = null;
+      if (audio && !playing) {
+        sound = startSound(audio);
+      } else if (playing) {
+        sound = soundStart?.started ?? null;
+      }
       playing = true;
       lastNow = performance.now();
-      // Runs `sync`, which calls the current clip's `play()` now, inside the caller's tap.
+      // Runs `sync`, which calls the current clip's `play()` now, inside the caller's tap, or
+      // once the sound has started (every element is then muted, so no tap is needed).
       refresh();
-      const clipKey = playbackTargets(project, time).active.find((t) => isBaseKey(t.key))?.key;
-      const base = clipKey === undefined ? undefined : streams.get(clipKey);
-      return base?.started ?? Promise.resolve();
+      return sound ? sound.then(startedClip) : startedClip();
     },
     pause,
     seek(to) {
       time = Math.min(Math.max(to, 0), duration());
+      if (audio && playing) {
+        stopSound();
+        void startSound(audio);
+      }
       refresh();
     },
     getSnapshot() {
@@ -517,9 +662,16 @@ export function createPreviewPlayer(): PreviewPlayer {
         sourceErrorListeners.delete(listener);
       };
     },
+    onSoundError(listener) {
+      soundErrorListeners.add(listener);
+      return () => {
+        soundErrorListeners.delete(listener);
+      };
+    },
     dispose() {
       disposed = true;
       playing = false;
+      stopSound();
       if (frameRequest !== null) {
         cancelAnimationFrame(frameRequest);
         frameRequest = null;
@@ -530,6 +682,8 @@ export function createPreviewPlayer(): PreviewPlayer {
       }
       listeners.clear();
       sourceErrorListeners.clear();
+      soundErrorListeners.clear();
+      stopListeningToAudio?.();
       canvas = null;
       ctx = null;
       project = null;

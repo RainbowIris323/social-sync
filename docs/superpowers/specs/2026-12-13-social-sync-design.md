@@ -48,9 +48,12 @@ so documentation and code standards are part of the work from the first commit.
    down on 1 Jan 2027. Instead: built-in search of Openverse, Wikimedia Commons
    and Pexels (credit filled in automatically), plus paste, drag or share in
    any image or image link found in a browser.
-4. **NCS:** there is no official service, so the app reads the ncs.io site
-   (search page and track download link). This can break when the site
-   changes, so it is isolated behind one small module.
+4. **NCS (revised 2026-12-14):** the app does not read ncs.io. NCS's terms,
+   as read on that date, forbid scraping and downloading by automated means,
+   so the person downloads a track in their browser (the app opens the site),
+   chooses the file in the app, and pastes the credit NCS writes for it. The
+   description then carries that credit. An in-app library would need NCS's
+   written permission or an official interface. See ADR 0009.
 5. **Clips from links:** dependable on PC using yt-dlp, fetched on first use.
    On phones it is best-effort and labelled experimental, because yt-dlp cannot
    run on iOS; local files and direct video links always work.
@@ -98,8 +101,9 @@ Project canvas is 1080×1920 at 30 fps.
   backward. (Layers: maintainer decision, 2026-12-13.)
 - **Text:** title banner and free text, with a few styles.
 - **Captions:** generated from speech, editable word by word.
-- **Music:** search NCS by name, genre or mood; preview; add; volume and
-  automatic lowering under speech.
+- **Music:** add music files from the device, NCS downloads included, to a
+  music row; a volume each for the voice, overlay clips and music; automatic
+  lowering under speech; the music credit in the description.
 - **Cut silences and fillers:** one action that proposes cuts on the timeline;
   the user accepts or undoes.
 - **Export:** H.264/AAC MP4, then the export sheet (call 6).
@@ -145,7 +149,7 @@ Rules that keep it maintainable:
 
 ## Milestones
 
-Each milestone ends with something the maintainer can run. Milestones 1 to 4 each get
+Each milestone ends with something the maintainer can run. Milestones 1 to 5 each get
 their own detailed task plan when reached.
 
 ### Milestone 0 — Foundation and proof (do first)
@@ -184,21 +188,28 @@ video and image files with time range, crop and source credit, several at once
 on layers; title and text; preview; export; export sheet. The interface
 follows the approved mockup in `docs/design/mockups/editor.html`.
 
-### Milestone 2 — Sourcing
+### Milestone 2 — Sound and music
 
-Clip from a link (PC dependable, phones experimental); NCS music browser with
-automatic credit text; image search plus paste, drag and share-in.
+One mix for preview and export: voice, overlay sound and music, each with a
+volume, and music lowering under speech. Music files on a music row, the NCS
+hand-off (call 4) and the music credit in the description. (Reordered on
+2026-12-14: the maintainer asked for sound and NCS first.)
 
-### Milestone 3 — Speech features
+### Milestone 3 — Images and clips from links
+
+Image search plus paste and drag; a clip from a link (PC dependable, phones
+experimental).
+
+### Milestone 4 — Speech features
 
 On-device captions with word timing and an editor; cut silences and filler
 words as proposed timeline cuts.
 
-### Milestone 4 — Polish and first public release
+### Milestone 5 — Polish and first public release
 
 Layout templates (clip above head, stacked screen recording), caption styles,
-music lowering under speech, release notes, tagged release with all three
-downloads.
+a way to save the finished video on phones that cannot share files, release
+notes, tagged release with all three downloads.
 
 ## Design review answers (builder's calls unless marked)
 
@@ -241,7 +252,7 @@ downloads.
   without an official guide; proven or replaced in Milestone 0.
 - SideStore with a free Apple ID: apps expire after 7 days unless refreshed,
   and only 3 apps can be active.
-- NCS and link fetching depend on sites that can change without notice.
+- Link fetching depends on sites that can change without notice.
 
 ## Verification
 

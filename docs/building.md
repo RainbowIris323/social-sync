@@ -39,7 +39,7 @@ The checks that CI runs are listed in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Two workflows live in `.github/workflows/`:
 
-- **`ci.yml`** runs on every push and pull request: `npm run lint`,
+- **`ci.yml`** runs on pushes to `main` and on pull requests: `npm run lint`,
   `npm run typecheck` and `npm test` on Ubuntu, and `cargo fmt --check`,
   `cargo clippy -- -D warnings` and `cargo test` on Ubuntu with Tauri's Linux
   packages. `npm run test:export` is not run in CI; it needs an installed

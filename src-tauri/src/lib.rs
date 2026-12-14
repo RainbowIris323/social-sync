@@ -53,6 +53,7 @@ pub fn run() {
             commands::media_sweep,
             commands::image_search,
             commands::image_thumbnail,
+            commands::automation_origin,
             commands::media_fetch,
             commands::media_fetch_cancel,
             commands::media_discard,

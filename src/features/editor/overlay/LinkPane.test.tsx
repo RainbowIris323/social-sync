@@ -98,6 +98,46 @@ describe('LinkPane', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('fetches an http link on the automation origin, credited to its host', () => {
+    const fetch = fetcher();
+    const onFetched = vi.fn();
+    render(
+      <LinkPane fetcher={fetch} onFetched={onFetched} automationOrigin="http://127.0.0.1:8123" />,
+    );
+    type('http://127.0.0.1:8123/files/clip.mp4');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+    const url = 'http://127.0.0.1:8123/files/clip.mp4';
+    expect(fetch.start).toHaveBeenCalledExactlyOnceWith(
+      { kind: 'link', url },
+      { sourceUrl: url },
+      expect.any(Function),
+    );
+    const then = fetch.start.mock.calls[0]?.[2];
+    then?.(CLIP);
+    expect(onFetched).toHaveBeenCalledExactlyOnceWith(CLIP, '127.0.0.1');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('refuses the same http link without an automation origin and fetches nothing', () => {
+    for (const given of [true, false]) {
+      const fetch = fetcher();
+      render(
+        given ? (
+          <LinkPane fetcher={fetch} onFetched={vi.fn()} automationOrigin={null} />
+        ) : (
+          <LinkPane fetcher={fetch} onFetched={vi.fn()} />
+        ),
+      );
+      type('http://127.0.0.1:8123/files/clip.mp4');
+      fireEvent.click(screen.getByRole('button', { name: 'Fetch' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Only links that start with https:// can be fetched.',
+      );
+      expect(fetch.start).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
   it('shows the fetch with its percentage and Cancel, and disables Fetch meanwhile', () => {
     const fetch = fetcher({ fetching: { fraction: 0.4 } });
     render(<LinkPane fetcher={fetch} onFetched={vi.fn()} />);

@@ -410,6 +410,23 @@ pub async fn image_thumbnail(
     sources.thumbnail(&url).await.map(Response::new)
 }
 
+/// The automation origin the core accepted at start, as `http://127.0.0.1:<port>` with nothing
+/// after it, or `None` in ordinary use. It lets the link pane take a link to the local stand-in
+/// server that a script driving the built app starts; the core still checks every link itself.
+#[tauri::command]
+pub fn automation_origin(sources: State<'_, Sources>) -> Option<String> {
+    origin_of(&sources)
+}
+
+/// The automation origin in `sources`' configuration, as [`automation_origin`] reports it.
+fn origin_of(sources: &Sources) -> Option<String> {
+    sources
+        .config()
+        .automation_origin
+        .as_ref()
+        .map(|origin| origin.origin().ascii_serialization())
+}
+
 /// Fetches a file from a link, an Openverse result or a Wikimedia Commons file into the project's
 /// media folder as `<mediaId>.<ext>` (see [`fetch::run`]), sending progress to `on_progress`.
 #[tauri::command]
@@ -463,6 +480,7 @@ pub async fn media_discard(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::NetConfig;
 
     #[test]
     fn app_info_reports_package_version() {
@@ -496,5 +514,18 @@ mod tests {
         assert_eq!(state.next_automation_pick(), Some(None));
         let manual = StorageState::new(PathBuf::from("root"), None);
         assert_eq!(manual.next_automation_pick(), None);
+    }
+
+    #[test]
+    fn the_automation_origin_is_reported_only_when_it_was_accepted() {
+        let sources = |value: Option<&str>| Sources::new(NetConfig::new(value)).unwrap();
+        assert_eq!(
+            origin_of(&sources(Some("http://127.0.0.1:8123"))),
+            Some("http://127.0.0.1:8123".to_string())
+        );
+        assert_eq!(origin_of(&sources(None)), None);
+        // A value the core did not accept is not reported either.
+        assert_eq!(origin_of(&sources(Some("http://localhost:8123"))), None);
+        assert_eq!(origin_of(&sources(Some("http://127.0.0.1:8123/x"))), None);
     }
 }

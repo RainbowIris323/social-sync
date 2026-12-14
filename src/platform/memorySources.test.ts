@@ -65,4 +65,11 @@ describe('createMemorySources', () => {
       thumbnail,
     );
   });
+
+  it('has no automation origin unless one is given', async () => {
+    expect(await createMemorySources().automationOrigin()).toBeNull();
+    expect(
+      await createMemorySources({ automationOrigin: 'http://127.0.0.1:8123' }).automationOrigin(),
+    ).toBe('http://127.0.0.1:8123');
+  });
 });

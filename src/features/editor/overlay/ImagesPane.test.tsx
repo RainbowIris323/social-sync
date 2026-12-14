@@ -97,6 +97,7 @@ function heldSources() {
       });
     },
     thumbnail: () => Promise.resolve(new Blob(['t'], { type: 'image/png' })),
+    automationOrigin: () => Promise.resolve(null),
   };
   let settled = 0;
   const settle = async (

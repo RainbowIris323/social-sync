@@ -51,7 +51,7 @@ const WAYS: readonly { value: Way; label: string; icon: IconName }[] = [
  */
 export function OverlaySheet(): JSX.Element {
   const editor = useEditorContext();
-  const { project, dispatch, openSheet, toast, select } = editor;
+  const { project, dispatch, openSheet, toast, select, sources } = editor;
   /** The overlay being edited, fixed when the sheet opens, or `null` when adding. */
   const [editId] = useState(() =>
     editor.selection?.track === 'overlay' ? editor.selection.id : null,
@@ -64,6 +64,25 @@ export function OverlaySheet(): JSX.Element {
     latest.current = editor;
   }, [editor]);
   const creditId = useId();
+  /**
+   * The automation origin the sources report, for the link pane; `null` in ordinary use, and
+   * until the answer comes, so that a link is never taken on an answer not yet given.
+   */
+  const [automationOrigin, setAutomationOrigin] = useState<string | null>(null);
+  useEffect(() => {
+    let open = true;
+    sources.automationOrigin().then(
+      (origin) => {
+        if (open) {
+          setAutomationOrigin(origin);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      open = false;
+    };
+  }, [sources]);
 
   // Editing opens its gesture here, in the mount effect, as Reframe does, so that an unmounting
   // timeline drag has already cancelled its own. Adding opens it when a file is chosen. The
@@ -223,7 +242,13 @@ export function OverlaySheet(): JSX.Element {
           {way === 'file' && (
             <FilePicker key={arrivals} fileImport={fileImport} onPick={makeDraft} />
           )}
-          {way === 'link' && <LinkPane fetcher={mediaFetch} onFetched={makeDraft} />}
+          {way === 'link' && (
+            <LinkPane
+              fetcher={mediaFetch}
+              onFetched={makeDraft}
+              automationOrigin={automationOrigin}
+            />
+          )}
           {way === 'images' && <ImagesPane fetcher={mediaFetch} onFetched={makeDraft} />}
         </>
       )}

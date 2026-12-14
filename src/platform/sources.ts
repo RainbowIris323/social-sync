@@ -65,4 +65,12 @@ export interface MediaSources {
    * @returns The image.
    */
   thumbnail(url: string): Promise<Blob>;
+  /**
+   * Asks for the automation origin the app was started with. It is `null` in ordinary use; it
+   * exists so that scripts driving the built app can point the link pane at a local stand-in
+   * server, `http://127.0.0.1:<port>`.
+   *
+   * @returns The origin, with nothing after the port, or `null`.
+   */
+  automationOrigin(): Promise<string | null>;
 }

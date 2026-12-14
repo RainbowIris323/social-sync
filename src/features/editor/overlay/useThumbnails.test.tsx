@@ -43,6 +43,7 @@ function heldSources() {
   const sources: MediaSources = {
     searchImages: () => Promise.reject(new Error('Not used')),
     thumbnail,
+    automationOrigin: () => Promise.resolve(null),
   };
   return {
     sources,

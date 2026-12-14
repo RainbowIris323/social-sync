@@ -87,3 +87,16 @@ describe('thumbnail', () => {
     );
   });
 });
+
+describe('automationOrigin', () => {
+  it('asks automation_origin and gives the origin the core reports', async () => {
+    invoke.mockResolvedValue('http://127.0.0.1:8123');
+    expect(await createTauriSources().automationOrigin()).toBe('http://127.0.0.1:8123');
+    expect(invoke).toHaveBeenCalledWith('automation_origin', {});
+  });
+
+  it('gives null when the core has no automation origin', async () => {
+    invoke.mockResolvedValue(null);
+    expect(await createTauriSources().automationOrigin()).toBeNull();
+  });
+});

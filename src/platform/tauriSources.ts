@@ -38,7 +38,7 @@ async function call<T>(command: string, args: Record<string, unknown>): Promise<
 
 /**
  * Creates the image sources the app uses: the Rust core's `image_search` and `image_thumbnail`
- * commands, which make every request to the image services.
+ * commands, which make every request to the image services, and `automation_origin`.
  *
  * @returns The sources.
  */
@@ -52,6 +52,10 @@ export function createTauriSources(): MediaSources {
       // A raw body: an ArrayBuffer, or an array of numbers where the IPC sends JSON (Android).
       const bytes = new Uint8Array(await call<ArrayBuffer>('image_thumbnail', { url }));
       return new Blob([bytes], { type: sniffImageType(bytes) });
+    },
+
+    automationOrigin(): Promise<string | null> {
+      return call<string | null>('automation_origin', {});
     },
   };
 }

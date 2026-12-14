@@ -77,10 +77,13 @@ const BROLL: MediaEntry = {
 let fetches: Record<string, File | Error> = {};
 /** What the memory sources' searches answer in the next editor opened, page by page. */
 let pages: ImageSearchPage[] = [];
+/** The automation origin the memory sources report in the next editor opened. */
+let automationOrigin: string | null = null;
 
 beforeEach(() => {
   fetches = {};
   pages = [];
+  automationOrigin = null;
   vi.mocked(probeImage).mockResolvedValue({
     kind: 'image',
     durationSeconds: 0,
@@ -149,7 +152,7 @@ async function openEditor(project: Project = sampleProject(), strict = false): P
     <EditorScreen
       projectId="p1"
       storage={storage}
-      sources={createMemorySources({ pages })}
+      sources={createMemorySources({ pages, automationOrigin })}
       platform="ios"
     />
   );
@@ -225,6 +228,16 @@ const LINK_FIELD = 'Link to a video or image file';
 function ways(sheet: HTMLElement, name: string): HTMLElement {
   const group = within(sheet).getByRole('group', { name: 'Where the overlay comes from' });
   return within(group).getByRole('button', { name });
+}
+
+/** Lets the sheet's question to the sources about the automation origin, asked as it opens, settle. */
+async function originAsked(): Promise<void> {
+  await act(
+    () =>
+      new Promise<void>((done) => {
+        setTimeout(done, 0);
+      }),
+  );
 }
 
 /** Chooses "From link", types a link and presses Fetch. */
@@ -700,6 +713,29 @@ describe('OverlaySheet: from a link', () => {
     const sheet = await openSheet(3);
     const fetchSpy = vi.spyOn(storage, 'fetchMedia');
     fetchLink(sheet, 'http://example.com/clip.mp4');
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(
+      'Only links that start with https:// can be fetched.',
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('fetches an http link on the automation origin the sources report', async () => {
+    const link = 'http://127.0.0.1:8123/files/clip.mp4';
+    automationOrigin = 'http://127.0.0.1:8123';
+    fetches = { [link]: new File(['v'], 'clip.mp4', { type: 'video/mp4' }) };
+    const sheet = await openSheet(3);
+    await originAsked();
+    fetchLink(sheet, link);
+    const credit = await within(sheet).findByRole('textbox', { name: /^Source credit/ });
+    expect(credit).toHaveValue('127.0.0.1');
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('refuses the same http link when the sources report no automation origin', async () => {
+    const sheet = await openSheet(3);
+    await originAsked();
+    const fetchSpy = vi.spyOn(storage, 'fetchMedia');
+    fetchLink(sheet, 'http://127.0.0.1:8123/files/clip.mp4');
     expect(within(sheet).getByRole('alert')).toHaveTextContent(
       'Only links that start with https:// can be fetched.',
     );

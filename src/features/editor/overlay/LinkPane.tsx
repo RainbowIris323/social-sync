@@ -11,15 +11,18 @@ import type { MediaFetch } from '../useMediaFetch';
  * refusal goes when the field is changed or Fetch is pressed again. The field keeps its link after
  * a fetch.
  *
- * @param props - The fetch flow (from `useMediaFetch`, held by the sheet), and what a finished
- *   fetch does: it gets the media and its credit, the link's host.
+ * @param props - The fetch flow (from `useMediaFetch`, held by the sheet), what a finished fetch
+ *   does (it gets the media and its credit, the link's host), and the automation origin the
+ *   sources reported (`null` or left out in ordinary use, and until it is known), on which an
+ *   `http` link is taken too.
  * @returns The pane.
  */
 export function LinkPane(props: {
   fetcher: MediaFetch;
   onFetched: (media: MediaEntry, credit: string) => void;
+  automationOrigin?: string | null;
 }): JSX.Element {
-  const { fetcher, onFetched } = props;
+  const { fetcher, onFetched, automationOrigin } = props;
   const [text, setText] = useState('');
   /** Why the link in the field was refused before asking the core, or `null`. */
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -31,7 +34,7 @@ export function LinkPane(props: {
     if (fetching) {
       return;
     }
-    const link = parseMediaLink(text);
+    const link = parseMediaLink(text, automationOrigin);
     if (!link.ok) {
       fetcher.dismiss();
       setRefusal(link.message);

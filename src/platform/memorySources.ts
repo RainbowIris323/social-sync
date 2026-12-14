@@ -13,12 +13,15 @@ export interface MemorySourcesOptions {
   thumbnail?: Blob;
   /** When given, every search rejects with this message, as a `StorageError` with code `network`. */
   fail?: string;
+  /** The automation origin reported; `null` by default, as in ordinary use. */
+  automationOrigin?: string | null;
 }
 
 /**
  * Creates image sources held in memory, for tests: no request leaves the test.
  *
- * @param options - The pages searches answer with, the thumbnail, and a failure.
+ * @param options - The pages searches answer with, the thumbnail, a failure, and the automation
+ *   origin.
  * @returns The sources, and `searches`: every search made, in order, failed ones included.
  */
 export function createMemorySources(
@@ -45,6 +48,10 @@ export function createMemorySources(
 
     thumbnail(): Promise<Blob> {
       return Promise.resolve(thumbnail);
+    },
+
+    automationOrigin(): Promise<string | null> {
+      return Promise.resolve(options.automationOrigin ?? null);
     },
   };
 }

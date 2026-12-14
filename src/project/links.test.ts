@@ -31,6 +31,45 @@ describe('parseMediaLink', () => {
   });
 });
 
+describe('parseMediaLink with an automation origin', () => {
+  const ORIGIN = 'http://127.0.0.1:8123';
+  const HTTPS_ONLY = 'Only links that start with https:// can be fetched.';
+
+  it('accepts an http link on exactly that origin', () => {
+    expect(parseMediaLink(`${ORIGIN}/files/clip.mp4`, ORIGIN)).toEqual({
+      ok: true,
+      url: `${ORIGIN}/files/clip.mp4`,
+    });
+  });
+
+  it.each([
+    'http://127.0.0.1:8124/files/clip.mp4',
+    'http://localhost:8123/files/clip.mp4',
+    'http://127.0.0.2:8123/files/clip.mp4',
+    'http://user@127.0.0.1:8123/x',
+    'http://user:secret@127.0.0.1:8123/x',
+    'http://example.com/a.mp4',
+  ])('refuses %j with the https sentence', (text) => {
+    expect(parseMediaLink(text, ORIGIN)).toEqual({ ok: false, message: HTTPS_ONLY });
+  });
+
+  it('refuses an http link on the loopback origin when there is no automation origin', () => {
+    for (const none of [null, undefined]) {
+      expect(parseMediaLink(`${ORIGIN}/files/clip.mp4`, none)).toEqual({
+        ok: false,
+        message: HTTPS_ONLY,
+      });
+    }
+  });
+
+  it('still accepts https links', () => {
+    expect(parseMediaLink('https://example.com/a.mp4', ORIGIN)).toEqual({
+      ok: true,
+      url: 'https://example.com/a.mp4',
+    });
+  });
+});
+
 describe('linkHost', () => {
   it('names the host without www', () => {
     expect(linkHost('https://www.example.com/x')).toBe('example.com');

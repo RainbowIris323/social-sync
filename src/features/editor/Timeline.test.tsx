@@ -7,6 +7,7 @@ import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { sampleProject } from '../../project/sampleProject';
 import { defined } from '../../project/testHelpers';
+import { ADD_VIDEO_WIDTH } from './AddVideo';
 import { EditorScreen } from './EditorScreen';
 
 vi.mock('../../engine/previewPlayer', () => ({ createPreviewPlayer: vi.fn() }));
@@ -21,8 +22,11 @@ vi.mock('../../engine/mediaSource', () => ({
 // A stub Reframe sheet: opening it holds a gesture, as the real one will.
 vi.mock('./sheets', () => ({ SHEETS: { reframe: () => null } }));
 
-/** The width the stubbed scroll container reports: 24 px of end padding and 60 px per second. */
-const SCROLLER_WIDTH = 5 * 60 + 24;
+/**
+ * The width the stubbed scroll container reports: 24 px of end padding, the room for the Add
+ * video button, and 60 px per second.
+ */
+const SCROLLER_WIDTH = 5 * 60 + 24 + ADD_VIDEO_WIDTH;
 
 const originalClientWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth');
 

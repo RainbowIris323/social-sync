@@ -1,7 +1,9 @@
-import { type JSX, useEffect } from 'react';
+import { type JSX, useEffect, useRef } from 'react';
 import { IMPORT_WARNING_TEXT } from '../../engine/probe';
 import type { Storage } from '../../platform/storage';
 import { Icon } from '../common/Icon';
+import { AddVideoProvider, AddVideoStatus } from './AddVideo';
+import { ClipInspector } from './ClipPanel';
 import { EditorContext, useEditorContext } from './EditorContext';
 import { takeImportWarnings } from './importFlow';
 import { PreviewCanvas } from './PreviewCanvas';
@@ -12,6 +14,7 @@ import { ToolBar } from './ToolBar';
 import { Transport } from './Transport';
 import { useEditor } from './useEditor';
 import { useShortcuts } from './useShortcuts';
+import { useWideLayout } from './useWideLayout';
 import type { SaveState } from './useAutosave';
 import './EditorScreen.css';
 
@@ -32,6 +35,8 @@ function EditorView(): JSX.Element {
   const editor = useEditorContext();
   const { project, media, sheet, openSheet, dispatch, toast } = editor;
   useShortcuts();
+  const root = useRef<HTMLDivElement>(null);
+  const wide = useWideLayout(root);
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
   const notices = project.media.flatMap((m) => {
     const status = media.get(m.id);
@@ -54,91 +59,96 @@ function EditorView(): JSX.Element {
   }, [projectId, toast]);
 
   return (
-    <div className="view ed">
-      <header className="top">
-        <button
-          type="button"
-          className="ib"
-          aria-label="Back to projects"
-          onClick={() => {
-            window.location.hash = '#/';
-          }}
-        >
-          <Icon name="back" />
-        </button>
-        <div className="name">
-          <b>{project.name}</b>
-          <small>{SAVE_TEXT[editor.saveState]}</small>
-        </div>
-        <button
-          type="button"
-          className="ib"
-          aria-label="Undo"
-          disabled={!editor.canUndo}
-          onClick={() => {
-            dispatch({ type: 'undo' });
-          }}
-        >
-          <Icon name="undo" />
-        </button>
-        <button
-          type="button"
-          className="ib"
-          aria-label="Redo"
-          disabled={!editor.canRedo}
-          onClick={() => {
-            dispatch({ type: 'redo' });
-          }}
-        >
-          <Icon name="redo" />
-        </button>
-        <button
-          type="button"
-          className="btn pri"
-          disabled={SHEETS.export === undefined}
-          onClick={() => {
-            openSheet('export');
-          }}
-        >
-          Export
-        </button>
-      </header>
-
-      <div className="stage">
-        {notices.length > 0 && (
-          <div className="notices" role="status">
-            {notices.map((notice) => (
-              <p key={notice.id}>{notice.text}</p>
-            ))}
+    <AddVideoProvider>
+      <div className="view ed" ref={root}>
+        <header className="top">
+          <button
+            type="button"
+            className="ib"
+            aria-label="Back to projects"
+            onClick={() => {
+              window.location.hash = '#/';
+            }}
+          >
+            <Icon name="back" />
+          </button>
+          <div className="name">
+            <b>{project.name}</b>
+            <small>{SAVE_TEXT[editor.saveState]}</small>
           </div>
-        )}
-        <PreviewCanvas />
-      </div>
+          <button
+            type="button"
+            className="ib"
+            aria-label="Undo"
+            disabled={!editor.canUndo}
+            onClick={() => {
+              dispatch({ type: 'undo' });
+            }}
+          >
+            <Icon name="undo" />
+          </button>
+          <button
+            type="button"
+            className="ib"
+            aria-label="Redo"
+            disabled={!editor.canRedo}
+            onClick={() => {
+              dispatch({ type: 'redo' });
+            }}
+          >
+            <Icon name="redo" />
+          </button>
+          <button
+            type="button"
+            className="btn pri"
+            disabled={SHEETS.export === undefined}
+            onClick={() => {
+              openSheet('export');
+            }}
+          >
+            Export
+          </button>
+        </header>
 
-      <Transport />
-      <Timeline />
-      <ToolBar />
+        <div className="stage">
+          {notices.length > 0 && (
+            <div className="notices" role="status">
+              {notices.map((notice) => (
+                <p key={notice.id}>{notice.text}</p>
+              ))}
+            </div>
+          )}
+          <PreviewCanvas />
+        </div>
 
-      <div className={sheet === null ? 'sheets' : 'sheets has-open'}>
-        <div
-          className="scrim"
-          aria-hidden="true"
-          onClick={() => {
-            openSheet(null);
+        <Transport />
+        <Timeline />
+        <ToolBar />
+
+        <div className={sheet === null ? 'sheets' : 'sheets has-open'}>
+          <div
+            className="scrim"
+            aria-hidden="true"
+            onClick={() => {
+              openSheet(null);
+            }}
+          />
+          {OpenSheet && <OpenSheet />}
+          {sheet === null && wide && <ClipInspector />}
+        </div>
+
+        <AddVideoStatus />
+
+        <Toast
+          toast={editor.toastMessage}
+          onUndo={() => {
+            dispatch({ type: 'undo' });
+            editor.hideToast();
           }}
+          onDone={editor.hideToast}
         />
-        {OpenSheet && <OpenSheet />}
       </div>
-
-      <Toast
-        toast={editor.toastMessage}
-        onUndo={() => {
-          dispatch({ type: 'undo' });
-          editor.hideToast();
-        }}
-        onDone={editor.hideToast}
-      />
-    </div>
+    </AddVideoProvider>
   );
 }
 

@@ -47,6 +47,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+button.zoomlbl {
+  min-height: var(--tap);
+  padding: 0 8px;
+  max-width: 45%;
+  border-radius: var(--r-md);
+}
+button.zoomlbl:hover,
+button.zoomlbl[aria-pressed='true'] {
+  color: var(--c-text);
+}
 @container app (min-width: 900px) {
   .transport {
     justify-content: center;

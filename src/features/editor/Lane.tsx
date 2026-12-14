@@ -1,4 +1,4 @@
-import { type CSSProperties, type JSX, Fragment, useRef } from 'react';
+import { type CSSProperties, type JSX, type ReactNode, Fragment, useRef } from 'react';
 import type { ClipRef } from '../../project/editorState';
 import { formatTime } from '../common/format';
 import { type DragHandlers, usePointerDrag } from './usePointerDrag';
@@ -206,7 +206,8 @@ function ClipButton(props: {
  *
  * @param props - The row's name and kind, its clips, how many sub-rows it has, the scale, the
  *   selected clip, whether its clips can be trimmed and moved, and what selecting, seeking,
- *   trimming and moving do. `onTrim` and `onMove` give the distance from where the drag began.
+ *   trimming and moving do, and what stands after the clips (the Video row's Add video button).
+ *   `onTrim` and `onMove` give the distance from where the drag began.
  * @returns The row.
  */
 export function Lane(props: {
@@ -223,6 +224,7 @@ export function Lane(props: {
   onTrim: (ref: ClipRef, edge: 'start' | 'end', deltaSeconds: number) => void;
   onMove: (ref: ClipRef, deltaSeconds: number) => void;
   onGesture: (phase: GesturePhase) => void;
+  children?: ReactNode;
 }): JSX.Element {
   const { name, kind, clips, subRows, pxPerSecond, selected, trimmable, movable } = props;
   const { onSelect, onSeek, onTrim, onMove, onGesture } = props;
@@ -300,6 +302,7 @@ export function Lane(props: {
           </Fragment>
         );
       })}
+      {props.children}
     </div>
   );
 }

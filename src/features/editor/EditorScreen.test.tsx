@@ -191,6 +191,10 @@ describe('EditorScreen', () => {
     const storage = await openEditor();
     await screen.findByRole('group', { name: 'Timeline' });
     const player = thePlayer();
+    // The player is given the project in an effect, which may run just after the timeline shows.
+    await vi.waitFor(() => {
+      expect(player.setProject).toHaveBeenCalled();
+    });
     const project = player.setProject.mock.calls.at(-1)?.[0];
     expect(project?.media.map((m) => m.id)).toEqual(['m1', 'm2']);
     // Opening is not an edit: nothing is saved.

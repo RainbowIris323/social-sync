@@ -1,0 +1,71 @@
+/* The mockup's clip panel: .cp-empty, .kv and .swatch, with the buttons' grid. */
+.cp-title {
+  margin: 0 0 10px;
+  font: 700 var(--t-lg) / 1.2 var(--f-display);
+}
+.cp-empty {
+  color: var(--c-text-2);
+  font-size: var(--t-sm);
+  margin: 0;
+}
+.cp-name {
+  font-weight: 600;
+  font-size: var(--t-md);
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.cp-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 8px;
+  background: var(--c-tr-video);
+}
+.cp-swatch.overlay {
+  background: var(--c-tr-overlay);
+}
+.cp-swatch.text {
+  background: var(--c-tr-text);
+}
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 14px 0 18px;
+  font-size: var(--t-sm);
+}
+.kv dt {
+  color: var(--c-text-2);
+}
+.kv dd {
+  margin: 0;
+  text-align: right;
+  font-family: var(--f-num);
+  font-size: 15px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kv dd.text {
+  font-family: var(--f-ui);
+}
+.cp-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.cp-actions .btn.danger {
+  color: var(--c-danger);
+}
+
+/* The inspector's default content is for the desktop layout only. */
+.cpanel {
+  display: none;
+}
+@container app (min-width: 900px) {
+  .cpanel {
+    display: flex;
+  }
+}

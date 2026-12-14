@@ -3,9 +3,10 @@ import type { PreviewPlayer } from '../../engine/previewPlayer';
 import { totalDuration } from '../../project/timeline';
 import { formatTime } from '../common/format';
 import { Icon } from '../common/Icon';
-import { clipRange } from './clipActions';
+import { clipRange, holdsGesture } from './clipActions';
 import { useEditorContext } from './EditorContext';
 import { usePreviewSnapshot } from './previewSnapshot';
+import { SHEETS } from './sheets';
 import './Transport.css';
 
 /**
@@ -25,12 +26,12 @@ function TimeReadout(props: { player: PreviewPlayer; duration: number }): JSX.El
 
 /**
  * The transport under the preview: Play or Pause, the playhead and length, and the selected
- * clip's "Row: label".
+ * clip's "Row: label", a button that opens the clip panel (named "Clip details, Row: label").
  *
  * @returns The transport.
  */
 export function Transport(): JSX.Element {
-  const { player, preview, project, selection } = useEditorContext();
+  const { player, preview, project, selection, sheet, openSheet } = useEditorContext();
   const clip = selection && clipRange(project, selection);
   return (
     <div className="transport">
@@ -51,7 +52,22 @@ export function Transport(): JSX.Element {
       </button>
       <TimeReadout player={player} duration={totalDuration(project.segments)} />
       <span className="sp" />
-      <span className="zoomlbl">{clip ? `${clip.row}: ${clip.label}` : ''}</span>
+      {clip ? (
+        <button
+          type="button"
+          className="zoomlbl"
+          aria-label={`Clip details, ${clip.row}: ${clip.label}`}
+          aria-pressed={sheet === 'clip'}
+          disabled={holdsGesture(sheet) || SHEETS.clip === undefined}
+          onClick={() => {
+            openSheet(sheet === 'clip' ? null : 'clip');
+          }}
+        >
+          {`${clip.row}: ${clip.label}`}
+        </button>
+      ) : (
+        <span className="zoomlbl" />
+      )}
     </div>
   );
 }

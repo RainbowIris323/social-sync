@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleProject } from '../../project/sampleProject';
 import { defined } from '../../project/testHelpers';
-import { canDelete, canSplit, clipRange, holdsGesture } from './clipActions';
+import { canDelete, canMove, canSplit, clipRange, holdsGesture } from './clipActions';
 
 describe('clipRange', () => {
   it('labels Video clips "Take N" by position', () => {
@@ -87,5 +87,25 @@ describe('holdsGesture', () => {
     expect(holdsGesture('clip')).toBe(false);
     expect(holdsGesture('export')).toBe(false);
     expect(holdsGesture(null)).toBe(false);
+  });
+});
+
+describe('canMove', () => {
+  it('needs a Video clip that is not already first (earlier) or last (later)', () => {
+    const project = sampleProject();
+    const first = { track: 'video', index: 0 } as const;
+    const last = { track: 'video', index: 1 } as const;
+    expect(canMove(project, first, -1)).toBe(false);
+    expect(canMove(project, first, 1)).toBe(true);
+    expect(canMove(project, last, -1)).toBe(true);
+    expect(canMove(project, last, 1)).toBe(false);
+    expect(canMove(project, { track: 'video', index: 5 }, -1)).toBe(false);
+  });
+
+  it('is false for an overlay, a text, and no selection', () => {
+    const project = sampleProject();
+    expect(canMove(project, { track: 'overlay', id: 'o1' }, 1)).toBe(false);
+    expect(canMove(project, { track: 'text', id: 't1' }, -1)).toBe(false);
+    expect(canMove(project, null, 1)).toBe(false);
   });
 });

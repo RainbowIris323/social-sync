@@ -153,3 +153,36 @@ export function deleteSelected(editor: EditorHandle): void {
   select(null);
   toast(`Deleted ${range.label}`, true);
 }
+
+/**
+ * Tells whether the selected Video clip can move one place earlier or later.
+ *
+ * @param project - The project.
+ * @param ref - The selected clip, or `null`.
+ * @param direction - `-1` for earlier, `1` for later.
+ * @returns `true` when a Video clip is selected and is not already first (earlier) or last (later).
+ */
+export function canMove(project: Project, ref: ClipRef | null, direction: -1 | 1): boolean {
+  if (ref?.track !== 'video' || !project.segments[ref.index]) {
+    return false;
+  }
+  return direction < 0 ? ref.index > 0 : ref.index < project.segments.length - 1;
+}
+
+/**
+ * Moves the selected Video clip one place earlier or later, keeps it selected and shows the toast
+ * "Clip moved earlier" or "Clip moved later" with Undo. Overlays and texts stay at their times.
+ * Does nothing when `canMove` says no.
+ *
+ * @param editor - The open editor.
+ * @param direction - `-1` for earlier, `1` for later.
+ */
+export function moveSelected(editor: EditorHandle, direction: -1 | 1): void {
+  const { project, selection, dispatch, select, toast } = editor;
+  if (selection?.track !== 'video' || !canMove(project, selection, direction)) {
+    return;
+  }
+  dispatch({ type: 'edit', action: { type: 'moveClip', index: selection.index, direction } });
+  select({ track: 'video', index: selection.index + direction });
+  toast(direction < 0 ? 'Clip moved earlier' : 'Clip moved later', true);
+}

@@ -15,6 +15,7 @@ import type { Project } from '../../project/schema';
 import { totalDuration } from '../../project/timeline';
 import { pxPerSecond } from '../common/format';
 import { Icon, type IconName } from '../common/Icon';
+import { ADD_VIDEO_WIDTH, AddVideoButton } from './AddVideo';
 import { clipRange, holdsGesture, overlayRowName } from './clipActions';
 import { useEditorContext } from './EditorContext';
 import { setTimelineDragging } from './dragState';
@@ -162,12 +163,13 @@ export function Timeline(): JSX.Element {
   // The scale follows the length, so a trim would rescale the timeline under the finger. It is
   // held from the start of a drag to its end.
   const [held, setHeld] = useState<number | null>(null);
-  const fitted = pxPerSecond(Math.max(0, width - END_PADDING), duration);
+  const fitted = pxPerSecond(Math.max(0, width - END_PADDING - ADD_VIDEO_WIDTH), duration);
   const scale = held ?? fitted;
   // Ticks for the part in view and a margin each side, from the scroll position in steps.
   const from = (left - TICK_MARGIN) / scale;
   const to = (left + SCROLL_STEP + width + TICK_MARGIN) / scale;
   const rows = useMemo(() => rowsOf(project), [project]);
+  const addVideo = useMemo(() => <AddVideoButton left={duration * scale + 4} />, [duration, scale]);
   const follow = useCallback((x: number): void => {
     const element = scroller.current;
     if (!element) {
@@ -300,7 +302,7 @@ export function Timeline(): JSX.Element {
           setLeft(Math.floor(event.currentTarget.scrollLeft / SCROLL_STEP) * SCROLL_STEP);
         }}
       >
-        <div className="lanes" style={{ width: duration * scale + END_PADDING }}>
+        <div className="lanes" style={{ width: duration * scale + END_PADDING + ADD_VIDEO_WIDTH }}>
           <MemoRuler
             duration={duration}
             scale={scale}
@@ -324,7 +326,9 @@ export function Timeline(): JSX.Element {
               onTrim={onTrim}
               onMove={onMove}
               onGesture={onGesture}
-            />
+            >
+              {row.kind === 'video' ? addVideo : null}
+            </MemoLane>
           ))}
           <Playhead player={player} scale={scale} follow={follow} />
         </div>

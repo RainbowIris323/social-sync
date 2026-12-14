@@ -97,11 +97,12 @@ describe('EditorScreen', () => {
       'Reframe',
       'Overlay',
       'Text',
+      'Music',
     ]);
     for (const tool of tools) {
       expect(tool).toBeDisabled();
     }
-    for (const name of [/Captions/, /Music/, /Volume/]) {
+    for (const name of [/Captions/, /Volume/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       expect(screen.queryByRole('group', { name })).not.toBeInTheDocument();
       expect(screen.queryByText(name)).not.toBeInTheDocument();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampMusic, defaultMusic, musicRoom } from './music';
+import { clampMusic, defaultMusic, hasMusicRoom, musicRoom } from './music';
 import { MUSIC_FADE_SECONDS, type MediaEntry, type MusicItem } from './schema';
 
 /** An audio entry of a given length. */
@@ -134,5 +134,19 @@ describe('clampMusic', () => {
   it('keeps the very same items when all fit', () => {
     const music = [item('u1', 0, 5)];
     expect(clampMusic(music, 6)[0]).toBe(music[0]);
+  });
+});
+
+describe('hasMusicRoom', () => {
+  it('is true on an empty row and false when the row is filled to the end', () => {
+    expect(hasMusicRoom({ music: [], duration: 10, playhead: 0 })).toBe(true);
+    expect(hasMusicRoom({ music: [item('u1', 0, 10)], duration: 10, playhead: 5 })).toBe(false);
+  });
+
+  it('is true when a gap of the minimum length is left, false when it is shorter', () => {
+    expect(hasMusicRoom({ music: [item('u1', 0, 8)], duration: 10, playhead: 9 })).toBe(true);
+    expect(hasMusicRoom({ music: [item('u1', 0, 9.99)], duration: 10, playhead: 9.99 })).toBe(
+      false,
+    );
   });
 });

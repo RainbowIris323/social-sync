@@ -52,6 +52,50 @@ export function musicRoom(
 }
 
 /**
+ * Finds where music of a given length would go on the Music row: at 0 if the row is free there,
+ * else at the playhead if free there, else after the last item; it runs to the video's end, the
+ * end of the audio or the next item, whichever comes first.
+ *
+ * @param args - The existing items, the video's length, the playhead and the audio's length.
+ * @returns The start and end, or `null` when less than `MIN_CLIP_SECONDS` of room is left.
+ */
+function placeMusic(args: {
+  music: readonly MusicItem[];
+  duration: number;
+  playhead: number;
+  seconds: number;
+}): { start: number; end: number } | null {
+  const { music, duration, playhead, seconds } = args;
+  const free = (time: number): boolean =>
+    !music.some((m) => m.start <= time + EPSILON && time < m.end - EPSILON);
+  let start = Math.max(0, ...music.map((m) => m.end));
+  if (free(0)) {
+    start = 0;
+  } else if (free(playhead)) {
+    start = playhead;
+  }
+  const next = Math.min(Infinity, ...music.filter((m) => m.start > start).map((m) => m.start));
+  const end = Math.min(duration, start + seconds, next);
+  return end - start < MIN_CLIP_SECONDS - EPSILON ? null : { start, end };
+}
+
+/**
+ * Tells whether the Music row has room for another item at all, whatever its audio: that is,
+ * whether an audio file as long as the video would fit. Ask it before importing a file, so that a
+ * file that has nowhere to go is not copied.
+ *
+ * @param args - The existing items, the video's length and the playhead.
+ * @returns `true` when at least `MIN_CLIP_SECONDS` of room is left.
+ */
+export function hasMusicRoom(args: {
+  music: readonly MusicItem[];
+  duration: number;
+  playhead: number;
+}): boolean {
+  return placeMusic({ ...args, seconds: args.duration }) !== null;
+}
+
+/**
  * Makes a music item of an audio file for the Music row: it starts at 0 if the row is free there,
  * else at the playhead if free there, else after the last item; it runs to the video's end, the end
  * of the audio file or the next item, whichever comes first, and fades out at its end.
@@ -67,19 +111,11 @@ export function defaultMusic(args: {
   playhead: number;
 }): MusicItem | null {
   const { id, media, music, duration, playhead } = args;
-  const free = (time: number): boolean =>
-    !music.some((m) => m.start <= time + EPSILON && time < m.end - EPSILON);
-  let start = Math.max(0, ...music.map((m) => m.end));
-  if (free(0)) {
-    start = 0;
-  } else if (free(playhead)) {
-    start = playhead;
-  }
-  const next = Math.min(Infinity, ...music.filter((m) => m.start > start).map((m) => m.start));
-  const end = Math.min(duration, start + media.durationSeconds, next);
-  if (end - start < MIN_CLIP_SECONDS - EPSILON) {
+  const place = placeMusic({ music, duration, playhead, seconds: media.durationSeconds });
+  if (!place) {
     return null;
   }
+  const { start, end } = place;
   return {
     id,
     mediaId: media.id,

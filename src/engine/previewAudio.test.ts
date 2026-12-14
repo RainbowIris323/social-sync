@@ -266,6 +266,38 @@ describe('createPreviewAudio', () => {
     expect(audio.position()).toBeCloseTo(3.45, 9);
   });
 
+  it('settles a start rebuilt before its first block only once the rebuilt mix is heard', async () => {
+    const opens: ((mixer: Mixer) => void)[] = [];
+    openMix.mockImplementation(
+      () =>
+        new Promise<Mixer>((resolve) => {
+          opens.push(resolve);
+        }),
+    );
+    let heardWhenSettled: number | null | undefined;
+    const started = audio.start(2).then(() => {
+      heardWhenSettled = audio.position();
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    audio.setProject({ ...project, music: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(openMix.mock.calls[1]?.[2]).toBe(2 * RATE);
+    // The first mix arrives late: it is closed unused, and the start is still pending.
+    const stale = fakeMixer(2 * RATE);
+    defined(opens[0])(stale);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stale.close).toHaveBeenCalled();
+    expect(stale.next).not.toHaveBeenCalled();
+    expect(heardWhenSettled).toBeUndefined();
+    defined(opens[1])(fakeMixer(2 * RATE));
+    await started;
+    // Settled with sound scheduled, heard from the start time: never below it.
+    expect(heardWhenSettled).toBe(2);
+    await advance(0.5);
+    expect(audio.position()).toBeCloseTo(2.45, 9);
+  });
+
   it('holds and releases the output', async () => {
     await audio.start(2);
     audio.hold();

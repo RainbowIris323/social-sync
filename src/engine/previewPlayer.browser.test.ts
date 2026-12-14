@@ -346,24 +346,39 @@ interface FakeAudio extends PreviewAudio {
 }
 
 /**
- * Makes a fake preview audio. Once started, its time runs from the start time at `rate` times
- * the wall clock, unless it is `silent`.
+ * Makes a fake preview audio. Its `start` settles after `startDelayMs` (at once by default);
+ * from then its time runs from the start time at `rate` times the wall clock, unless it is
+ * `silent`. A start settles even after `stop`, as a stale start would, but then tells no time.
  *
  * @param rate - How fast its time runs.
- * @param silent - Whether it never tells a time, as when no sound could start.
+ * @param options - `silent`: it never tells a time, as when no sound could start;
+ *   `startDelayMs`: how long `start` takes.
  * @returns The fake.
  */
-function fakeAudio(rate: number, silent = false): FakeAudio {
+function fakeAudio(
+  rate: number,
+  options: { silent?: boolean; startDelayMs?: number } = {},
+): FakeAudio {
+  const { silent = false, startDelayMs = 0 } = options;
   let started: { time: number; at: number } | null = null;
+  let generation = 0;
   const fake: FakeAudio = {
     told: null,
     setProject: vi.fn(),
     setAccess: vi.fn(),
-    start: vi.fn((time: number) => {
-      started = { time, at: performance.now() };
-      return Promise.resolve();
+    start: vi.fn(async (time: number) => {
+      generation += 1;
+      const mine = generation;
+      started = null;
+      if (startDelayMs > 0) {
+        await sleep(startDelayMs);
+      }
+      if (mine === generation) {
+        started = { time, at: performance.now() };
+      }
     }),
     stop: vi.fn(() => {
+      generation += 1;
       started = null;
     }),
     hold: vi.fn(),
@@ -398,7 +413,7 @@ describe('the preview player with mixed sound', () => {
   });
 
   it('runs on the wall clock while the sound tells no time', async () => {
-    const audio = fakeAudio(1, true);
+    const audio = fakeAudio(1, { silent: true });
     const p = playerFor(projectOf([{ media: BANDS, start: 0, end: 1 }]), audio);
     p.seek(0);
     await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
@@ -434,6 +449,8 @@ describe('the preview player with mixed sound', () => {
     const videos = [...document.querySelectorAll('video')];
     expect(videos.length).toBeGreaterThan(0);
     expect(videos.every((video) => video.muted)).toBe(true);
+    // Muted, and running: they start once the sound has, with no tap needed.
+    expect(videos.some((video) => !video.paused)).toBe(true);
     p.pause();
   });
 
@@ -446,6 +463,68 @@ describe('the preview player with mixed sound', () => {
     const videos = [...document.querySelectorAll('video')];
     expect(videos).toHaveLength(1);
     expect(defined(videos[0]).muted).toBe(false);
+    p.pause();
+  });
+
+  it('waits, its playhead still, until the sound has started, and never steps back', async () => {
+    const audio = fakeAudio(1, { startDelayMs: 300 });
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]), audio);
+    p.seek(0.5);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    const published: number[] = [];
+    const unsubscribe = p.subscribe(() => {
+      published.push(p.getSnapshot().time);
+    });
+    let settled = false;
+    const started = p.play().then(() => {
+      settled = true;
+    });
+    expect(audio.start).toHaveBeenCalledWith(0.5);
+    await sleep(150);
+    expect(settled).toBe(false);
+    expect(p.getSnapshot()).toMatchObject({ playing: true, waiting: true, time: 0.5 });
+    expect([...document.querySelectorAll('video')].every((video) => video.paused)).toBe(true);
+    await started;
+    await sleep(500);
+    expect(p.getSnapshot()).toMatchObject({ playing: true, waiting: false });
+    expect(p.getSnapshot().time).toBeGreaterThan(0.8);
+    expect([...document.querySelectorAll('video')].some((video) => !video.paused)).toBe(true);
+    p.pause();
+    unsubscribe();
+    expect(published.length).toBeGreaterThan(2);
+    published.forEach((time, i) => {
+      expect(time).toBeGreaterThanOrEqual(i === 0 ? 0.5 : (published[i - 1] ?? 0));
+    });
+  });
+
+  it('cancels the wait on a pause, and a late start then changes nothing', async () => {
+    const audio = fakeAudio(1, { startDelayMs: 300 });
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]), audio);
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    const started = p.play();
+    await sleep(100);
+    p.pause();
+    expect(p.getSnapshot().playing).toBe(false);
+    await started;
+    await sleep(400);
+    expect(p.getSnapshot()).toMatchObject({ playing: false, waiting: false, time: 0 });
+    expect([...document.querySelectorAll('video')].every((video) => video.paused)).toBe(true);
+    expect(audio.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs on the wall clock from the moment a sound that tells no time has started', async () => {
+    const audio = fakeAudio(1, { silent: true, startDelayMs: 300 });
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]), audio);
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    const tapped = performance.now();
+    await p.play();
+    expect(performance.now() - tapped).toBeGreaterThanOrEqual(290);
+    await sleep(500);
+    // About 0.5 s from when the sound settled, not 0.8 s from the tap.
+    expect(p.getSnapshot().time).toBeGreaterThan(0.3);
+    expect(p.getSnapshot().time).toBeLessThan(0.7);
     p.pause();
   });
 });

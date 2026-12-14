@@ -48,8 +48,9 @@ export interface PreviewAudio {
    * stops itself and the error is recorded.
    *
    * @param time - The timeline time, in seconds.
-   * @returns A promise settled once sound is scheduled, or at once when it cannot start; it never
-   *   rejects.
+   * @returns A promise settled once sound is scheduled (after any rebuild made meanwhile), or as
+   *   soon as it cannot start, ends or is stopped; it never rejects. Once it settles, `position()`
+   *   is never below `time` while this start runs.
    */
   start(time: number): Promise<void>;
   /** Stops the sound: clears what is scheduled and ends the decoding. */
@@ -249,6 +250,12 @@ interface Run {
   fromFrame: number;
   /** Whether the output started; shared by the runs a rebuild makes from one start. */
   resumed: Promise<boolean>;
+  /**
+   * Settles the promise `start` returned: once sound is scheduled, or the sound has ended or
+   * stopped. Shared by the runs a rebuild makes from one start, so a rebuild before the first
+   * block does not settle it early. Safe to call more than once.
+   */
+  settle: () => void;
   /** The project the mixer was built from; `null` until it is being built. */
   mixed: Project | null;
   /** The mixer, once built. */
@@ -320,6 +327,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
     if (run) {
       retire(run);
       output.clear();
+      run.settle();
     }
   };
 
@@ -374,6 +382,10 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
     } finally {
       run.pumping = false;
     }
+    if (current === run && (run.startClock !== null || run.ended)) {
+      // Sound is scheduled, or the mix has nothing more to give.
+      run.settle();
+    }
     if (current === run && !run.ended) {
       run.timer = setTimeout(() => {
         run.timer = null;
@@ -388,15 +400,19 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
    * Waits for the output, builds the run's mixer and fills the sound ahead.
    *
    * @param run - The run.
-   * @returns A promise settled once the first blocks are scheduled, or the run has ended; it
-   *   never rejects.
+   * @returns A promise settled once the run's first fill is done, or it failed or was replaced;
+   *   it never rejects. The promise `start` gives is settled through `run.settle` instead.
    */
   const begin = async (run: Run): Promise<void> => {
     try {
       if (!(await run.resumed)) {
         throw new Error('The device did not let the sound start.');
       }
-      if (current !== run || project === null) {
+      if (current !== run) {
+        return;
+      }
+      if (project === null) {
+        stop();
         return;
       }
       const mixed = project;
@@ -443,6 +459,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       startClock,
       fromFrame,
       resumed: run.resumed,
+      settle: run.settle,
       mixed: null,
       mixer: null,
       pumping: false,
@@ -490,6 +507,10 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         return Promise.resolve();
       }
       const startFrame = Math.round(time * EXPORT_SAMPLE_RATE);
+      let settle: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        settle = resolve;
+      });
       const run: Run = {
         startTime: time,
         startFrame,
@@ -497,6 +518,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         fromFrame: startFrame,
         // Called now, inside the caller's tap.
         resumed: resumeWithin(output),
+        settle,
         mixed: null,
         mixer: null,
         pumping: false,
@@ -504,7 +526,8 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         timer: null,
       };
       current = run;
-      return begin(run);
+      void begin(run);
+      return started;
     },
 
     stop,

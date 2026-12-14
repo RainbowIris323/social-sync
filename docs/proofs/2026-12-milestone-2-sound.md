@@ -50,18 +50,23 @@ Measured by hand with the same filter, the base reads −21.1 dB at 330 Hz: what
 passes at 440 Hz is the edge of its 330 Hz tone, 15 dB down.
 
 **What the script did**, in one launch of the app, with every check passing
-(24 of 24):
+(26 of 26). This run was made on the build with the final review's fixes.
 
 1. Read the diagnostics log on the projects home: no entries.
 2. "New short" with the base: the project is named `short-5s`, has one Video
    clip, and is 0:05.1 long.
-3. Exported it before any music was added, and copied the file out
+3. Straight after the project opened, pressed Play: the readout moved from
+   0:00.0 to 0:00.1 after about 0.2 s. After one second more, pressed Pause (it
+   read 0:01.2). Went back to the projects and read the diagnostics log: still
+   no entries, so the sound had started (a sound that fails to start records an
+   entry). Opened the project again from the list.
+4. Exported it before any music was added, and copied the file out
    (`no-music.mp4`).
-4. Opened the Music sheet and pressed "Choose a music file". The sheet closed,
+5. Opened the Music sheet and pressed "Choose a music file". The sheet closed,
    the Music row appeared with one clip named
    `Music: music, 0:00.0 to 0:05.0`, selected. (A music clip is named after its
    credit, which starts as the file's name without its extension.)
-5. Typed this credit into the Music panel's "Credit, added to your
+6. Typed this credit into the Music panel's "Credit, added to your
    description", in the form NCS's "Copy credit" gives:
 
    ```text
@@ -73,12 +78,12 @@ passes at 440 Hz is the edge of its 330 Hz tone, 15 dB down.
    When the field lost the focus, the clip was renamed
    `Music: Song: Test Artist - Test Song [NCS Release], 0:00.0 to 0:05.0`.
 
-6. Opened the Volume sheet, set "Music" to 60 % with the keyboard, switched
+7. Opened the Volume sheet, set "Music" to 60 % with the keyboard, switched
    "Lower music while you talk" off, and pressed "Done". The sheet then read
    "Your voice" 100 %, "Overlay clips" 40 %, "Music" 60 %, the switch off.
-7. Pressed Play with the music in the project: after 1 s the readout had moved
+8. Pressed Play with the music in the project: after 1 s the readout had moved
    from 0:00.0 to 0:01.0. Pressed Pause: it still read 0:01.0 one second later.
-8. Exported again and copied the file out (`m2-windows.mp4`). The description
+9. Exported again and copied the file out (`m2-windows.mp4`). The description
    was:
 
    ```text
@@ -94,10 +99,10 @@ passes at 440 Hz is the edge of its 330 Hz tone, 15 dB down.
 
    It carries the credit and the line `@nocopyrightsounds #ncs`.
 
-9. Closed the sheet, went back to the projects (the project was listed) and
-   read the diagnostics log again: still no entries. The web view logged no
-   errors in the console.
-10. The script recorded every request the web view made while it was attached:
+10. Closed the sheet, went back to the projects (the project was listed) and
+    read the diagnostics log again: still no entries. The web view logged no
+    errors in the console.
+11. The script recorded every request the web view made while it was attached:
     none went to ncs.io. The script never pressed "Open ncs.io" and made no
     network request of its own.
 
@@ -150,32 +155,44 @@ the same at `390`). The web view took the phone size from the debugging
 connection. At 390 px the Music panel is the "Selected clip" sheet, which
 covers the timeline, so that picture does not show the Music row.
 
-**What the run found.** The first run stopped at step 4: the script expected
-the music clip to be named after the file with its extension
-(`Music: music.mp3, …`), and the app names it after the item's credit, which
-starts as the file's name without its extension (`Music: music, …`). That is
-how the app is meant to work (the default credit in `src/project/music.ts`), so
-it was a fault in the script, which now checks that the name starts with
-`Music:`. That run made its project and its no-music export before it stopped.
-The second run passed every check. The script was then tidied (`run.json`
-holds the screenshots' file names rather than their paths, and the header
-comment lists every check) and run a third time, with the same results to the
-tenth of a decibel and the same lengths; that third run is the one recorded
-here. No defect in the app was found.
+**What the run found.** The run recorded here passed every check at the first
+attempt, and found no defect in the app. (Before the final review, a first
+version of the script had stopped because it expected the music clip to be
+named after the file with its extension; the app names it after the item's
+credit, which starts as the file's name without its extension. That was a fault
+in the script, which now checks that the name starts with `Music:`.)
+
+**A large recording.** The same script, on the same build, was run once more
+with a 2:30.1 recording (`recording-150s.mp4`: H.264 1920×1080, AAC mono
+44.1 kHz, 145 MB) as the base, so that the first clip is slow to load. Play
+straight after opening moved the readout after about 0.2 s and the diagnostics
+log gained no entry; 25 of 26 checks passed. The one that failed is the tone
+check: the 5 s of music is a thirtieth of the 150 s sound that `volumedetect`
+averages, so the music export read −33.1 dB against −36.5 dB without music, a
+rise of 3.4 dB. That is the check's averaging, not the app; both exports took
+16.3 s and were 150.07 s of picture and 150.06 s of sound.
 
 **The Milestone 1 proof still passes.** Its driving code moved, unchanged, into
-`scripts/lib/app-driver.mjs`. After that, `scripts/proof-m1.mjs` was run once
-more on this build with the inputs on the
+`scripts/lib/app-driver.mjs`. After that move, and before the final review's
+fixes, `scripts/proof-m1.mjs` was run once more with the inputs on the
 [Milestone 1 page](2026-12-milestone-1-editor.md): 34 of 34 checks passed; the
 export took 17.3 s for 2:35.1, and `ffprobe`, run by hand on its export, read
-the same streams and lengths as in the Milestone 1 record.
+the same streams and lengths as in the Milestone 1 record. The driver has not
+changed since, so it was not run again.
 
 **What the script does not cover.**
 
 - **No script can hear.** The script did not check that the preview is
   audible, that the voice and the music can both be heard, or that the volumes
   and the dip change what is heard. Play and Pause were checked by the readout
-  only. Hearing the preview is on the Windows hand checklist below.
+  only, and that the sound started by the diagnostics log. Hearing the preview
+  is on the Windows hand checklist below.
+- **The first clip was not slow enough.** On this computer the web view had
+  the clip ready at Play even with the large recording: a build without the
+  final review's fix for a sound held while it starts also passed the "Play
+  straight after opening" check. So the case of a clip that cannot play on at
+  Play was not reached in either run; the tests of `previewAudio.ts` and
+  `previewPlayer.ts` cover it.
 - Nothing was run on an iPhone or an Android phone.
 - "Lower music while you talk" was switched off for the tone check, so the dip
   in the export was not measured. The fades, Split and Delete on the Music row,

@@ -15,7 +15,11 @@
 //
 // In one launch of the app it:
 //
-// 1. makes a short from `--base` and exports it before any music is added (`no-music.mp4`);
+// 1. makes a short from `--base`; straight after it opens, presses Play, waits for the playhead to
+//    move, plays on for a second and presses Pause, then goes back to the projects and requires
+//    that the diagnostics log gained no entry (a sound that failed to start records one), and
+//    opens the project again from the list; then exports it before any music is added
+//    (`no-music.mp4`);
 // 2. adds `--music` with the Music sheet: the Music row must show the clip, named `Music: …`;
 // 3. types an NCS-form credit into the Music panel's "Credit, added to your description";
 // 4. sets Music to 60 % and switches "Lower music while you talk" off in the Volume sheet;
@@ -316,6 +320,45 @@ async function launch(page, step, inputs, out) {
     run.project = { id: new URL(page.url()).hash.replace('#/project/', ''), name };
     check((await rowClips(page, 'Video').count()) === 1, 'the new short has one Video clip');
     run.project.length = (await readout(page)).length;
+  });
+
+  // With a large recording the first clip is slow to load: the sound must still start.
+  await step('Play straight after opening, then Pause', async () => {
+    const before = await readout(page);
+    const pressed = Date.now();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    const moved = await waitUntil(
+      async () => {
+        const now = await readout(page);
+        return now.time > before.time ? now : null;
+      },
+      'the playhead to move after Play',
+      60_000,
+    );
+    run.firstPlay = {
+      before: before.text,
+      moved: moved.text,
+      movedAfterSeconds: Math.round((Date.now() - pressed) / 100) / 10,
+    };
+    await sleep(PLAY_MS);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
+    run.firstPlay.paused = (await readout(page)).text;
+  });
+  await step('diagnostics after the first Play, and open the project again', async () => {
+    await banner(page).getByRole('button', { name: 'Back to projects' }).click();
+    await newShort(page).waitFor();
+    run.diagnostics.afterFirstPlay = await readDiagnostics(page);
+    expect(
+      JSON.stringify(run.diagnostics.afterFirstPlay) === JSON.stringify(run.diagnostics.start),
+      'Play straight after opening: the diagnostics log gained no entry',
+    );
+    const links = page.getByRole('list', { name: 'Projects' }).getByRole('link');
+    const hrefs = await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')));
+    const index = hrefs.indexOf(`#/project/${run.project.id}`);
+    check(index >= 0, 'the project is listed after the first Play');
+    await links.nth(index).click();
+    await clip(page, 'Video: Take 1').waitFor({ timeout: 120_000 });
   });
 
   run.exports = {};

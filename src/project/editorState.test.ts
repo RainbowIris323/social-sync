@@ -421,7 +421,7 @@ describe('editorReducer', () => {
     expect(state.future).toEqual([]);
   });
 
-  it('relinks media everywhere without adding a step', () => {
+  it('relinks media everywhere, taking the found file name, without adding a step', () => {
     const replacement: MediaEntry = {
       ...defined(sampleProject().media[0]),
       id: 'other',
@@ -439,7 +439,8 @@ describe('editorReducer', () => {
       const m1 = defined(project.media.find((m) => m.id === 'm1'));
       expect(m1.storage).toEqual({ kind: 'stored', file: 'x.mp4' });
       expect(m1.durationSeconds).toBe(12);
-      expect(m1.name).toBe('talk.mp4');
+      expect(m1.name).toBe('other.mp4');
+      expect(m1.id).toBe('m1');
     }
     expect(state.past).toHaveLength(2);
   });

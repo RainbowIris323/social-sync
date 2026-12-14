@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Project } from '../project/schema';
 import { sampleProject } from '../project/sampleProject';
 import { defined } from '../project/testHelpers';
-import { baseKey, clipWaiting, isBaseKey, playbackTargets } from './previewSync';
+import { baseKey, clipWaiting, isBaseKey, playbackTargets, seekTime } from './previewSync';
 
 /**
  * Appends a clip s3 of m2, 0 to 2 s, to the sample project: it plays from 5 to 7 s.
@@ -97,6 +97,35 @@ describe('baseKey and isBaseKey', () => {
     expect(baseKey('m1')).toBe('base:m1');
     expect(isBaseKey(baseKey('m1'))).toBe(true);
     expect(isBaseKey('o1')).toBe(false);
+  });
+});
+
+describe('seekTime', () => {
+  const video = (currentTime: number, duration = 10, seeking = false) => ({
+    currentTime,
+    duration,
+    seeking,
+  });
+
+  it('seeks when the video is further from the time than the tolerance, and not otherwise', () => {
+    expect(seekTime(video(2), 4, null, 0.001)).toBe(4);
+    expect(seekTime(video(3.95), 4, null, 0.12)).toBeNull();
+  });
+
+  it('lets a seek under way to the time finish', () => {
+    expect(seekTime(video(2, 10, true), 4, 4, 0.001)).toBeNull();
+    expect(seekTime(video(2, 10, true), 4, 3, 0.001)).toBe(4);
+  });
+
+  it('seeks no further than the end, so a video held there by its element settles', () => {
+    // The element keeps currentTime at its 9.9 s duration however far past it is asked to go.
+    expect(seekTime(video(5, 9.9), 10, null, 0.001)).toBe(9.9);
+    expect(seekTime(video(9.9, 9.9), 10, 9.9, 0.001)).toBeNull();
+  });
+
+  it('takes the time as it is while the duration is unknown or endless', () => {
+    expect(seekTime(video(0, Number.NaN), 4, null, 0.001)).toBe(4);
+    expect(seekTime(video(0, Infinity), 4, null, 0.001)).toBe(4);
   });
 });
 

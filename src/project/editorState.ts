@@ -632,7 +632,9 @@ export function initialEditorState(project: Project): EditorState {
 }
 
 /**
- * Copies a replacement's file details onto one media entry of a project.
+ * Copies a replacement's file details onto one media entry of a project: where it is stored, its
+ * name (so messages name the file that exists now), length, size, rotation and sound. The entry
+ * keeps its id and kind.
  *
  * @param project - The project.
  * @param mediaId - The id of the media to relink.
@@ -643,11 +645,13 @@ function relinkProject(project: Project, mediaId: string, replacement: MediaEntr
   if (!mediaOf(project, mediaId)) {
     return project;
   }
-  const { storage, durationSeconds, codedSize, rotation, hasAudio } = replacement;
+  const { storage, name, durationSeconds, codedSize, rotation, hasAudio } = replacement;
   return {
     ...project,
     media: project.media.map((m) =>
-      m.id === mediaId ? { ...m, storage, durationSeconds, codedSize, rotation, hasAudio } : m,
+      m.id === mediaId
+        ? { ...m, storage, name, durationSeconds, codedSize, rotation, hasAudio }
+        : m,
     ),
   };
 }

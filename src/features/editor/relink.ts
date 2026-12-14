@@ -3,7 +3,7 @@ import { EPSILON } from '../../project/timeline';
 import { importMedia } from './importFlow';
 import type { EditorHandle } from './useEditor';
 
-/** How far, as a fraction, a replacement video's display aspect may be from the old one's. */
+/** How far, as a fraction, a replacement's display aspect may be from the old file's. */
 const ASPECT_TOLERANCE = 0.01;
 
 /**
@@ -30,9 +30,10 @@ export function usedSourceEnd(project: Project, mediaId: string): number {
 }
 
 /**
- * Tells whether a file can take the place of a project's media: it must be the same kind, and a
- * video must have the same display aspect within 1 % (the stored crops would otherwise be drawn
- * stretched) and be at least as long as the part of the old one the project uses.
+ * Tells whether a file can take the place of a project's media: it must be the same kind with the
+ * same display aspect within 1 % (the stored crops would otherwise be drawn stretched, for an
+ * image as for a video), and a video must be at least as long as the part of the old one the
+ * project uses.
  *
  * @param project - The project.
  * @param mediaId - The media to replace.
@@ -52,14 +53,14 @@ export function relinkProblem(
     const kind = old.kind === 'video' ? 'a video file' : 'an image file';
     return `Choose ${kind} to replace "${old.name}".`;
   }
-  if (old.kind === 'image') {
-    return null;
-  }
   const before = mediaDisplaySize(old);
   const after = mediaDisplaySize(replacement);
   const ratio = after.width / after.height / (before.width / before.height);
   if (Math.abs(ratio - 1) > ASPECT_TOLERANCE) {
     return `That file has a different shape from "${old.name}".`;
+  }
+  if (old.kind === 'image') {
+    return null;
   }
   if (replacement.durationSeconds + EPSILON < usedSourceEnd(project, mediaId)) {
     return `That file is shorter than the part of "${old.name}" this project uses.`;
@@ -86,7 +87,7 @@ export interface RelinkOptions {
  * in copy mode, or one picked through storage in link mode) with the shared import flow, checks it
  * with {@link relinkProblem}, then points the media at it with the `relink` action (which is not an
  * undo step and keeps the history) and looks for the project's media again. The entry keeps its
- * id and name. A refusal or a failed copy leaves the project unchanged.
+ * id and takes the replacement's file name. A refusal or a failed copy leaves the project unchanged.
  *
  * @param handle - The editor.
  * @param mediaId - The media to relink.

@@ -1,4 +1,4 @@
-import type { ClipRef } from '../../project/editorState';
+import { applyEdit, type ClipRef, type EditAction } from '../../project/editorState';
 import { newId, type Project } from '../../project/schema';
 import { EPSILON, MIN_CLIP_SECONDS, segmentStart } from '../../project/timeline';
 import { formatTime } from '../common/format';
@@ -116,7 +116,8 @@ export function canDelete(project: Project, ref: ClipRef | null): boolean {
 
 /**
  * Splits the selected clip at the playhead, read from the player at this moment, and shows the
- * toast "Split at <time>" with Undo. Does nothing when `canSplit` says no.
+ * toast "Split at <time>" with Undo. Does nothing when `canSplit` says no, or when the split would
+ * change nothing (within half a frame of the limit a Video clip's split snaps onto it).
  *
  * @param editor - The open editor.
  */
@@ -127,7 +128,11 @@ export function splitSelected(editor: EditorHandle): void {
     return;
   }
   const id = newId();
-  dispatch({ type: 'edit', action: { type: 'split', target: selection, time, newId: id } });
+  const action: EditAction = { type: 'split', target: selection, time, newId: id };
+  if (applyEdit(project, action) === project) {
+    return;
+  }
+  dispatch({ type: 'edit', action });
   // As the mockup does, select the later half.
   select(
     selection.track === 'video'

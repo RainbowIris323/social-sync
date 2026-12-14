@@ -1,7 +1,40 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { ClipRef } from '../../project/editorState';
 import { sampleProject } from '../../project/sampleProject';
+import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
-import { canDelete, canMove, canSplit, clipRange, holdsGesture } from './clipActions';
+import {
+  canDelete,
+  canMove,
+  canSplit,
+  clipRange,
+  holdsGesture,
+  splitSelected,
+} from './clipActions';
+import type { EditorHandle } from './useEditor';
+
+/**
+ * Makes the parts of an editor that `splitSelected` uses, with the playhead at a time.
+ *
+ * @param project - The project.
+ * @param selection - The selected clip.
+ * @param time - The playhead.
+ * @returns The editor, and its `dispatch`, `select` and `toast` mocks.
+ */
+function editorAt(project: Project, selection: ClipRef, time: number) {
+  const dispatch = vi.fn();
+  const select = vi.fn();
+  const toast = vi.fn();
+  const editor = {
+    project,
+    selection,
+    player: { getSnapshot: () => ({ time }) },
+    dispatch,
+    select,
+    toast,
+  } as unknown as EditorHandle;
+  return { editor, dispatch, select, toast };
+}
 
 describe('clipRange', () => {
   it('labels Video clips "Take N" by position', () => {
@@ -64,6 +97,34 @@ describe('canSplit', () => {
     expect(canSplit(project, null, 1)).toBe(false);
     expect(canSplit(project, { track: 'overlay', id: 'o1' }, 2)).toBe(true);
     expect(canSplit(project, { track: 'overlay', id: 'nope' }, 2)).toBe(false);
+  });
+});
+
+describe('splitSelected', () => {
+  it('splits, selects the later half and offers Undo', () => {
+    const { editor, dispatch, select, toast } = editorAt(
+      sampleProject(),
+      { track: 'video', index: 0 },
+      1,
+    );
+    splitSelected(editor);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledWith({ track: 'video', index: 1 });
+    expect(toast).toHaveBeenCalledWith('Split at 0:01.0', true);
+  });
+
+  it('does nothing visible when the split would change nothing', () => {
+    // Take 1 starts 2.01 s into its source. At 0.2 s the split is allowed by the 0.2 s rule but
+    // snaps to the frame at 2.2 s, 0.19 s in, so the reducer refuses it.
+    const project = sampleProject();
+    project.segments[0] = { ...defined(project.segments[0]), sourceStart: 2.01 };
+    const take1 = { track: 'video', index: 0 } as const;
+    expect(canSplit(project, take1, 0.2)).toBe(true);
+    const { editor, dispatch, select, toast } = editorAt(project, take1, 0.2);
+    splitSelected(editor);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 

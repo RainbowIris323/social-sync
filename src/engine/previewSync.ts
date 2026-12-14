@@ -65,6 +65,42 @@ export function clipWaiting(video: MediaReadiness, playing: boolean): boolean {
     : video.readyState < HAVE_CURRENT_DATA;
 }
 
+/** The parts of a `<video>` element's state that decide whether it must seek. */
+export interface MediaPosition {
+  /** `HTMLMediaElement.currentTime`, in seconds. */
+  currentTime: number;
+  /** `HTMLMediaElement.duration`: `NaN` before the metadata loads, `Infinity` for a stream. */
+  duration: number;
+  /** Whether a seek is under way. */
+  seeking: boolean;
+}
+
+/**
+ * Decides whether a video must seek to show a source time, and to where. The time is first
+ * clamped to the element's duration when that is known and finite: an element clamps a seek past
+ * its end to the end, so without this its current time would stay short of the target and it
+ * would seek again on every frame. A seek already under way to within `tolerance` is left to
+ * finish.
+ *
+ * @param video - The element's state.
+ * @param sourceTime - The time in the media to show, in seconds.
+ * @param pending - The time of the last seek asked for, or `null` before any.
+ * @param tolerance - How far, in seconds, the element may be from the time and count as there.
+ * @returns The time to seek to, or `null` when no seek is needed.
+ */
+export function seekTime(
+  video: MediaPosition,
+  sourceTime: number,
+  pending: number | null,
+  tolerance: number,
+): number | null {
+  const wanted = Number.isFinite(video.duration)
+    ? Math.min(sourceTime, video.duration)
+    : sourceTime;
+  const alreadyGoing = video.seeking && pending !== null && Math.abs(pending - wanted) <= tolerance;
+  return alreadyGoing || Math.abs(video.currentTime - wanted) <= tolerance ? null : wanted;
+}
+
 /**
  * A video that should be loaded, and where in it. `key` is `baseKey(mediaId)` (`'base:'` plus the
  * media id) for the Video row, so clips of one media share an element, or the overlay id for an

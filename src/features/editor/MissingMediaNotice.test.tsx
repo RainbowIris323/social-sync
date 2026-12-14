@@ -168,7 +168,7 @@ describe('MissingMediaNotice (Review Focus 5)', () => {
     expect(chooseFile).toHaveBeenCalledWith('video');
     const m2 = defined(current().media.find((m) => m.id === 'm2'));
     expect(m2.storage).not.toEqual({ kind: 'stored', file: 'm2.mp4' });
-    expect(m2).toMatchObject({ name: 'clip.mp4', durationSeconds: 12 });
+    expect(m2).toMatchObject({ name: 'clip-found.mp4', durationSeconds: 12 });
     expect(m2.storage.kind === 'stored' && storage.files.get(m2.storage.file)).toBe(FOUND);
     expect(undo()).toBeDisabled();
     await waitFor(() => {

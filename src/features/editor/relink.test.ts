@@ -82,9 +82,20 @@ describe('relinkProblem', () => {
     );
   });
 
-  it('accepts an image of any shape for an image', () => {
-    const image = { ...video(0, 100, 100), kind: 'image' as const };
-    expect(relinkProblem(sample, 'm3', image)).toBeNull();
+  it('refuses an image of another shape for an image, and accepts one of the same shape', () => {
+    // m3 is "card.png", 320 by 180.
     expect(defined(sample.media[2]).kind).toBe('image');
+    const image = (width: number, height: number) => ({
+      ...video(0, width, height),
+      kind: 'image' as const,
+    });
+    expect(relinkProblem(sample, 'm3', image(100, 100))).toBe(
+      'That file has a different shape from "card.png".',
+    );
+    expect(relinkProblem(sample, 'm3', image(1600, 900))).toBeNull();
+    expect(relinkProblem(sample, 'm3', image(1600, 905))).toBeNull();
+    expect(relinkProblem(sample, 'm3', image(1600, 920))).toBe(
+      'That file has a different shape from "card.png".',
+    );
   });
 });

@@ -8,6 +8,7 @@ import {
   isBaseKey,
   type PlaybackTarget,
   playbackTargets,
+  seekTime,
   SYNC_TOLERANCE_SECONDS,
 } from './previewSync';
 import { buildScene } from './scene';
@@ -344,13 +345,10 @@ export function createPreviewPlayer(): PreviewPlayer {
     video.muted = !target.audible;
     const run = active && playing;
     const tolerance = run ? SYNC_TOLERANCE_SECONDS : SEEK_PRECISION;
-    const alreadyGoing =
-      video.seeking &&
-      stream.seekTarget !== null &&
-      Math.abs(stream.seekTarget - target.sourceTime) <= tolerance;
-    if (Math.abs(video.currentTime - target.sourceTime) > tolerance && !alreadyGoing) {
-      video.currentTime = target.sourceTime;
-      stream.seekTarget = target.sourceTime;
+    const to = seekTime(video, target.sourceTime, stream.seekTarget, tolerance);
+    if (to !== null) {
+      video.currentTime = to;
+      stream.seekTarget = to;
     }
     if (run) {
       // An ended video would restart from 0; it holds its last frame instead.

@@ -52,6 +52,7 @@ export function FilePicker(props: {
       </div>
       <ImportStatus
         importing={fileImport.importing}
+        what={fileImport.importing?.what ?? 'video'}
         copying={storage.mode === 'copy'}
         problem={fileImport.problem}
         onCancel={fileImport.cancel}

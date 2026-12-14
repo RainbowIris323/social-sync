@@ -36,18 +36,20 @@ export function EmptyArt(): JSX.Element {
  * The progress of a "New short" import, with Cancel, and the reason the last one was refused,
  * with OK. Each uses the mockup's progress card (`.gen`).
  *
- * @param props - The import's progress (`fraction` is `null` when it is not known), whether it
- *   copies, the refusal, and what Cancel and OK do.
+ * @param props - The import's progress (`fraction` is `null` when it is not known), what it
+ *   copies (a video unless said), whether it copies, the refusal, and what Cancel and OK do.
  * @returns The cards, or nothing.
  */
 export function ImportStatus(props: {
   importing: { fraction: number | null } | null;
+  /** What is being copied, for the card's words; `video` by default. */
+  what?: 'video' | 'image' | 'file';
   copying: boolean;
   problem: string | null;
   onCancel: () => void;
   onDismiss: () => void;
 }): JSX.Element {
-  const { importing, copying, problem, onCancel, onDismiss } = props;
+  const { importing, what = 'video', copying, problem, onCancel, onDismiss } = props;
   return (
     <>
       {importing && (
@@ -56,14 +58,14 @@ export function ImportStatus(props: {
             <Icon name="cam" />
           </span>
           <span className="gt">
-            <b>{copying ? 'Copying your video' : 'Opening your video'}</b>
+            <b>{copying ? `Copying your ${what}` : `Opening your ${what}`}</b>
             {importing.fraction !== null && (
               <>
                 <small>{Math.round(importing.fraction * 100)}%</small>
                 <span
                   className="bar"
                   role="progressbar"
-                  aria-label="Copying your video"
+                  aria-label={`Copying your ${what}`}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round(importing.fraction * 100)}

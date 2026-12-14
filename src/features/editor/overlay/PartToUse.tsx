@@ -1,29 +1,11 @@
 import type { JSX } from 'react';
-import { MIN_CLIP_SECONDS, totalDuration } from '../../../project/timeline';
+import { overlayRoom } from '../../../project/editorState';
+import { MIN_CLIP_SECONDS } from '../../../project/timeline';
 import { type MediaEntry, type OverlayItem } from '../../../project/schema';
 import { formatDuration, formatTime } from '../../common/format';
 import { useEditorContext } from '../EditorContext';
 import { RangeSlider } from './RangeSlider';
-
-/**
- * The longest an overlay can run from its start: up to the timeline's end, or the next overlay
- * on the same layer.
- *
- * @param overlay - The overlay.
- * @param others - All overlays.
- * @param timelineEnd - The timeline's length, in seconds.
- * @returns A length, in seconds.
- */
-function roomFor(
-  overlay: OverlayItem,
-  others: readonly OverlayItem[],
-  timelineEnd: number,
-): number {
-  const next = others
-    .filter((o) => o.id !== overlay.id && o.layer === overlay.layer && o.start >= overlay.end)
-    .map((o) => o.start);
-  return Math.min(timelineEnd, ...next) - overlay.start;
-}
+import { tidy } from './rangeMath';
 
 /**
  * "Part to use" for a video overlay: the range over the source with its handles at the overlay's
@@ -37,10 +19,10 @@ function roomFor(
 export function PartToUse(props: { overlay: OverlayItem; media: MediaEntry }): JSX.Element {
   const { overlay, media } = props;
   const { project, dispatch } = useEditorContext();
-  const length = overlay.end - overlay.start;
-  const start = overlay.sourceStart;
-  const end = start + length;
-  const maxLength = roomFor(overlay, project.overlays, totalDuration(project.segments));
+  const length = tidy(overlay.end - overlay.start);
+  const start = tidy(overlay.sourceStart);
+  const end = tidy(start + length);
+  const maxLength = overlayRoom(project, overlay.id);
   return (
     <div className="grp">
       <span className="lab">Part to use</span>

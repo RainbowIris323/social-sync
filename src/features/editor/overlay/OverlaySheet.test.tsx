@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../../tests/support/fakePlayer';
 import { grabFrame } from '../../../engine/grabFrame';
+import { renderPoster } from '../../../engine/poster';
 import { createPreviewPlayer } from '../../../engine/previewPlayer';
 import { createMemoryStorage } from '../../../platform/memoryStorage';
 import { sampleProject } from '../../../project/sampleProject';
@@ -285,7 +286,12 @@ describe('OverlaySheet: adding', () => {
     const sheet = await openSheet(2);
     await choose(sheet);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Add to slot' }));
-    expect(added()[0]).toMatchObject({ layer: 1, start: 2, end: 5 });
+    expect(added()[0]).toMatchObject({
+      layer: 1,
+      start: 2,
+      end: 5,
+      frame: { x: 60, y: 120, width: 960, height: 540 },
+    });
     const second = screen.getByRole('group', { name: 'Overlay 2' });
     const first = screen.getByRole('group', { name: 'Overlay 1' });
     expect(second.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -352,7 +358,7 @@ describe('OverlaySheet: adding', () => {
     const sheet = await openSheet(3);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Choose a video or image' }));
     expect(
-      await within(sheet).findByRole('progressbar', { name: 'Copying your video' }),
+      await within(sheet).findByRole('progressbar', { name: 'Copying your image' }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(signal?.aborted).toBe(true);
@@ -362,6 +368,17 @@ describe('OverlaySheet: adding', () => {
     });
     expect(current()).toEqual(LOADED);
     expect(topBar('Undo')).toBeDisabled();
+  });
+
+  it('says "video" on the copy card when the file is a video', async () => {
+    vi.mocked(chooseFile).mockResolvedValue(new File(['v'], 'a.mp4', { type: 'video/mp4' }));
+    vi.mocked(importMedia).mockReturnValue(new Promise(() => undefined));
+    const sheet = await openSheet(3);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Choose a video or image' }));
+    expect(
+      await within(sheet).findByRole('progressbar', { name: 'Copying your video' }),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText('Copying your video')).toBeInTheDocument();
   });
 
   it('adds nothing when the chooser is answered after the sheet closed', async () => {
@@ -436,6 +453,9 @@ describe('OverlaySheet: adding', () => {
     const saved = (await storage.loadProject('p1')) as Project;
     expect(saved.overlays.map((o) => o.id)).toEqual(['o1']);
     expect(saved.media.map((m) => m.id)).not.toContain('m4');
+    // The poster drawn as the editor closes is of the same project.
+    const poster = defined(vi.mocked(renderPoster).mock.calls.at(-1)?.[0]);
+    expect(poster.overlays.map((o) => o.id)).toEqual(['o1']);
   });
 
   it('has no part to use for an image', async () => {

@@ -159,13 +159,19 @@ export function useEditor(
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [toastMessage, setToastMessage] = useState<ToastMessage | null>(null);
   const project = state?.present ?? null;
+  const gestureStart = state?.gesture ?? null;
   // An open gesture is not saved: what is written is the project as it was before the gesture, so
   // that leaving the editor, or the app closing, mid-gesture keeps nothing of an unfinished edit.
   const saveState = useAutosave(state?.gesture ?? project ?? NO_PROJECT, storage);
 
   /** The latest project and media, for the poster when the editor closes. */
-  const latest = useRef<{ project: Project | null; media: ReadonlyMap<string, MediaStatus> }>({
+  const latest = useRef<{
+    project: Project | null;
+    saved: Project | null;
+    media: ReadonlyMap<string, MediaStatus>;
+  }>({
     project: null,
+    saved: null,
     media: new Map(),
   });
   /** Media being looked for, so that each is looked for once. */
@@ -176,8 +182,8 @@ export function useEditor(
   const shown = useRef<ReadonlyMap<string, MediaStatus>>(new Map());
 
   useEffect(() => {
-    latest.current = { project, media };
-  }, [project, media]);
+    latest.current = { project, saved: gestureStart ?? project, media };
+  }, [project, gestureStart, media]);
 
   // Load the project, then make the player.
   useEffect(() => {
@@ -282,7 +288,8 @@ export function useEditor(
       open.current = false;
       shown.current.forEach(closeImage);
       shown.current = new Map();
-      const { project: last, media: lastMedia } = latest.current;
+      // The poster shows what was saved, not an edit still being made.
+      const { saved: last, media: lastMedia } = latest.current;
       if (last) {
         holdWhileEditorCloses(
           renderPoster(last, accessOf(lastMedia))

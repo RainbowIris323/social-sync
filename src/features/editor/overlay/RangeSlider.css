@@ -1,9 +1,10 @@
-/* The mockup's .range: the strip, the lit part and the two handles. The strip clips the shadow
+/* The side margin (24 px, with the sheet's 20 px padding) keeps a handle at either end, with its
+   whole 44 px touch area, inside the sheet body. The mockup's .range: the strip, the lit part and the two handles. The strip clips the shadow
    that dims the rest; the handles sit outside it so that their 44 px touch areas are whole. */
 .range {
   position: relative;
   height: 52px;
-  margin-top: 8px;
+  margin: 8px 24px 0;
   touch-action: none;
 }
 .range .strip {
@@ -28,15 +29,16 @@
   top: 0;
   bottom: 0;
   width: var(--tap);
-  margin-left: calc(var(--tap) / -2);
-  display: grid;
-  place-items: center;
   cursor: ew-resize;
   z-index: 2;
   touch-action: none;
 }
 .range .hd::before {
   content: '';
+  position: absolute;
+  top: 15px;
+  left: var(--line);
+  margin-left: -2.5px;
   width: 5px;
   height: 22px;
   border-radius: 3px;

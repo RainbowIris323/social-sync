@@ -1,5 +1,4 @@
 import { type JSX, useRef } from 'react';
-import { ABOVE_HEAD_SLOT } from '../../../project/layout';
 import { moveCrop, OVERLAY_MAX_ZOOM, zoomCrop, zoomOf } from '../../../project/reframe';
 import {
   mediaDisplaySize,
@@ -10,9 +9,6 @@ import {
 import { useEditorContext } from '../EditorContext';
 import { SourceFrame } from '../SourceFrame';
 import { ZoomSlider } from '../ZoomSlider';
-
-/** The aspect ratio of the slot, so of the crop window. */
-const SLOT_ASPECT = ABOVE_HEAD_SLOT.width / ABOVE_HEAD_SLOT.height;
 
 /** The zoom slider's smallest value, in percent: no zoom. */
 const ZOOM_MIN = 100;
@@ -32,6 +28,8 @@ export function CropPicker(props: { overlay: OverlayItem; media: MediaEntry }): 
   const { overlay, media } = props;
   const { dispatch } = useEditorContext();
   const display = mediaDisplaySize(media);
+  /** The crop window's aspect: the overlay's frame's, as width over height. */
+  const aspect = overlay.frame.width / overlay.frame.height;
   /** The window where the drag in progress began. */
   const origin = useRef<NormRect | null>(null);
   const setCrop = (crop: NormRect): void => {
@@ -39,7 +37,7 @@ export function CropPicker(props: { overlay: OverlayItem; media: MediaEntry }): 
   };
   const zoom = Math.min(
     ZOOM_MAX,
-    Math.max(ZOOM_MIN, Math.round(zoomOf(display, SLOT_ASPECT, overlay.crop) * 100)),
+    Math.max(ZOOM_MIN, Math.round(zoomOf(display, aspect, overlay.crop) * 100)),
   );
   return (
     <div className="grp">
@@ -69,7 +67,7 @@ export function CropPicker(props: { overlay: OverlayItem; media: MediaEntry }): 
         max={ZOOM_MAX}
         value={zoom}
         onChange={(value) => {
-          setCrop(zoomCrop(display, SLOT_ASPECT, overlay.crop, value / 100));
+          setCrop(zoomCrop(display, aspect, overlay.crop, value / 100));
         }}
       />
     </div>

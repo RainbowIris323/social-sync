@@ -8,8 +8,11 @@ import { importMedia } from './importFlow';
 
 /** What a button that imports a file shows, and does. */
 export interface MediaImport {
-  /** The copy in progress (`fraction` is `null` when it cannot be measured), or `null`. */
-  importing: { fraction: number | null } | null;
+  /**
+   * The copy in progress (`fraction` is `null` when it cannot be measured, `what` is the kind of
+   * file when it is known: a link-mode pick is not known until it is made), or `null`.
+   */
+  importing: { fraction: number | null; what: 'video' | 'image' | 'file' } | null;
   /** The refusal or failure to show, or `null`. */
   problem: string | null;
   /** Chooses a file and imports it; one press at a time. */
@@ -65,7 +68,8 @@ export function useMediaImport(options: {
       const controller = new AbortController();
       abort.current = controller;
       setProblem(null);
-      setImporting({ fraction: copying ? 0 : null });
+      const what = file ? (file.type.startsWith('image/') ? 'image' : 'video') : 'file';
+      setImporting({ fraction: copying ? 0 : null, what });
       try {
         const outcome = await importMedia({
           storage,
@@ -74,7 +78,7 @@ export function useMediaImport(options: {
           accept,
           ...(file && { file }),
           onProgress: (fraction) => {
-            setImporting({ fraction });
+            setImporting({ fraction, what });
           },
           signal: controller.signal,
         });

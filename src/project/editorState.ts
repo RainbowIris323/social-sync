@@ -242,6 +242,23 @@ function neighbourLimits(
 }
 
 /**
+ * Finds the longest an overlay may run from its start: up to the timeline's end or the start of
+ * the next overlay on its layer, by the same rule that limits its end when it is edited.
+ *
+ * @param project - The project.
+ * @param id - The overlay id.
+ * @returns The longest length, in seconds; 0 when there is no such overlay.
+ */
+export function overlayRoom(project: Project, id: string): number {
+  const overlay = overlayOf(project, id);
+  if (!overlay) {
+    return 0;
+  }
+  const limit = Math.min(totalDuration(project.segments), neighbourLimits(project, overlay).after);
+  return Math.max(0, limit - overlay.start);
+}
+
+/**
  * Splits an overlay or text at a time.
  *
  * @param project - The project.

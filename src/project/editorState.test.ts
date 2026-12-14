@@ -5,6 +5,7 @@ import {
   editorReducer,
   HISTORY_LIMIT,
   initialEditorState,
+  overlayRoom,
   type EditAction,
   type EditorAction,
   type EditorState,
@@ -538,5 +539,28 @@ describe('edits keep the project valid', () => {
     const result = applyEdit(project, { type: 'trimItem', target, edge: 'start', time: 0 });
     expect(overlayOf(result, 'o1')).toMatchObject({ start: 0.5, sourceStart: 0 });
     expectValid(result);
+  });
+});
+
+describe('overlayRoom', () => {
+  it('runs to the timeline end, or to the next overlay on the same layer', () => {
+    // The sample timeline is 5 s long and o1 runs 1 to 3 s on layer 0.
+    expect(overlayRoom(sampleProject(), 'o1')).toBe(4);
+    expect(overlayRoom(withOverlays(overlay('o2', 0, 3.5, 4.5)), 'o1')).toBe(2.5);
+    expect(overlayRoom(withOverlays(overlay('o2', 0, 3, 4)), 'o1')).toBe(2);
+  });
+
+  it('ignores overlays on other layers and earlier ones, and is 0 for a missing overlay', () => {
+    expect(
+      overlayRoom(withOverlays(overlay('o2', 1, 3.5, 4.5), overlay('o3', 0, 0, 1)), 'o1'),
+    ).toBe(4);
+    expect(overlayRoom(sampleProject(), 'nope')).toBe(0);
+  });
+
+  it('agrees with the limit the reducer puts on the end', () => {
+    const project = withOverlays(overlay('o2', 0, 3.5, 4.5));
+    const edited = applyEdit(project, { type: 'updateOverlay', id: 'o1', patch: { end: 99 } });
+    const o = defined(edited.overlays[0]);
+    expect(o.end - o.start).toBeLessThanOrEqual(overlayRoom(project, 'o1'));
   });
 });

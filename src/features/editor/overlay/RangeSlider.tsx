@@ -1,111 +1,99 @@
-import { type JSX, type KeyboardEvent, useRef } from 'react';
+import {
+  type CSSProperties,
+  type JSX,
+  type KeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { HANDLE_THRESHOLD } from '../dragThresholds';
 import { usePointerDrag } from '../usePointerDrag';
+import {
+  type Edge,
+  edgeRange,
+  handleAreas,
+  type Limits,
+  moveEdge,
+  type Part,
+  tidy,
+  TAP,
+} from './rangeMath';
 import './RangeSlider.css';
 
 /** How far an arrow key moves a handle, in seconds. */
 const KEY_STEP = 0.5;
 
-/** Rounds a time to the millisecond, so a drag leaves no floating-point tail. */
-function tidy(seconds: number): number {
-  return Math.round(seconds * 1000) / 1000;
-}
-
-/** Which end of the part a handle moves. */
-type Edge = 'start' | 'end';
-
-/** The part's two ends, in seconds into the source. */
-interface Part {
-  start: number;
-  end: number;
-}
+/** The step each key takes; `Home` and `End` go to the ends of what is allowed. */
+const KEY_MOVES: Readonly<Record<string, number>> = {
+  ArrowRight: KEY_STEP,
+  ArrowUp: KEY_STEP,
+  ArrowLeft: -KEY_STEP,
+  ArrowDown: -KEY_STEP,
+  Home: -Infinity,
+  End: Infinity,
+};
 
 /**
- * Moves one end of a part, keeping the part between `minLength` and `maxLength` long and inside
- * the source.
+ * One handle: a focusable slider that a pointer drags and the keys move. A drag moves only its
+ * own end, from where that end was when the drag began; the other end is read as it is now, so a
+ * finger on each handle does not undo the other.
  *
- * @param part - The part.
- * @param edge - The end to move.
- * @param to - Where that end should go, in seconds.
- * @param limits - The source's length and the shortest and longest part.
- * @returns The part with that end moved as far as the limits allow.
- */
-function moveEdge(
-  part: Part,
-  edge: Edge,
-  to: number,
-  limits: { duration: number; minLength: number; maxLength: number },
-): Part {
-  const { duration, minLength, maxLength } = limits;
-  if (edge === 'start') {
-    const lowest = Math.max(0, part.end - maxLength);
-    const highest = part.end - minLength;
-    return {
-      start: tidy(Math.min(Math.max(to, lowest), Math.max(lowest, highest))),
-      end: part.end,
-    };
-  }
-  const lowest = part.start + minLength;
-  const highest = Math.min(duration, part.start + maxLength);
-  return {
-    start: part.start,
-    end: tidy(Math.min(Math.max(to, lowest), Math.max(lowest, highest))),
-  };
-}
-
-/**
- * One handle: a focusable slider that a pointer drags and the arrow keys nudge.
- *
- * @param props - Its end, the part, the limits, the range's width reader and what changes.
+ * @param props - Its end, the part, the limits, the range's width reader, its touch area and what changes.
  * @returns The handle.
  */
 function Handle(props: {
   edge: Edge;
   part: Part;
-  limits: { duration: number; minLength: number; maxLength: number };
+  limits: Limits;
   width: () => number;
+  area: CSSProperties;
   onChange: (start: number, end: number) => void;
 }): JSX.Element {
-  const { edge, part, limits, width, onChange } = props;
-  const { duration, minLength, maxLength } = limits;
-  /** The part where the drag began, or `null` when no drag is going or it is still a tap. */
-  const origin = useRef<Part | null>(null);
+  const { edge, part, limits, width, area, onChange } = props;
+  const { duration } = limits;
+  /** Where this handle's end was when its drag began. */
+  const origin = useRef<number | null>(null);
   const moved = useRef(false);
   const { onPointerDown } = usePointerDrag({
     onStart: () => {
-      origin.current = part;
+      origin.current = part[edge];
       moved.current = false;
     },
     onMove: (dx) => {
       const from = origin.current;
       const span = width();
-      if (!from || span <= 0 || (!moved.current && Math.abs(dx) < HANDLE_THRESHOLD)) {
+      if (from === null || span <= 0 || (!moved.current && Math.abs(dx) < HANDLE_THRESHOLD)) {
         return;
       }
       moved.current = true;
-      const next = moveEdge(from, edge, from[edge] + (dx / span) * duration, limits);
+      const next = moveEdge(part, edge, from + (dx / span) * duration, limits);
       onChange(next.start, next.end);
     },
     onEnd: (cancelled) => {
       const from = origin.current;
       origin.current = null;
-      // A cancelled pointer puts the part back where the drag began.
-      if (cancelled && from && moved.current) {
-        onChange(from.start, from.end);
+      // A cancelled pointer puts this end back where its drag began.
+      if (cancelled && from !== null && moved.current) {
+        onChange(edge === 'start' ? from : part.start, edge === 'end' ? from : part.end);
       }
     },
   });
   const onKeyDown = (event: KeyboardEvent): void => {
-    const step = event.key === 'ArrowRight' ? KEY_STEP : event.key === 'ArrowLeft' ? -KEY_STEP : 0;
-    if (step === 0) {
+    const step = KEY_MOVES[event.key];
+    if (step === undefined) {
       return;
     }
     event.preventDefault();
-    const next = moveEdge(part, edge, part[edge] + step, limits);
+    const next = moveEdge(
+      part,
+      edge,
+      step === Infinity || step === -Infinity ? step : part[edge] + step,
+      limits,
+    );
     onChange(next.start, next.end);
   };
-  const low = edge === 'start' ? Math.max(0, part.end - maxLength) : part.start + minLength;
-  const high = edge === 'start' ? part.end - minLength : Math.min(duration, part.start + maxLength);
+  const { low, high } = edgeRange(part, edge, limits);
+  const value = tidy(part[edge]);
   return (
     <div
       role="slider"
@@ -113,10 +101,10 @@ function Handle(props: {
       aria-label={edge === 'start' ? 'Start' : 'End'}
       aria-valuemin={low}
       aria-valuemax={high}
-      aria-valuenow={part[edge]}
-      aria-valuetext={`${String(part[edge])} seconds`}
+      aria-valuenow={value}
+      aria-valuetext={`${String(value)} seconds`}
       className="hd"
-      style={{ left: `${String((part[edge] / duration) * 100)}%` }}
+      style={area}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
     />
@@ -125,8 +113,10 @@ function Handle(props: {
 
 /**
  * The mockup's `.range`: a strip standing for the whole source with the chosen part lit between
- * two handles. Each handle is a slider (`Start` and `End`) with a 44 px touch area; a drag moves
- * it by the distance from where the drag began, and the arrow keys move it by half a second.
+ * two handles. Each handle is a slider (`Start` and `End`) with a 44 px touch area (kept apart
+ * when the handles are close, see `handleAreas`); a drag moves
+ * it by the distance from where the drag began, the arrow keys move it by half a second, and
+ * Home and End take it as far as is allowed.
  * A part is never shorter than `minLength` or longer than `maxLength`, and stays inside the source.
  *
  * @param props - The source's length, the part's start and end (seconds into the source), the
@@ -146,6 +136,36 @@ export function RangeSlider(props: {
   const part = { start, end };
   const limits = { duration, minLength, maxLength };
   const width = (): number => box.current?.getBoundingClientRect().width ?? 0;
+  /** The range's width, once measured; the touch areas are placed from it. */
+  const [span, setSpan] = useState(0);
+  useEffect(() => {
+    const measure = (): void => {
+      setSpan(width());
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined' || !box.current) {
+      return undefined;
+    }
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(box.current);
+    return () => {
+      watcher.disconnect();
+    };
+  }, []);
+  const areas = handleAreas((start / duration) * span, (end / duration) * span);
+  /** A handle's touch area: placed in pixels once the width is known, otherwise centred. */
+  const areaStyle = (edge: Edge): CSSProperties => {
+    const value = edge === 'start' ? start : end;
+    if (span <= 0) {
+      return {
+        left: `${String((value / duration) * 100)}%`,
+        marginLeft: -TAP / 2,
+        '--line': `${String(TAP / 2)}px`,
+      } as CSSProperties;
+    }
+    const area = areas[edge];
+    return { left: area.left, '--line': `${String(area.line)}px` } as CSSProperties;
+  };
   return (
     <div className="range" ref={box} role="group" aria-label="Part to use">
       <div className="strip" aria-hidden="true">
@@ -157,8 +177,22 @@ export function RangeSlider(props: {
           }}
         />
       </div>
-      <Handle edge="start" part={part} limits={limits} width={width} onChange={onChange} />
-      <Handle edge="end" part={part} limits={limits} width={width} onChange={onChange} />
+      <Handle
+        edge="start"
+        part={part}
+        limits={limits}
+        width={width}
+        area={areaStyle('start')}
+        onChange={onChange}
+      />
+      <Handle
+        edge="end"
+        part={part}
+        limits={limits}
+        width={width}
+        area={areaStyle('end')}
+        onChange={onChange}
+      />
     </div>
   );
 }

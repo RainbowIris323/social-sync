@@ -1,7 +1,4 @@
-import { getAppInfo } from './appInfo';
-
-/** Platforms where a save dialog and direct file writing are available. */
-const DESKTOP_PLATFORMS = ['windows', 'macos', 'linux'];
+import { DESKTOP_PLATFORMS, getAppInfo } from './appInfo';
 
 /**
  * Asks the person where to save a file and writes it there. Desktop only: on Android and iOS

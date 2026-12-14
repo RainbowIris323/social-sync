@@ -9,6 +9,12 @@ export interface AppInfo {
 }
 
 /**
+ * The {@link AppInfo.platform} values of desktop systems, which have a save dialog and direct file
+ * writing. Android and iOS do not.
+ */
+export const DESKTOP_PLATFORMS: readonly string[] = ['windows', 'macos', 'linux'];
+
+/**
  * Asks the Rust core for the app version and platform.
  *
  * @returns The app info reported by the `app_info` command.

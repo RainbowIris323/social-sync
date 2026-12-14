@@ -76,8 +76,34 @@
 .proof__problem {
   padding: 0.5rem 0.75rem;
   color: #8a1010;
+  white-space: pre-line;
   background: #fde8e8;
   border-radius: 0.5rem;
+}
+
+.proof__notice {
+  padding: 0.5rem 0.75rem;
+  color: #6b4a00;
+  background: #fff4d6;
+  border-radius: 0.5rem;
+}
+
+.proof__hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.9em;
+  opacity: 0.75;
+}
+
+.proof__agent {
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  opacity: 0.75;
+}
+
+.proof__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 .proof__result video {
@@ -119,5 +145,10 @@
   .proof__problem {
     color: #ffb4b4;
     background: #3a1a1a;
+  }
+
+  .proof__notice {
+    color: #ffe2a0;
+    background: #3a2f12;
   }
 }

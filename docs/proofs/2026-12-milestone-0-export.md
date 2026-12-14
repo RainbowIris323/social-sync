@@ -13,7 +13,7 @@ per platform.
 
 ## Windows — proven with synthetic media (2026-12-13)
 
-**Setup.** Windows 11, WebView2 (Edge 159 engine). The release build of the app
+**Setup.** Windows 11, WebView2 (its user agent reports Edge 158). The release build of the app
 (`npm run tauri build`) was started with WebView2 remote debugging enabled and
 driven through the proof screen by a script: choose the three files, choose the
 clip length, press Export, read the result panel. The exported file was then
@@ -29,6 +29,7 @@ a 90-second 1920×1080 60 fps H.264 recording (86 MB), a 1280×720 PNG, and a
 | 5 s                                    | 1.2 s        | 3.9 MB      | native        |
 | 60 s                                   | 7.5 s        | 51.1 MB     | native        |
 | 5 s, `AudioEncoder` removed beforehand | 1.5 s (wall) | 3.9 MB      | add-on        |
+| 60 s, recording as Video and Audio     | 7.4 s        | 51.1 MB     | native        |
 
 The third run deletes the browser's `AudioEncoder` before exporting, which
 forces the bundled AAC encoder (a WebAssembly worker). That is the encoding
@@ -99,7 +100,8 @@ version).
 While exporting, the screen shows the stage beside the percentage. If it stops
 moving, a notice appears after 20 s ("No progress for 20 s"); wait a minute
 more, then record the stage and percentage it stopped at. Any error, including
-errors from outside the export, appears in the red box.
+errors from outside the export, appears in the red box. Write down or screenshot
+any red text before tapping Share or Save copy: those buttons clear the box.
 
 If the audio is refused with "This device can only read uncompressed WAV
 audio", record that (it answers the open question in ADR 0002), then repeat

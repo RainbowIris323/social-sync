@@ -8,11 +8,11 @@ not `https`, adding a pasted or dropped image, and exporting a 1080×1920
 H.264/AAC MP4 whose description carries the image's full attribution and the
 link's site. This page records the answer per platform.
 
-| Platform | Status                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------ |
-| Windows  | Proven by script against a local stand-in for every outside service; real services by hand |
-| iOS      | Builds in CI; not yet run on a device                                                      |
-| Android  | Builds in CI; not yet run on a device                                                      |
+| Platform | Status                                                                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Windows  | Proven by script against a local stand-in for every outside service; the real services are left to a hand check that has not been done yet |
+| iOS      | Builds in CI; not yet run on a device                                                                                                      |
+| Android  | Builds in CI; not yet run on a device                                                                                                      |
 
 ## Windows — proven by script with a local stand-in (2026-12-14)
 
@@ -64,19 +64,21 @@ proof: FFmpeg's moving colour-bar test pattern with a tone, H.264 High
 image is [`tests/fixtures/card.png`](../../tests/fixtures/card.png); the dropped
 text file is made by the script.
 
-**What the script did**, in one launch, with every check passing (46 of 46):
+**What the script did**, in one launch, with every check passing (46 of 46).
+A statement marked _(observed)_ is read from the run's `run.json` after the
+run, not a pass-or-fail check of the script:
 
 1. The core reported the stand-in's origin as its automation origin. "New
    short" made a project from the base (`short-5s`, one Video clip, 0:05.1).
 2. Opened Overlay ("Add overlay"), chose "Images", searched `mountain lake`: 8
-   results (3 from Openverse, 5 from Commons; the Openverse record from
-   Wikimedia is left out by the core on purpose). All 8 thumbnails were decoded
-   pictures 320 px wide 0.05 s after the results showed. The line about
-   Openverse and Wikimedia Commons was on screen.
+   results. All 8 thumbnails were decoded pictures 320 px wide 0.05 s after the
+   results showed. The line about Openverse and Wikimedia Commons was on
+   screen. _(Observed:)_ 3 results were from Openverse and 5 from Commons; the
+   Openverse record from Wikimedia is left out by the core on purpose.
 3. The stand-in saw one Openverse search and one Commons search, each with the
    user agent `SocialSync/0.1.0 (https://github.com/RainbowIris323/social-sync)`.
-   The Openverse query carried `license_type=commercial,modification` and
-   `mature=false`.
+   _(Observed:)_ the Openverse query carried
+   `license_type=commercial,modification` and `mature=false`.
 4. Pressed the first result, "Adirondack Mountains - Whiteface Mountain - Lake
    Placid - New York -": a draft appeared with the credit
    `Onasill - Bill Badzo - 149 Million Views… · Public domain`, the result's own
@@ -118,9 +120,9 @@ text file is made by the script.
 12. Back on the projects home the diagnostics log still had no entries. The web
     view logged no errors and made no request off the app's own hosts while the
     script was attached. The stand-in saw 14 requests, all ones it serves: the
-    two searches, 9 of `/files/card.png` (8 thumbnails, with the API user agent,
-    and the picked image, with `SocialSync/0.1.0`), and one each of the clip,
-    the page and the slow file.
+    two searches, 9 of `/files/card.png`, and one each of the clip, the page and
+    the slow file. _(Observed:)_ of the 9 on `/files/card.png`, the 8 thumbnails
+    came with the API user agent and the picked image with `SocialSync/0.1.0`.
 
 The script's own output (the step timings left out):
 

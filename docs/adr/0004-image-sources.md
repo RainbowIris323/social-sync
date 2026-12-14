@@ -24,3 +24,9 @@ behind one small module.
   one place.
 - All third-party requests are made by the Rust core, each source behind its
   own interface with tests against saved sample responses.
+
+## Notes
+
+2026-12: Milestone 3 built Openverse and Wikimedia Commons search, paste and
+drop. Pexels and share-in are not built; see
+[ADR 0010](0010-fetching-images-and-links.md).

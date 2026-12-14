@@ -11,10 +11,23 @@ scheduling; the app produces the video and a ready-to-copy description.
 
 ## Status
 
-Pre-release. Milestones 1 and 2 are built. The editor turns local videos into a
-1080×1920 short with a reframe per clip, overlays with credits, a title and
-text, saved projects and an MP4 export with a ready-to-copy description. It also
-carries sound and music:
+Pre-release. Milestones 1, 2 and 3 are built. The editor turns local videos
+into a 1080×1920 short with a reframe per clip, overlays with credits, a title
+and text, saved projects and an MP4 export with a ready-to-copy description. An
+overlay can come from:
+
+- a video or image file on your device;
+- image search of [Openverse](https://openverse.org/) and
+  [Wikimedia Commons](https://commons.wikimedia.org/), with the credit filled in
+  and a full credit line added to the description;
+- a direct `https` link to a video or image file, which the app fetches and
+  keeps in the project;
+- a pasted or dropped image or video, or "Paste an image" on a phone.
+
+The Rust core makes every request to another site, with checks on the address,
+the size and the kind of file
+([why](docs/adr/0010-fetching-images-and-links.md)). The app also carries sound
+and music:
 
 - music files (MP3, M4A or WAV) on a Music row, each with a credit that goes
   into the description;
@@ -28,15 +41,20 @@ carries sound and music:
 - a preview that plays the same mix the export writes
   ([why](docs/adr/0008-one-mix-for-preview-and-export.md)).
 
-Not built yet: images from search, clips from links, captions and silence
-cutting. There is nothing to install yet.
+Not built yet: captions and silence cutting, Pexels image search, clips from
+video sites such as YouTube (a link must lead to the file itself), GIFs, and
+sharing into the app from another app on a phone. There is nothing to install
+yet.
 
 On Windows a script has driven the built app from end to end for each milestone
 ([Milestone 1 proof](docs/proofs/2026-12-milestone-1-editor.md),
-[Milestone 2 proof](docs/proofs/2026-12-milestone-2-sound.md)). No script can
-hear, so listening to the preview is a hand check that has not been done yet.
-iOS and Android build in CI and have not been run on an iPhone or an Android
-phone for either milestone.
+[Milestone 2 proof](docs/proofs/2026-12-milestone-2-sound.md),
+[Milestone 3 proof](docs/proofs/2026-12-milestone-3-images-and-links.md)). No
+script can hear, so listening to the preview is a hand check that has not been
+done yet. No automated check contacts the real image services: the Milestone 3
+script uses a stand-in on the same computer, and a search of the real services
+is a hand check that has not been done yet either. iOS and Android build in CI
+and have not been run on an iPhone or an Android phone for any milestone.
 [Using the editor](docs/using-the-editor.md) explains how it works.
 
 ## Platforms
@@ -74,6 +92,13 @@ Showing a source credit on a clip or image is good practice, but it is not the
 same as permission to reuse it. What you publish is your decision and your
 responsibility. Check the licence or terms of anything you include, and the
 credit requirements of any music you use.
+
+The credit lines the app fills in for an image from a search come from the
+service's record. They are a convenience, not legal advice: licences differ from
+image to image, and Wikimedia Commons results are not filtered by licence at
+all, so check each one before you post.
+
+Social Sync uses Openverse and Wikimedia Commons and is endorsed by neither.
 
 ## Licence
 

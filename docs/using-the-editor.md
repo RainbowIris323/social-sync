@@ -1,9 +1,10 @@
 # Using the editor
 
 Social Sync turns videos on your device into one vertical short, 1080 by 1920,
-and gives you an MP4 to post yourself. It never posts for you and never goes
-online to do its work. The one thing it does with the internet is open
-ncs.io in your browser when you ask it to (see "Music from NCS").
+and gives you an MP4 to post yourself. It never posts for you. Editing,
+previewing and exporting happen on your device. The app goes online only when
+you ask it to: when you search for an image or fetch a file from a link (see
+"Overlays"), and to open ncs.io in your browser (see "Music from NCS").
 
 ## Projects
 
@@ -89,8 +90,18 @@ Press **Apply** to keep the change or **Cancel** to leave things as they were.
 ## Overlays
 
 An overlay is a video or an image that sits on top of your clip, by default
-above the speaker's head. Press **Overlay**, then **Choose a video or image**
-(or pick one from "Recent on this device"), and set:
+above the speaker's head. Press **Overlay**. The **Add overlay** sheet offers
+three ways to bring one in, at its top:
+
+- **From file**: press **Choose a video or image**, or pick one from "Recent on
+  this device".
+- **From link**: fetch a video or an image from a link to the file (see "From a
+  link" below).
+- **Images**: search Openverse and Wikimedia Commons for a picture (see "From
+  an image search" below).
+
+You can also paste or drop a video or an image onto the editor (see "Paste or
+drop" below). Once it is in, set:
 
 - **Part to use**, for a video: which stretch of it plays.
 - **Crop** to the slot: drag to move the crop and use the zoom to change it.
@@ -108,6 +119,145 @@ and press **Overlay**.
 **A credit is not permission.** Naming the source is good practice, but it does
 not give you the right to reuse someone's clip. What you publish is your
 decision and your responsibility, so check the licence or terms first.
+
+### From a link
+
+Choose **From link**, paste the link into **Link to a video or image file** and
+press **Fetch** (or Enter). The app fetches the file, showing **Fetching the
+file** with its progress and a **Cancel** button, and then treats it as if you
+had chosen it from your device: the same checks and the same messages. The
+draft's credit is filled in with the site's name, such as `example.com`; change
+it to name the person who made the clip.
+
+The link must be a **direct link** to the file itself: an MP4, MOV, WebM, JPG,
+PNG or WebP file, starting with `https://`. The app looks at the first bytes it
+receives, not at how the link ends, so a link that ends in `.mp4` but opens a
+web page is refused, and a link to a file that has no extension works. A file is
+stored in the project, on a computer as on a phone, so the project keeps working
+if the link stops working; it takes space on your device.
+
+**A page on a video site is not a file.** A video's watch page, a gallery or a
+page that shows a shared file is refused with **This link is a web page or
+another kind of file, not a video or image. Download the file yourself, then use
+From file.** Download the video from the site, where the site lets you, then
+choose the downloaded file with **From file**. The app does not download from
+video sites itself.
+
+Other messages you may see:
+
+- **Paste a link first.** or **This is not a link the app can read.**
+- **Only links that start with https:// can be fetched.**
+- **This link points to a private network address, which the app does not
+  fetch.** The app does not fetch from devices on your own network, such as a
+  home server.
+- **This image is larger than 40 MB.** or **This video is larger than 2 GB.**
+- **This link redirects too many times.** The link sends the app on to other
+  addresses more than five times.
+- **The site could not be reached. Check the link and your connection.** Also
+  shown when the site sends nothing for 30 seconds.
+- **The site answered with an error (404).**, with the site's own number.
+- **The site is busy. Try again in a minute.**
+
+A picture in HEIC, AVIF or GIF format is refused as "another kind of file".
+Pressing **Cancel** on the progress, closing the sheet or leaving the editor
+stops a fetch, and nothing it fetched is kept.
+
+### From an image search
+
+Choose **Images**, type what you want into **Search for an image** and press
+**Search** (or Enter). The app asks Openverse and Wikimedia Commons, both at
+once, and only when you press **Search** or **More results**. The results are a
+grid of pictures, each with a short credit under it: who made it and its
+licence, such as `<creator> · CC BY 2.0`, or the service's name when the record
+does not say who made it. A picture whose preview could not be loaded shows an
+image icon instead. **More results** adds the next results below. A search can
+be at most 200 characters long; a longer one gets **Type what to look for, in at
+most 200 characters.**
+
+If one service does not answer, the other's results are still shown, with a
+line such as **Openverse could not be reached. Showing Wikimedia Commons only.**
+When a service says it is busy, the line says so (**Wikimedia Commons is busy.
+Try again in a minute.**) and the app leaves that service alone for as long as
+it asked, a minute when it does not say, so searches in that time show only the
+other service.
+
+Press a picture to use it. The app fetches the image (**Fetching the image**,
+with a **Cancel** button) and makes a draft whose **Source credit** holds the
+result's short credit. A picture from Wikimedia Commons is fetched 1920 pixels
+wide, or at its own size when it is narrower.
+
+**The full credit line.** With each picture from a search, the app keeps a
+longer credit line: the picture's title, who made it, the licence with a link to
+it, and the page the picture came from:
+
+```text
+"<title>" by <creator>. Licence: <licence> (<link to the licence>). Source: <the picture's page>
+```
+
+When the record names no creator or gives no link to the licence, that part is
+left out. This line, not the short
+credit, is what your export's description lists under **Clips used:** for that
+overlay, even if you change or clear the credit shown on the video (see "The
+description" below).
+
+**Check the licence.** The pane says it too: **Images come from Openverse and
+Wikimedia Commons, which do not endorse this app. Each has its own licence:
+check it before you post.**
+
+- Openverse is asked only for pictures whose licence, as Openverse records it,
+  allows commercial use and changes, and not for pictures it marks as mature.
+- Wikimedia Commons is searched with **no** licence filter. Check the licence of
+  each picture from Commons yourself.
+- Licences differ from picture to picture, and a licence can set conditions of
+  its own. A credit that says **See source** means the record gave no licence the
+  app could read: look at the picture's page before you post. Its address ends
+  the full credit line in your export's description.
+- The credit lines are made from what each service's record says, as a
+  convenience. They are not legal advice, a record can be wrong, and the app
+  does not check that your use is allowed. What you post is your
+  responsibility.
+
+### Paste or drop
+
+In the editor you can paste a video or an image you copied (Ctrl+V), or drag one
+file onto the window and drop it. If no panel is open, the **Add overlay** sheet
+opens with it as the draft, on **From file**. The file is copied into the
+project, on a computer as on a phone, and checked like a file you chose. It has
+no credit: type one into **Source credit**.
+
+On a phone, use the **Paste an image** button in **From file** instead: copy a
+picture in another app, then press it. It takes a PNG, JPEG or WebP picture. The
+button is there only where the device lets the app read the clipboard. If the
+clipboard holds no picture it says **There is no image to paste.**, and if the
+device does not let the app read it, **The clipboard could not be read. Copy the
+image again, or use the file chooser.**
+
+Pasting or dropping text is left alone: it goes into the text field you are
+typing in, as usual. Otherwise you may see:
+
+- **Add one file at a time.** when more than one file arrives.
+- **Only a video or an image can be added this way.** for any other kind of
+  file.
+- **Close this panel first, then paste or drop again.** when another panel is
+  open, or the overlay sheet is open on an overlay you are editing.
+- **Wait for the current file to finish.** while a file is being copied or
+  fetched.
+
+A dropped link does nothing, and neither does a file dropped outside the editor:
+the app never opens what was dropped in its own place.
+
+### What images and links cannot do yet
+
+- There is no Pexels search, no fetching from video sites such as YouTube, no
+  GIFs, no sharing into the app from another app on a phone, and no licence
+  filter to choose.
+- **What has been tried.** On Windows a script has driven the app through a
+  search, links, a paste and a drop, against a stand-in on the same computer in
+  place of the real sites. A search of the real Openverse and Wikimedia Commons,
+  a real link, a paste from a browser and a drop from Explorer are hand checks
+  that have not been done yet, and nothing has been run on an iPhone or an
+  Android phone. See the
+  [Milestone 3 proof](proofs/2026-12-milestone-3-images-and-links.md).
 
 ### Layers
 
@@ -312,7 +462,8 @@ The file is named after the project.
 
 Under the player is a description ready to paste into your post. It starts with
 the project's name, followed by **Clips used:** and the source credit of each
-overlay, one per line (each name once, however many overlays use it), then
+overlay, one per line (each name once, however many overlays use it; for a
+picture from an image search, its full credit line instead), then
 **Music:** and the credit of each piece of music (each once, in timeline order),
 and, if a music credit names NoCopyrightSounds, `@nocopyrightsounds #ncs`. A
 part is left out when it has nothing to list. Press
@@ -323,8 +474,9 @@ limit them.
 
 ## If a file is missing
 
-On a computer a project uses each video, image and music file where it is; on a
-phone it uses its own copy. If a file the project uses was moved, renamed or
+On a computer a project uses each video, image and music file you chose where
+it is; on a phone, and for a file fetched, pasted or dropped on any device, it
+uses its own copy. If a file the project uses was moved, renamed or
 deleted, the project still opens. A bar under the top bar names it:
 **Missing file:** and the file's name, or **Can't read** and the name with the
 reason when the file is there but cannot be opened. The preview shows a grey

@@ -10,7 +10,7 @@ background and the [ADRs](adr/) for the decisions.
 ```
 social-sync/
 ├─ src/                      TypeScript + React interface
-│  ├─ project/               project schema (zod), timeline and music model, the mix plan, layout maths
+│  ├─ project/               project schema (zod), timeline and music model, the mix plan, layout maths, links
 │  ├─ engine/                canvas compositor, preview clock, the sound mix, MP4 export
 │  ├─ features/
 │  │  ├─ home/               the projects home: list, new short, rename, delete
@@ -20,12 +20,13 @@ social-sync/
 │  │  ├─ dev/                developer screens: storage check, diagnostics
 │  │  └─ common/             icons and formatting shared by the screens
 │  ├─ styles/                design tokens and base styles, from the approved mockup
-│  └─ platform/              thin wrappers over Tauri commands, the Storage interface, error log
+│  └─ platform/              thin wrappers over Tauri commands, the Storage and MediaSources interfaces, the drop guard, error log
 ├─ src-tauri/                Rust core and app shells (Windows, iOS, Android)
 │  └─ src/
 │     ├─ storage/            project files, media files and grants, over one root folder
-│     ├─ media/              link fetching (yt-dlp on PC)
-│     ├─ sources/            images.rs (Openverse/Wikimedia/Pexels)
+│     ├─ net/                the one guarded way to fetch from another site
+│     ├─ sources/            image search: Openverse, Wikimedia Commons, credits, the throttle
+│     ├─ fetch.rs            a fetch into a project's media folder
 │     ├─ speech/             on-device speech-to-text (whisper.cpp)
 │     └─ commands.rs         the command surface the interface calls
 ├─ tests/                    fixtures, and support code for the browser tests
@@ -49,7 +50,8 @@ decided in [ADR 0006](adr/0006-media-and-project-storage.md). The app uses
 <app data>/
 ├─ projects/<id>.json              one project per file, saved atomically
 ├─ posters/<id>.jpg                the project's poster
-├─ media/<projectId>/<mediaId>.<ext>  media copied in on phones (.part while copying)
+├─ media/<projectId>/<mediaId>.<ext>  media copied in on phones, and files fetched,
+│                                     pasted or dropped on any platform (.part while writing)
 └─ grants.json                     paths of files picked in place on desktop
 ```
 
@@ -58,7 +60,12 @@ decided in [ADR 0006](adr/0006-media-and-project-storage.md). The app uses
   path never comes from the interface. A linked path that is not in the grants
   is refused.
 - **Phones copy files in.** `copyMedia` sends the file in slices (4 MiB, 1 MiB
-  on Android) to `media_import_append`; nothing reads a file whole.
+  on Android) to `media_import_append`; nothing reads a file whole. A pasted or
+  dropped file has no path to link to, so it is copied in the same way on
+  desktop too.
+- **Fetched files are stored.** `fetchMedia` has the core fetch a file into the
+  media folder (see "Images and links" below), and `discardMedia` removes a
+  stored file the interface then refused.
 - **Media is read by URL.** `accessMedia` returns an asset-protocol URL, which
   `<video>` and Mediabunny's `UrlSource` read by byte range. `media_read` is the
   IPC fallback transport, used by Mediabunny on Android (`transportFor`).
@@ -160,17 +167,103 @@ opens `https://ncs.io/free-music` in the system browser, and the capability
 `src-tauri/capabilities/default.json` allows only `https://ncs.io/*`. The credit
 the person pastes goes into the description (`src/project/description.ts`).
 
+## Images and links
+
+Every request to another site is made by the Rust core, decided in
+[ADR 0010](adr/0010-fetching-images-and-links.md); the content security policy
+in `src-tauri/tauri.conf.json` keeps the web view on the app's own hosts.
+
+```
+ImagesPane ──MediaSources──▶ image_search, image_thumbnail ──▶ sources/ ──┐
+                                                                          ├──▶ net/ ──▶ the site
+LinkPane, ImagesPane ──Storage.fetchMedia──▶ media_fetch ──▶ fetch.rs ────┘
+                                                               │
+                                     media/<projectId>/<mediaId>.<ext>
+```
+
+In the core (`src-tauri/src/`):
+
+- **`net/`** is the one guarded way to fetch. `NetConfig` (`mod.rs`) holds the
+  automation origin and the time-outs (connect 10 s, stall 30 s) and builds the
+  clients: `client` for any host, and `client_for_hosts` for a service, whose
+  redirects stay on that service's hosts. Every client checks each link and
+  redirect (`https`, at most `MAX_REDIRECTS` = 5), resolves names through
+  `PublicResolver` (`address.rs`, `is_public`), sends no `Referer`, keeps no
+  cookies and uses no proxy. `download.rs` has `download`, a streaming GET into
+  a `Sink` with the size caps (`MAX_IMAGE_BYTES`, `MAX_VIDEO_BYTES`), a
+  `Cancel` switch and the stall time-out, and `get_bytes` for API answers and
+  thumbnails (`MAX_API_BYTES`, `MAX_THUMBNAIL_BYTES`). `sniff.rs` tells the
+  file's kind from its first 16 bytes. The two user agents are
+  `API_USER_AGENT` and `FETCH_USER_AGENT`.
+- **`sources/`** turns each service's answer into one `ImageResult`.
+  `openverse.rs` and `commons.rs` build the requests and parse the answers
+  (`json.rs` reads them leniently, so one odd record never costs the page);
+  `text.rs` cleans catalogue text and builds the credit and attribution lines;
+  `throttle.rs` keeps each service's limits (`Gate`: requests at once, and the
+  wait after a busy answer). `Sources` (`mod.rs`) owns a client and a gate per
+  service and offers `search` (both services at once, results interleaved),
+  `thumbnail`, `commons_file_url` and `download_wikimedia`.
+- **`fetch.rs`** fetches a link, an Openverse result's file or a Commons file
+  (`FetchFrom`) into `media/<projectId>/<mediaId>.<ext>` through the storage
+  module's `.part`-then-rename steps (`media::import_begin` and after). It routes
+  a file on Wikimedia's file hosts through `Sources::download_wikimedia`, keeps
+  one fetch per media id (`FetchState`), removes the partial file when a fetch
+  fails or is cancelled, and names the file for showing (`display_name`).
+- **Commands** (`commands.rs`): `image_search`, `image_thumbnail`,
+  `automation_origin`, `media_fetch` (progress on a channel),
+  `media_fetch_cancel` and `media_discard`. `lib.rs` makes one `Sources` and one
+  `FetchState` at start.
+
+In the interface (`src/`):
+
+- **Two seams.** `MediaSources` (`src/platform/sources.ts`) has
+  `searchImages`, `thumbnail` and `automationOrigin`; the app uses
+  `createTauriSources` (`tauriSources.ts`) and tests use `createMemorySources`
+  (`memorySources.ts`). The `Storage` interface gained `fetchMedia` and
+  `discardMedia` (`src/platform/storage.ts`, with `tauriStorage.ts` and
+  `memoryStorage.ts`); an aborted `fetchMedia` asks the core to stop with
+  `media_fetch_cancel`.
+- **The flow.** `useMediaFetch` holds one fetch at a time for the overlay
+  sheet, and `importFetched` (`importFlow.ts`) fetches, probes and checks the
+  file as a picked one is, discarding a refused file. The project keeps a
+  fetched file's link (`sourceUrl`) and a search result's full credit line
+  (`attribution`) on its media entry (`src/project/schema.ts`, still version 2),
+  and `creditedSources` (`description.ts`) prefers the attribution.
+- **The panes** (`src/features/editor/overlay/`): `LinkPane` (links read by
+  `parseMediaLink` in `src/project/links.ts`, credited with `linkHost`),
+  `ImagesPane` (thumbnails three at a time through `useThumbnails`), and
+  `FilePicker`, with "Paste an image".
+- **Paste and drop.** `useIncomingFiles` listens on the window while the editor
+  is open and hands one image or video to the overlay sheet. The web view's own
+  drag and drop is off (`"dragDropEnabled": false` in `tauri.conf.json`), and
+  `installDropGuard` (`src/platform/dropGuard.ts`), installed once before the
+  app renders, keeps a dropped file or link from replacing the app on any
+  screen, while text can still be dropped into a text field.
+
+**The automation origin.** When `SOCIAL_SYNC_AUTOMATION_ORIGIN` holds
+`http://127.0.0.1:<port>`, `NetConfig` asks that origin in place of Openverse
+(`/openverse`) and Commons (`/commons/w/api.php`) and lets links on exactly that
+origin through its checks. The interface learns it through `automation_origin`
+(`MediaSources.automationOrigin()`), and `parseMediaLink` then also takes an
+`http` link on that origin; without it the link pane takes only `https`. The
+proof scripts use it; see [building](building.md).
+
 ## Maintainability rules
 
 1. `src/project` and the layout maths are pure functions with no browser or
    Tauri dependencies, so they are unit-tested directly.
 2. The interface never calls the network for third-party sites; the Rust core
-   does. This avoids browser cross-origin limits and gives one place to fix
-   when a site changes. The one thing the interface asks of the system is to
-   open ncs.io in the browser, which is not a request by the app.
+   does, through `net/`, and the content security policy forbids the page to.
+   This avoids browser cross-origin limits, keeps the address, size and kind
+   checks in one place, and gives one place to fix when a site changes. The one
+   thing the interface asks of the system is to open ncs.io in the browser,
+   which is not a request by the app.
 3. Every external source (each image library, link fetching) sits behind one
-   interface with its own tests against saved sample responses. NCS is not a
-   source: the app never reads it ([ADR 0009](adr/0009-ncs-music-by-hand-off.md)).
+   interface with its own tests: the parsers against the saved answers in
+   `src-tauri/tests/fixtures/sources/`, and anything that needs a server against
+   one on `127.0.0.1` that the test starts. No automated test makes a request
+   to a real site. NCS is not a source: the app never reads it
+   ([ADR 0009](adr/0009-ncs-music-by-hand-off.md)).
 4. One mix: the sound the preview plays and the sound the export writes both
    come from `mixParts` and `createMixer`, with one named exception, the
    preview on a web view with no audio decoder.

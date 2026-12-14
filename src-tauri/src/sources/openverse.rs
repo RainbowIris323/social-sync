@@ -3,9 +3,9 @@
 //! Openverse also lists Wikimedia Commons files; those are left out here, because Commons is
 //! searched directly.
 
-use super::json::{lenient, present, read_answer, records};
-use super::text::{attribution_line, credit_line, openverse_licence, plain_text};
-use super::{FetchFrom, ImageResult, PAGE_SIZE, Source};
+use super::json::{lenient, present, read_answer, records, web_link};
+use super::text::{attribution_line, credit_line, openverse_licence, plain_text, shorten};
+use super::{FetchFrom, ImageResult, MAX_CREATOR_CHARS, MAX_TITLE_CHARS, PAGE_SIZE, Source};
 use crate::storage::Result;
 use reqwest::Url;
 use serde::Deserialize;
@@ -13,9 +13,6 @@ use serde_json::Value;
 
 /// The licences asked for: ones that allow commercial use and changes.
 const LICENCE_TYPES: &str = "commercial,modification";
-
-/// The start of a result's own page on Openverse, which stands in for a missing landing page.
-const RESULT_PAGE: &str = "https://openverse.org/image/";
 
 /// The search request for one page: `<base>/v1/images/` with the query, the licence filter, the
 /// page size, the page and `mature=false`.
@@ -78,7 +75,11 @@ struct Record {
 
 impl Record {
     /// The result this record shows, or `None` when it is left out: a Commons file, a mature
-    /// one, or one without an id, a file link or a thumbnail.
+    /// one, or one without an id, a file link, a thumbnail or a landing page that is a web link.
+    ///
+    /// The title and creator are made plain and cut to [`MAX_TITLE_CHARS`] and
+    /// [`MAX_CREATOR_CHARS`]. The licence is named only from a code of `[a-z0-9-]` and a version
+    /// of digits and dots, and its link is kept only when it is a web link.
     fn into_result(self) -> Option<ImageResult> {
         let from_commons = self
             .source
@@ -90,16 +91,24 @@ impl Record {
         let id = present(self.id)?;
         let url = present(self.url)?;
         let thumbnail_url = present(self.thumbnail)?;
-        let title = present(self.title.map(|title| plain_text(&title)))
-            .unwrap_or_else(|| "Untitled".to_string());
-        let creator = present(self.creator.map(|creator| plain_text(&creator)));
-        let licence = match present(self.license) {
-            Some(code) => openverse_licence(&code, self.license_version.as_deref()),
+        let landing_url = web_link(self.foreign_landing_url)?;
+        let title = present(self.title.map(|title| plain_text(&title))).map_or_else(
+            || "Untitled".to_string(),
+            |title| shorten(&title, MAX_TITLE_CHARS),
+        );
+        let creator = present(self.creator.map(|creator| plain_text(&creator)))
+            .map(|creator| shorten(&creator, MAX_CREATOR_CHARS));
+        let code = present(self.license).filter(|code| {
+            code.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        });
+        let version = present(self.license_version)
+            .filter(|version| version.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+        let licence = match code {
+            Some(code) => openverse_licence(&code, version.as_deref()),
             None => "See source".to_string(),
         };
-        let licence_url = present(self.license_url);
-        let landing_url =
-            present(self.foreign_landing_url).unwrap_or_else(|| format!("{RESULT_PAGE}{id}"));
+        let licence_url = web_link(self.license_url);
         Some(ImageResult {
             source: Source::Openverse,
             credit: credit_line(creator.as_deref(), Source::Openverse, &licence),
@@ -199,7 +208,7 @@ mod tests {
                  "thumbnail": "https://api.openverse.org/v1/images/a3/thumb/"},
                 {"id": "a4", "title": "<b>Bold</b> &amp; plain", "creator": "   ", "license": "cc0",
                  "url": "https://example.org/a4.jpg", "thumbnail": "https://api.openverse.org/v1/images/a4/thumb/",
-                 "width": "wide"},
+                 "foreign_landing_url": "https://example.org/a4", "width": "wide"},
                 null,
                 {"id": 5, "url": "https://example.org/a5.jpg", "thumbnail": "https://example.org/a5-thumb.jpg"},
                 {"id": "a6", "title": "No thumbnail", "url": "https://example.org/a6.jpg"}
@@ -223,9 +232,102 @@ mod tests {
         assert_eq!(bold.creator, None);
         assert_eq!(bold.licence, "CC0");
         assert_eq!(bold.credit, "Openverse · CC0");
-        // With no landing page in the record, its page on Openverse stands in.
-        assert_eq!(bold.landing_url, "https://openverse.org/image/a4");
+        assert_eq!(bold.landing_url, "https://example.org/a4");
         assert_eq!((bold.width, bold.height), (0, 0));
+    }
+
+    /// One Openverse record with the given fields over a usable base.
+    fn record(extra: &str) -> String {
+        format!(
+            r#"{{"results": [{{"id": "r", "url": "https://example.org/r.jpg",
+                "thumbnail": "https://api.openverse.org/v1/images/r/thumb/",
+                "foreign_landing_url": "https://example.org/r", "license": "by", "license_version": "4.0",
+                "title": "T", {extra}}}]}}"#
+        )
+    }
+
+    fn parse_one(extra: &str) -> Option<ImageResult> {
+        parse_search(record(extra).as_bytes())
+            .unwrap()
+            .0
+            .into_iter()
+            .next()
+    }
+
+    #[test]
+    fn openverse_keeps_only_web_links() {
+        // A licence link that is not a web link is left out of the attribution.
+        for bad in ["javascript:alert(1)", "not a link", "ftp://example.org/l"] {
+            let result = parse_one(&format!(r#""license_url": "{bad}""#)).unwrap();
+            assert_eq!(
+                result.attribution, "\"T\". Licence: CC BY 4.0. Source: https://example.org/r",
+                "{bad}"
+            );
+        }
+        let result = parse_one(r#""license_url": "http://creativecommons.org/licenses/by/4.0/""#);
+        assert!(
+            result
+                .unwrap()
+                .attribution
+                .contains("(http://creativecommons.org/licenses/by/4.0/)")
+        );
+        // A record whose landing page is missing or not a web link is left out.
+        for landing in [
+            r#""foreign_landing_url": null"#,
+            r#""foreign_landing_url": "javascript:alert(1)""#,
+        ] {
+            let answer = record("\"creator\": \"c\"")
+                .replace(r#""foreign_landing_url": "https://example.org/r""#, landing);
+            assert!(
+                parse_search(answer.as_bytes()).unwrap().0.is_empty(),
+                "{landing}"
+            );
+        }
+    }
+
+    #[test]
+    fn openverse_names_only_plain_licence_codes_and_versions() {
+        let licence = |code: &str, version: &str| {
+            let answer = record("\"creator\": \"c\"")
+                .replace(r#""license": "by""#, &format!(r#""license": "{code}""#))
+                .replace(
+                    r#""license_version": "4.0""#,
+                    &format!(r#""license_version": "{version}""#),
+                );
+            parse_search(answer.as_bytes()).unwrap().0[0]
+                .licence
+                .clone()
+        };
+        assert_eq!(licence("by-sa", "3.0"), "CC BY-SA 3.0");
+        assert_eq!(licence("by<b>", "3.0"), "See source");
+        assert_eq!(licence("BY", "3.0"), "See source");
+        assert_eq!(licence("by", "3.0<i>"), "CC BY");
+        assert_eq!(licence("by", "v3"), "CC BY");
+    }
+
+    #[test]
+    fn openverse_cleans_and_cuts_titles_and_creators() {
+        let title = "t".repeat(400);
+        let creator = "c".repeat(400);
+        let answer = record(&format!(r#""creator": "{creator}""#)).replace(
+            r#""title": "T""#,
+            &format!(r#""title": "\u202e{title}\u0007""#),
+        );
+        let result = &parse_search(answer.as_bytes()).unwrap().0[0];
+        let cut_title = format!("{}…", "t".repeat(300));
+        let cut_creator = format!("{}…", "c".repeat(300));
+        assert_eq!(result.title, cut_title);
+        assert_eq!(result.creator.as_deref(), Some(cut_creator.as_str()));
+        assert_eq!(result.credit, format!("{}… · CC BY 4.0", "c".repeat(40)));
+        assert_eq!(
+            result.attribution,
+            format!(
+                "\"{cut_title}\" by {cut_creator}. Licence: CC BY 4.0. Source: https://example.org/r"
+            )
+        );
+        let hidden =
+            parse_one(r#""creator": "Gael\u200b \u2066Varoquaux\u2069 &#x202E;""#).unwrap();
+        assert_eq!(hidden.creator.as_deref(), Some("Gael Varoquaux"));
     }
 
     #[test]

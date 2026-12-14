@@ -60,9 +60,13 @@ impl Gate {
     }
 
     /// Takes one of the service's slots for a request, waiting for one to be free. While the
-    /// service is left alone, this fails as `busy` instead. The slot is given back when the
-    /// returned permit is dropped.
+    /// service is left alone, this fails as `busy` instead: at once, without waiting for a slot,
+    /// and again after the wait, in case the service answered busy meanwhile. The slot is given
+    /// back when the returned permit is dropped.
     pub async fn enter(&self, now: &Clock) -> Result<SemaphorePermit<'_>> {
+        if self.is_blocked(now()) {
+            return Err(busy(self.source, None));
+        }
         // The semaphore is never closed, so waiting for a slot cannot fail.
         let slot = self
             .slots
@@ -101,6 +105,39 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_blocked_service_fails_at_once_even_with_no_free_slot() {
+        let gate = Gate::new(Source::Openverse, 1);
+        let clock: Clock = Arc::new(Instant::now);
+        let _held = gate.enter(&clock).await.unwrap();
+        gate.note_busy(Instant::now(), Some(60));
+        let waited = tokio::time::timeout(Duration::from_millis(200), gate.enter(&clock)).await;
+        let error = waited
+            .expect("a blocked service must not wait for a slot")
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Busy);
+        assert_eq!(error.message, "Openverse is busy. Try again in a minute.");
+    }
+
+    #[tokio::test]
+    async fn a_slot_is_given_back_and_the_block_ends() {
+        let gate = Gate::new(Source::Commons, 1);
+        let start = Instant::now();
+        let offset = Arc::new(Mutex::new(Duration::ZERO));
+        let read = Arc::clone(&offset);
+        let clock: Clock = Arc::new(move || start + *read.lock().unwrap());
+        drop(gate.enter(&clock).await.unwrap());
+        let error = gate.note_busy(start, None);
+        assert_eq!(
+            error.message,
+            "Wikimedia Commons is busy. Try again in a minute."
+        );
+        *offset.lock().unwrap() = Duration::from_secs(59);
+        assert_eq!(gate.enter(&clock).await.unwrap_err().code, ErrorCode::Busy);
+        *offset.lock().unwrap() = Duration::from_secs(60);
+        assert!(gate.enter(&clock).await.is_ok());
+    }
 
     #[test]
     fn the_wait_after_a_busy_answer_is_clamped() {

@@ -10,12 +10,15 @@ use super::{MAX_CREDIT_CREATOR_CHARS, Source};
 const MAX_ENTITY_CHARS: usize = 10;
 
 /// Turns catalogue HTML into plain text: every tag is dropped, the entities `&amp;`, `&lt;`,
-/// `&gt;`, `&quot;`, `&#39;` and `&nbsp;` and numeric references are decoded, runs of white space
-/// become one space, and the ends are trimmed.
+/// `&gt;`, `&quot;`, `&#39;` and `&nbsp;` and numeric references are decoded, hidden characters
+/// are dropped, runs of white space become one space, and the ends are trimmed.
 ///
 /// A tag is `<` followed by a letter, `/`, `!` or `?`, up to the next `>`; a tag with no end drops
-/// the rest of the text. Any other `<` is kept as a character. An entity the list does not name is
-/// kept as written, and a numeric reference to no character becomes `U+FFFD`.
+/// the rest of the text. Any other `<` is kept as a character. A numeric reference is `&#` and
+/// decimal digits, or `&#x` and hex digits, then `;`. An entity the list does not name is kept as
+/// written, and a numeric reference to no character becomes `U+FFFD`. The hidden characters are
+/// control characters other than white space, and the bidirectional and zero-width formatting
+/// characters (see [`is_hidden`]), whether written as they are or as references.
 pub fn plain_text(html: &str) -> String {
     let mut decoded = String::with_capacity(html.len());
     let mut rest = html;
@@ -67,9 +70,15 @@ fn entity(text: &str) -> Option<(char, usize)> {
         "nbsp" => '\u{a0}',
         _ => {
             let number = name.strip_prefix('#')?;
+            // Digits only: `u32`'s parsers would also take a leading `+`.
             let code = match number.strip_prefix(['x', 'X']) {
-                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                None => number.parse::<u32>().ok()?,
+                Some(hex) if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                    u32::from_str_radix(hex, 16).ok()?
+                }
+                None if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => {
+                    number.parse::<u32>().ok()?
+                }
+                _ => return None,
             };
             char::from_u32(code)
                 .filter(|&c| c != '\0')
@@ -79,9 +88,36 @@ fn entity(text: &str) -> Option<(char, usize)> {
     Some((character, end + 2))
 }
 
-/// Replaces every run of white space with one space and trims both ends.
+/// Whether a character is one [`plain_text`] drops: a control character that is not white space,
+/// a bidirectional mark, embedding, override or isolate (U+061C, U+200E, U+200F, U+202A to
+/// U+202E, U+2066 to U+2069), or a zero-width character (U+200B to U+200D, U+2060, U+FEFF).
+fn is_hidden(c: char) -> bool {
+    (c.is_control() && !c.is_whitespace())
+        || matches!(
+            c,
+            '\u{061c}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{feff}'
+        )
+}
+
+/// Drops hidden characters, replaces every run of white space with one space and trims both ends.
 fn collapse_white_space(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let visible: String = text.chars().filter(|&c| !is_hidden(c)).collect();
+    visible.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Cuts text to `max_chars` characters, with `…` in place of the rest and no white space before
+/// it. Text that fits is returned as it is.
+pub fn shorten(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(max_chars).collect();
+    format!("{}…", kept.trim_end())
 }
 
 /// Names an Openverse licence from its code and version: `pdm` is `Public domain`, `cc0` is
@@ -110,11 +146,7 @@ pub fn credit_line(creator: Option<&str>, source: Source, licence: &str) -> Stri
     let Some(creator) = creator else {
         return format!("{} · {licence}", source.name());
     };
-    if creator.chars().count() <= MAX_CREDIT_CREATOR_CHARS {
-        return format!("{creator} · {licence}");
-    }
-    let kept: String = creator.chars().take(MAX_CREDIT_CREATOR_CHARS).collect();
-    format!("{}… · {licence}", kept.trim_end())
+    format!("{} · {licence}", shorten(creator, MAX_CREDIT_CREATOR_CHARS))
 }
 
 /// The full attribution kept with a picture:
@@ -170,6 +202,34 @@ mod tests {
             plain_text("&eacute; & &amp &#0; &#xD800;"),
             "&eacute; & &amp \u{fffd} \u{fffd}"
         );
+    }
+
+    #[test]
+    fn plain_text_drops_control_bidi_and_zero_width_characters() {
+        // As written in the text.
+        assert_eq!(
+            plain_text(
+                "\u{0}A\u{7}B\u{202E}C\u{200B}D\u{2066}E\u{feff}F\u{2060}G\u{200f}H\u{9f}I\u{2069}"
+            ),
+            "ABCDEFGHI"
+        );
+        // As references.
+        assert_eq!(
+            plain_text("&#x202E;x&#8203;y&#7;z&#x2067;&#65279;!"),
+            "xyz!"
+        );
+        // A sign is not part of a numeric reference.
+        assert_eq!(plain_text("&#+5;&#-5;&#x+41;"), "&#+5;&#-5;&#x+41;");
+        // Control characters that are white space still separate words.
+        assert_eq!(plain_text("a\tb\r\nc\u{85}d"), "a b c d");
+    }
+
+    #[test]
+    fn shorten_cuts_on_a_character_boundary() {
+        assert_eq!(shorten("abc", 3), "abc");
+        assert_eq!(shorten("abcd", 3), "abc…");
+        assert_eq!(shorten("éééé", 2), "éé…");
+        assert_eq!(shorten("ab cd", 3), "ab…");
     }
 
     #[test]

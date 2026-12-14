@@ -3,6 +3,7 @@
 
 use super::Source;
 use crate::storage::{ErrorCode, Result, StorageError};
+use reqwest::Url;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -47,4 +48,11 @@ where
 pub fn present(text: Option<String>) -> Option<String> {
     text.map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
+}
+
+/// A link from a record that is there and is an `http` or `https` link, as the URL parser writes
+/// it back out (so characters that do not belong in a link are percent-encoded).
+pub fn web_link(text: Option<String>) -> Option<String> {
+    let url = Url::parse(&present(text)?).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.into())
 }

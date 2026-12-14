@@ -4,9 +4,12 @@
 //! thumbnail and licence metadata; the file request asks for one file's rendering at
 //! [`COMMONS_PICK_WIDTH`] pixels, which is what a picked result fetches.
 
-use super::json::{lenient, present, read_answer, records, unreadable};
-use super::text::{attribution_line, credit_line, plain_text};
-use super::{COMMONS_PICK_WIDTH, COMMONS_THUMB_WIDTH, FetchFrom, ImageResult, PAGE_SIZE, Source};
+use super::json::{lenient, present, read_answer, records, unreadable, web_link};
+use super::text::{attribution_line, credit_line, plain_text, shorten};
+use super::{
+    COMMONS_PICK_WIDTH, COMMONS_THUMB_WIDTH, FetchFrom, ImageResult, MAX_CREATOR_CHARS,
+    MAX_TITLE_CHARS, PAGE_SIZE, Source,
+};
 use crate::storage::Result;
 use reqwest::Url;
 use serde::Deserialize;
@@ -149,19 +152,22 @@ fn text(field: Option<Field>) -> Option<String> {
 }
 
 /// The title a file shows when its metadata names none: the page title without `File:` and the
-/// extension.
+/// extension, made plain.
 fn title_from_page(page_title: &str) -> String {
     let name = page_title.strip_prefix("File:").unwrap_or(page_title);
     let name = match name.rsplit_once('.') {
         Some((stem, _)) if !stem.trim().is_empty() => stem,
         _ => name,
     };
-    present(Some(name.to_string())).unwrap_or_else(|| "Untitled".to_string())
+    present(Some(plain_text(name))).unwrap_or_else(|| "Untitled".to_string())
 }
 
 impl Page {
     /// The result this page shows, or `None` when it is left out: no title, no `imageinfo`, a file
-    /// type that is not a picture, or no thumbnail or description page.
+    /// type that is not a picture, no thumbnail, or no description page that is a web link.
+    ///
+    /// Every metadata field is made plain; the title and creator are cut to [`MAX_TITLE_CHARS`]
+    /// and [`MAX_CREATOR_CHARS`], and the licence link is kept only when it is a web link.
     fn into_result(self) -> Option<ImageResult> {
         let page_title = present(self.title)?;
         let info = records::<ImageInfo>(self.imageinfo?).next()?;
@@ -173,12 +179,13 @@ impl Page {
             return None;
         }
         let thumbnail_url = present(info.thumburl)?;
-        let landing_url = present(info.descriptionurl)?;
+        let landing_url = web_link(info.descriptionurl)?;
         let metadata = info.extmetadata.unwrap_or_default();
         let title = text(metadata.object_name).unwrap_or_else(|| title_from_page(&page_title));
-        let creator = text(metadata.artist);
+        let title = shorten(&title, MAX_TITLE_CHARS);
+        let creator = text(metadata.artist).map(|creator| shorten(&creator, MAX_CREATOR_CHARS));
         let licence = text(metadata.licence).unwrap_or_else(|| "See source".to_string());
-        let licence_url = text(metadata.licence_url);
+        let licence_url = web_link(text(metadata.licence_url));
         Some(ImageResult {
             source: Source::Commons,
             credit: credit_line(creator.as_deref(), Source::Commons, &licence),
@@ -343,6 +350,70 @@ mod tests {
         let (results, more) = parse_search(br#"{"batchcomplete":true}"#).unwrap();
         assert!(results.is_empty());
         assert!(!more);
+    }
+
+    /// One Commons page with the given `imageinfo` fields and metadata over a usable base.
+    fn page(title: &str, info: &str, metadata: &str) -> Vec<ImageResult> {
+        let answer = format!(
+            r#"{{"query": {{"pages": [{{"title": "{title}", "index": 1, "imageinfo": [{{
+                "mime": "image/jpeg", "thumburl": "https://thumb.wikimedia.org/t.jpg",
+                {info} "extmetadata": {{{metadata}}}}}]}}]}}}}"#
+        );
+        parse_search(answer.as_bytes()).unwrap().0
+    }
+
+    const LANDING: &str = r#""descriptionurl": "https://commons.wikimedia.org/wiki/File:A.jpg","#;
+
+    #[test]
+    fn commons_keeps_only_web_links() {
+        let results = page(
+            "File:A.jpg",
+            LANDING,
+            r#""LicenseShortName": {"value": "CC BY 4.0"}, "LicenseUrl": {"value": "javascript:alert(1)"}"#,
+        );
+        assert_eq!(
+            results[0].attribution,
+            "\"A\". Licence: CC BY 4.0. Source: https://commons.wikimedia.org/wiki/File:A.jpg"
+        );
+        for landing in [
+            r#""descriptionurl": "ftp://commons.wikimedia.org/x","#,
+            r#""descriptionurl": "not a link","#,
+            "",
+        ] {
+            assert!(page("File:A.jpg", landing, "").is_empty(), "{landing}");
+        }
+    }
+
+    #[test]
+    fn commons_cleans_and_cuts_every_shown_field() {
+        let results = page(
+            "File:\u{202e}Evil\u{200b}.jpg",
+            LANDING,
+            r#""Artist": {"value": "<b>Kenny</b>\u2066 Muir\u0000"},
+               "LicenseShortName": {"value": "CC BY\u202e 4.0&#x200F;"}"#,
+        );
+        let result = &results[0];
+        assert_eq!(result.title, "Evil");
+        assert_eq!(result.creator.as_deref(), Some("Kenny Muir"));
+        assert_eq!(result.licence, "CC BY 4.0");
+        assert_eq!(result.credit, "Kenny Muir · CC BY 4.0");
+
+        let long = format!(
+            r#""ObjectName": {{"value": "{}"}}, "Artist": {{"value": "{}"}}"#,
+            "o".repeat(400),
+            "a".repeat(400)
+        );
+        let result = &page("File:A.jpg", LANDING, &long)[0];
+        let cut_title = format!("{}…", "o".repeat(300));
+        let cut_creator = format!("{}…", "a".repeat(300));
+        assert_eq!(result.title, cut_title);
+        assert_eq!(result.creator.as_deref(), Some(cut_creator.as_str()));
+        assert_eq!(
+            result.attribution,
+            format!(
+                "\"{cut_title}\" by {cut_creator}. Licence: See source. Source: https://commons.wikimedia.org/wiki/File:A.jpg"
+            )
+        );
     }
 
     #[test]

@@ -155,18 +155,57 @@ impl NetConfig {
         })
     }
 
+    /// Checks one redirect of a client pinned to `hosts`: the link must be `https` on the default
+    /// port, with no user name or password, on one of `hosts`, or be on the automation origin, and
+    /// must pass [`Self::check_url`]. Any other link is refused as not a link the app can read.
+    fn check_pinned(&self, url: &Url, hosts: &[&str]) -> Result<()> {
+        let on_hosts = url.scheme() == "https"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.host_str().is_some_and(|host| hosts.contains(&host));
+        if !on_hosts && !self.is_automation(url) {
+            return Err(refused(NOT_A_LINK));
+        }
+        self.check_url(url)
+    }
+
     /// Builds a client that sends `user_agent`, keeps no cookies and uses no proxy, gives up on a
     /// connection after the connect time-out, follows at most [`MAX_REDIRECTS`] redirects that
     /// each pass [`Self::check_url`] and never send the previous link as `Referer`, and connects
     /// only to public addresses.
     pub fn client(&self, user_agent: &str) -> Result<reqwest::Client> {
+        self.build_client(user_agent, None)
+    }
+
+    /// Builds a client like [`Self::client`] for one service, whose redirects are followed only
+    /// to `hosts` over `https` on the default port (or to the automation origin). A redirect
+    /// anywhere else is refused, so the service's user agent never reaches another host.
+    pub fn client_for_hosts(
+        &self,
+        user_agent: &str,
+        hosts: &'static [&'static str],
+    ) -> Result<reqwest::Client> {
+        self.build_client(user_agent, Some(hosts))
+    }
+
+    /// Builds a client; with `hosts`, its redirects are pinned to them.
+    fn build_client(
+        &self,
+        user_agent: &str,
+        hosts: Option<&'static [&'static str]>,
+    ) -> Result<reqwest::Client> {
         let config = self.clone();
         let redirects = Policy::custom(move |attempt| {
             // `previous` holds the first link and every redirect followed so far.
             if attempt.previous().len() > MAX_REDIRECTS {
                 return attempt.error(refused(TOO_MANY_REDIRECTS));
             }
-            match config.check_url(attempt.url()) {
+            let checked = match hosts {
+                Some(hosts) => config.check_pinned(attempt.url(), hosts),
+                None => config.check_url(attempt.url()),
+            };
+            match checked {
                 Ok(()) => attempt.follow(),
                 Err(refusal) => attempt.error(refusal),
             }
@@ -243,6 +282,33 @@ mod tests {
                 .check_url(&Url::parse("https://example.com/a.png").unwrap())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn a_pinned_client_follows_only_its_own_hosts() {
+        let config = NetConfig::new(Some("http://127.0.0.1:8123"));
+        let hosts = &["thumb.wikimedia.org", "upload.wikimedia.org"];
+        let hop = |url: &str| config.check_pinned(&Url::parse(url).unwrap(), hosts);
+        assert!(hop("https://thumb.wikimedia.org/a.jpg").is_ok());
+        assert!(hop("https://upload.wikimedia.org/a.jpg").is_ok());
+        assert!(hop("http://127.0.0.1:8123/elsewhere.jpg").is_ok());
+        for off in [
+            "https://example.com/a.jpg",
+            "https://api.openverse.org/v1/images/a/thumb/",
+            "https://thumb.wikimedia.org:8443/a.jpg",
+            "http://thumb.wikimedia.org/a.jpg",
+            "https://user@thumb.wikimedia.org/a.jpg",
+            "http://127.0.0.1:8124/a.jpg",
+            "https://192.168.1.5/a.jpg",
+        ] {
+            let error = hop(off).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Refused, "{off}");
+            assert_eq!(
+                error.message, "This is not a link the app can read.",
+                "{off}"
+            );
+        }
+        assert!(config.client_for_hosts(API_USER_AGENT, hosts).is_ok());
     }
 
     #[test]

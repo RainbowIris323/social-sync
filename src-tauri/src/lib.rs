@@ -1,9 +1,9 @@
 //! Social Sync core: the Rust side of the Tauri app.
 
 mod commands;
-// The streaming download (`download`, `Sink`, `Cancel`, `Accept`, `Limits`), `FETCH_USER_AGENT`,
-// the image and video caps and `FileKind::extension` are used by the media fetch command, which
-// the next task adds.
+// The streaming download (`download`, `Sink`, `Cancel`, `Accept`, `Limits`), `NetConfig::client`,
+// `FETCH_USER_AGENT`, the image and video caps and `FileKind::extension` are used by the media
+// fetch command, which the next task adds.
 #[allow(dead_code)]
 mod net;
 mod sources;

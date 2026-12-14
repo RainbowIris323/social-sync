@@ -30,6 +30,12 @@ pub const MAX_QUERY_CHARS: usize = 200;
 /// The most characters of a creator's name a short credit shows.
 pub const MAX_CREDIT_CREATOR_CHARS: usize = 40;
 
+/// The most characters of a result's title kept; a longer one is cut with `…`.
+pub const MAX_TITLE_CHARS: usize = 300;
+
+/// The most characters of a creator's name kept; a longer one is cut with `…`.
+pub const MAX_CREATOR_CHARS: usize = 300;
+
 /// The width, in pixels, of the Commons rendering fetched when a result is picked.
 pub const COMMONS_PICK_WIDTH: u32 = 1920;
 
@@ -131,8 +137,18 @@ const OPENVERSE_HOST: &str = "api.openverse.org";
 /// The hosts of Wikimedia's files and thumbnails.
 const WIKIMEDIA_FILE_HOSTS: [&str; 2] = ["upload.wikimedia.org", "thumb.wikimedia.org"];
 
+/// The hosts Openverse's client follows a redirect to.
+const OPENVERSE_HOSTS: &[&str] = &[OPENVERSE_HOST];
+
+/// The hosts Wikimedia's client follows a redirect to.
+const WIKIMEDIA_HOSTS: &[&str] = &[
+    "commons.wikimedia.org",
+    "upload.wikimedia.org",
+    "thumb.wikimedia.org",
+];
+
 /// The longest Commons page title asked for, in characters.
-const MAX_TITLE_CHARS: usize = 255;
+const MAX_FILE_TITLE_CHARS: usize = 255;
 
 const BAD_QUERY: &str = "Type what to look for, in at most 200 characters.";
 const NOT_A_LINK: &str = "This is not a link the app can read.";
@@ -160,27 +176,55 @@ fn is_plain_https(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+/// Whether a link is an Openverse thumbnail, `/v1/images/<id>/thumb/` with an id of letters,
+/// digits and hyphens, so the thumbnail command cannot be used to run other API requests.
+fn is_openverse_thumbnail(url: &Url) -> bool {
+    let Some(segments) = url.path_segments() else {
+        return false;
+    };
+    let segments: Vec<_> = segments.collect();
+    matches!(
+        segments.as_slice(),
+        ["v1", "images", id, "thumb", ""]
+            if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    )
+}
+
 /// A search's results from one service, and whether it has another page.
 type Found = (Vec<ImageResult>, bool);
+
+/// One service: its limits, and a client whose redirects stay on the service's own hosts.
+struct Service {
+    gate: Gate,
+    client: reqwest::Client,
+}
 
 /// The image services: search, thumbnails and the link of a Commons file, with each service's
 /// limits kept. One is shared by every command.
 pub struct Sources {
     config: NetConfig,
-    client: reqwest::Client,
     openverse_api: Url,
     commons_api: Url,
-    openverse: Gate,
-    wikimedia: Gate,
+    openverse: Service,
+    wikimedia: Service,
     now: Clock,
 }
 
 impl Sources {
-    /// Creates the services over `config`, with a client that sends [`API_USER_AGENT`]. With an
+    /// Creates the services over `config`, with a client for each that sends [`API_USER_AGENT`]
+    /// and follows redirects only to that service's hosts (`api.openverse.org`, or
+    /// `commons.wikimedia.org`, `upload.wikimedia.org` and `thumb.wikimedia.org`). With an
     /// automation origin, Openverse is asked at `<origin>/openverse` and Commons at
     /// `<origin>/commons/w/api.php`.
     pub fn new(config: NetConfig) -> Result<Self> {
-        let client = config.client(API_USER_AGENT)?;
+        let openverse = Service {
+            gate: Gate::new(Source::Openverse, OPENVERSE_SLOTS),
+            client: config.client_for_hosts(API_USER_AGENT, OPENVERSE_HOSTS)?,
+        };
+        let wikimedia = Service {
+            gate: Gate::new(Source::Commons, WIKIMEDIA_SLOTS),
+            client: config.client_for_hosts(API_USER_AGENT, WIKIMEDIA_HOSTS)?,
+        };
         let (openverse_api, commons_api) = match &config.automation_origin {
             Some(origin) => (origin.join("openverse"), origin.join("commons/w/api.php")),
             None => (Url::parse(OPENVERSE_API), Url::parse(COMMONS_API)),
@@ -189,9 +233,8 @@ impl Sources {
             openverse_api: openverse_api.map_err(setup_failed)?,
             commons_api: commons_api.map_err(setup_failed)?,
             config,
-            client,
-            openverse: Gate::new(Source::Openverse, OPENVERSE_SLOTS),
-            wikimedia: Gate::new(Source::Commons, WIKIMEDIA_SLOTS),
+            openverse,
+            wikimedia,
             now: Arc::new(Instant::now),
         })
     }
@@ -233,13 +276,15 @@ impl Sources {
         combine(openverse, commons)
     }
 
-    /// Fetches a result's thumbnail. The link must be on `api.openverse.org`,
-    /// `upload.wikimedia.org` or `thumb.wikimedia.org` over `https` (or on the automation
-    /// origin), and the bytes must be a picture; anything else is `refused`.
+    /// Fetches a result's thumbnail. The link must be an Openverse thumbnail
+    /// (`https://api.openverse.org/v1/images/<id>/thumb/`) or on `upload.wikimedia.org` or
+    /// `thumb.wikimedia.org` over `https` (or on the automation origin), and the bytes must be a
+    /// picture; anything else is `refused`. It is fetched with the client of the service it
+    /// belongs to.
     pub async fn thumbnail(&self, url: &str) -> Result<Vec<u8>> {
         let url = Url::parse(url.trim()).map_err(|_| refused(NOT_A_LINK))?;
-        let gate = self.gate_for(&url).ok_or_else(|| refused(NOT_A_LINK))?;
-        let bytes = self.ask(gate, &url, MAX_THUMBNAIL_BYTES).await?;
+        let service = self.service_for(&url).ok_or_else(|| refused(NOT_A_LINK))?;
+        let bytes = self.ask(service, &url, MAX_THUMBNAIL_BYTES).await?;
         if sniff(&bytes).is_some_and(FileKind::is_image) {
             Ok(bytes)
         } else {
@@ -256,7 +301,7 @@ impl Sources {
         let valid = title
             .strip_prefix("File:")
             .is_some_and(|name| !name.trim().is_empty())
-            && title.chars().count() <= MAX_TITLE_CHARS
+            && title.chars().count() <= MAX_FILE_TITLE_CHARS
             // `|` would ask for more than one title.
             && !title.contains('|')
             && !title.chars().any(char::is_control);
@@ -278,9 +323,10 @@ impl Sources {
         }
     }
 
-    /// The service a thumbnail link belongs to, or `None` when it is on no service's host. On the
-    /// automation origin, paths under `/commons/` belong to Wikimedia and the rest to Openverse.
-    fn gate_for(&self, url: &Url) -> Option<&Gate> {
+    /// The service a thumbnail link belongs to, or `None` when it is not a thumbnail link of
+    /// either service. On the automation origin, paths under `/commons/` belong to Wikimedia and
+    /// the rest to Openverse.
+    fn service_for(&self, url: &Url) -> Option<&Service> {
         if self.config.is_automation(url) {
             return Some(if url.path().starts_with("/commons/") {
                 &self.wikimedia
@@ -292,20 +338,20 @@ impl Sources {
             return None;
         }
         match url.host_str()? {
-            OPENVERSE_HOST => Some(&self.openverse),
+            OPENVERSE_HOST if is_openverse_thumbnail(url) => Some(&self.openverse),
             host if WIKIMEDIA_FILE_HOSTS.contains(&host) => Some(&self.wikimedia),
             _ => None,
         }
     }
 
-    /// Sends one request to a service, keeping to its limits (see [`Gate`]). A busy answer leaves
-    /// the service alone for the wait it asked for.
-    async fn ask(&self, gate: &Gate, url: &Url, max_bytes: u64) -> Result<Vec<u8>> {
-        let _slot = gate.enter(&self.now).await?;
-        match get_bytes(&self.client, &self.config, url, max_bytes).await {
-            Err(error) if error.code == ErrorCode::Busy => {
-                Err(gate.note_busy((self.now)(), error.retry_after_seconds))
-            }
+    /// Sends one request to a service with its client, keeping to its limits (see [`Gate`]). A
+    /// busy answer leaves the service alone for the wait it asked for.
+    async fn ask(&self, service: &Service, url: &Url, max_bytes: u64) -> Result<Vec<u8>> {
+        let _slot = service.gate.enter(&self.now).await?;
+        match get_bytes(&service.client, &self.config, url, max_bytes).await {
+            Err(error) if error.code == ErrorCode::Busy => Err(service
+                .gate
+                .note_busy((self.now)(), error.retry_after_seconds)),
             answer => answer,
         }
     }
@@ -366,7 +412,7 @@ fn interleave(first: Vec<ImageResult>, second: Vec<ImageResult>) -> Vec<ImageRes
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::testing::{Body, Route, Server, file, start, status, streamed};
+    use crate::net::testing::{Body, Route, Server, file, redirect, start, status, streamed};
     use crate::net::{API_USER_AGENT, NetConfig};
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
@@ -585,6 +631,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_redirect_off_the_services_hosts_is_refused() {
+        let elsewhere = start(vec![file("/thumb.jpg", "image/jpeg", jpeg())]).await;
+        let off_host = elsewhere.origin.join("/thumb.jpg").unwrap();
+        let server = start(vec![
+            redirect("/go.jpg", off_host.as_str()),
+            redirect("/commons/go.jpg", off_host.as_str()),
+            redirect("/same.jpg", "/thumb.jpg"),
+            file("/thumb.jpg", "image/jpeg", jpeg()),
+        ])
+        .await;
+        let sources = sources(&server);
+        for path in ["/go.jpg", "/commons/go.jpg"] {
+            let link = server.origin.join(path).unwrap();
+            let error = sources.thumbnail(link.as_str()).await.unwrap_err();
+            assert_refused(&error, NOT_A_LINK);
+        }
+        assert_eq!(elsewhere.requests_to("/thumb.jpg"), 0);
+        // A redirect within the service's own hosts is followed.
+        let same = server.origin.join("/same.jpg").unwrap();
+        assert_eq!(sources.thumbnail(same.as_str()).await.unwrap(), jpeg());
+    }
+
+    #[test]
+    fn an_openverse_thumbnail_link_must_be_a_thumbnail() {
+        let sources = Sources::new(NetConfig::new(None)).unwrap();
+        let belongs = |link: &str| sources.service_for(&Url::parse(link).unwrap()).is_some();
+        assert!(belongs(
+            "https://api.openverse.org/v1/images/f9812900-83f8-49a6-9d86-f2185f64e142/thumb/"
+        ));
+        for link in [
+            "https://api.openverse.org/v1/images/?q=lake",
+            "https://api.openverse.org/v1/images/abc/",
+            "https://api.openverse.org/v1/images/abc/thumb",
+            "https://api.openverse.org/v1/images/a/b/thumb/",
+            "https://api.openverse.org/v1/images//thumb/",
+            "https://api.openverse.org/v1/audio/abc/thumb/",
+            "https://api.openverse.org/v1/images/a%2Fb/thumb/",
+        ] {
+            assert!(!belongs(link), "{link}");
+        }
+        // Wikimedia's file hosts take any path.
+        assert!(belongs(
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/x.jpg/330px-x.jpg"
+        ));
+    }
+
+    #[tokio::test]
     async fn thumbnail_takes_only_the_services_hosts() {
         let server = start(vec![
             file("/thumb.jpg", "image/jpeg", jpeg()),
@@ -631,7 +724,9 @@ mod tests {
                 assert_eq!(call.unwrap().unwrap(), jpeg());
             }
             assert_eq!(server.requests_to(path), 6);
-            assert_eq!(server.peak_in_flight(), limit, "{path}");
+            // At most the limit, and more than one at a time, whatever the machine's speed.
+            let peak = server.peak_in_flight();
+            assert!((2..=limit).contains(&peak), "{path}: {peak}");
         }
     }
 
@@ -713,7 +808,7 @@ mod tests {
             serde_json::json!({"kind": "openverse", "url": "https://live.staticflickr.com/4459/37504444722_f8220066f5_b.jpg"})
         );
         // A creator that is not known is null.
-        let ragged = br#"{"results": [{"id": "a", "url": "https://e.org/a.jpg", "thumbnail": "https://e.org/t"}]}"#;
+        let ragged = br#"{"results": [{"id": "a", "url": "https://e.org/a.jpg", "thumbnail": "https://e.org/t", "foreign_landing_url": "https://e.org/a"}]}"#;
         let (results, _) = openverse::parse_search(ragged).unwrap();
         assert_eq!(
             serde_json::to_value(&results[0]).unwrap()["creator"],

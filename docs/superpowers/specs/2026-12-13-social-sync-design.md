@@ -84,12 +84,18 @@ Project canvas is 1080×1920 at 30 fps.
  [timeline: base | overlays | text | captions | music]
 ```
 
-- **Base video:** a local video. A 16:9 source gets a reframe choice: crop to
-  fill (with a movable crop window), fit with blurred background, or stacked
-  (recording on top, second video or blur below).
+- **Base video:** one or more local videos played in series. Each clip gets
+  its own reframe choice: crop to fill (with a movable crop window), fit with
+  blurred background, or stacked (recording on top, second crop or blur
+  below). Clips can be added, trimmed, split, reordered and deleted.
+  (Several videos in series: maintainer decision, 2026-12-13.)
 - **Overlays:** add from a local file, a link, or image search. Pick the time
-  range, draw the crop rectangle, type or accept the source name. Drag and
-  resize on the canvas; defaults to the "above head" slot.
+  range, choose the area to show by moving and zooming a crop window (as in
+  the approved mockup, `docs/design/mockups/editor.html`), type or accept the
+  source name. Drag and resize on the canvas; defaults to the "above head"
+  slot. Several overlays can be on screen at once: each sits on a layer,
+  higher layers are drawn on top, and an overlay can be moved forward or
+  backward. (Layers: maintainer decision, 2026-12-13.)
 - **Text:** title banner and free text, with a few styles.
 - **Captions:** generated from speech, editable word by word.
 - **Music:** search NCS by name, genre or mood; preview; add; volume and
@@ -172,9 +178,11 @@ only from CI, so iOS testing is build, download, install through SideStore.
 
 ### Milestone 1 — Core editor, all devices
 
-Project save/load; import local video; 16:9 to vertical reframe modes; trim
-and split; overlays from local video and image files with time range, crop and
-source credit; title and text; preview; export; export sheet.
+Project save/load; import local videos and play several in series; 16:9 to
+vertical reframe modes per clip; trim, split and reorder; overlays from local
+video and image files with time range, crop and source credit, several at once
+on layers; title and text; preview; export; export sheet. The interface
+follows the approved mockup in `docs/design/mockups/editor.html`.
 
 ### Milestone 2 — Sourcing
 

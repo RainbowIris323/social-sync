@@ -47,6 +47,8 @@ export interface EditorHandle {
   canUndo: boolean;
   /** Whether there is an undone edit to redo, and no gesture is open. */
   canRedo: boolean;
+  /** Whether a gesture (a drag, or a sheet's open edit) is open; changes only as one starts or ends. */
+  gestureOpen: boolean;
   /** Whether each media file can be read, by media id; a media not yet looked for has no entry. */
   media: ReadonlyMap<string, MediaStatus>;
   /**
@@ -339,6 +341,7 @@ export function useEditor(
     dispatch,
     canUndo: state.past.length > 0 && state.gesture === null,
     canRedo: state.future.length > 0 && state.gesture === null,
+    gestureOpen: state.gesture !== null,
     media,
     refreshMedia,
     player,

@@ -19,10 +19,18 @@ import { chooseFile } from './chooseFile';
 import { holdsGesture } from './clipActions';
 import { useEditorContext } from './EditorContext';
 import { importMedia } from './importFlow';
+import type { MediaEntry } from '../../project/schema';
+import type { ImportWarning } from '../../engine/probe';
 import './AddVideo.css';
 
-/** The room the Video row keeps after its last clip for the button, in CSS pixels. */
-export const ADD_VIDEO_WIDTH = 48;
+/** The width of the "Add video" button, in CSS pixels. */
+const ADD_VIDEO_BUTTON = 44;
+
+/** The gap between the last Video clip and the button, in CSS pixels. */
+export const ADD_VIDEO_GAP = 4;
+
+/** The room the Video row keeps after its last clip for the button and its gap, in CSS pixels. */
+export const ADD_VIDEO_WIDTH = ADD_VIDEO_BUTTON + ADD_VIDEO_GAP;
 
 /** What the "Add video" button and its progress card share. */
 interface AddVideoState {
@@ -55,12 +63,28 @@ export function AddVideoProvider(props: { children: ReactNode }): JSX.Element {
   const [importing, setImporting] = useState<AddVideoState['importing']>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  /** Whether a chooser is open or an import is running, set before the chooser opens. */
+  const busy = useRef(false);
+  /** An import that has finished and waits for the editor to have no open gesture. */
+  const [finished, setFinished] = useState<{
+    media: MediaEntry;
+    warnings: ImportWarning[];
+  } | null>(null);
+  /** The finished import last added, so that it is added once. */
+  const applied = useRef<typeof finished>(null);
   /** The editor as it is when the import ends, which is later than when it started. */
   const latest = useRef(editor);
   useEffect(() => {
     latest.current = editor;
   }, [editor]);
-  const { storage, project } = editor;
+  // Closing the editor stops a copy in progress.
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+    },
+    [],
+  );
+  const { storage, project, gestureOpen, sheet } = editor;
   const projectId = project.id;
   const copying = storage.mode === 'copy';
 
@@ -89,52 +113,66 @@ export function AddVideoProvider(props: { children: ReactNode }): JSX.Element {
           setProblem(outcome.message);
           return;
         }
-        const { media, warnings } = outcome;
-        const { project: now, selection, dispatch, select, toast } = latest.current;
-        const index = selection?.track === 'video' ? selection.index + 1 : now.segments.length;
-        dispatch({
-          type: 'edit',
-          action: {
-            type: 'addClip',
-            segment: {
-              id: newId(),
-              mediaId: media.id,
-              sourceStart: 0,
-              sourceEnd: media.durationSeconds,
-              reframe: defaultReframe(mediaDisplaySize(media)),
-            },
-            media,
-            index,
-          },
-        });
-        select({ track: 'video', index });
-        toast(
-          [`Added ${media.name}`, ...warnings.map((w) => IMPORT_WARNING_TEXT[w])].join('. '),
-          true,
-        );
+        if (controller.signal.aborted) {
+          return;
+        }
+        // Held until no gesture is open, so it is its own undo step and does not join a drag.
+        setFinished({ media: outcome.media, warnings: outcome.warnings });
       } catch (error) {
         setProblem(messageOf(error));
       } finally {
         abort.current = null;
+        busy.current = false;
         setImporting(null);
       }
     },
     [storage, projectId, copying],
   );
 
+  // Add the finished video once no gesture is open, after the selected clip as it is then.
+  useEffect(() => {
+    if (!finished || finished === applied.current || gestureOpen || holdsGesture(sheet)) {
+      return;
+    }
+    const { media, warnings } = finished;
+    const { project: now, selection, dispatch, select, toast } = latest.current;
+    const index = selection?.track === 'video' ? selection.index + 1 : now.segments.length;
+    applied.current = finished;
+    dispatch({
+      type: 'edit',
+      action: {
+        type: 'addClip',
+        segment: {
+          id: newId(),
+          mediaId: media.id,
+          sourceStart: 0,
+          sourceEnd: media.durationSeconds,
+          reframe: defaultReframe(mediaDisplaySize(media)),
+        },
+        media,
+        index,
+      },
+    });
+    select({ track: 'video', index });
+    toast([`Added ${media.name}`, ...warnings.map((w) => IMPORT_WARNING_TEXT[w])].join('. '), true);
+  }, [finished, gestureOpen, sheet]);
+
   const state = useMemo<AddVideoState>(
     () => ({
       importing,
       problem,
       start: () => {
-        if (importing) {
+        if (busy.current) {
           return;
         }
+        busy.current = true;
         if (copying) {
           // The chooser opens inside the tap, as iOS requires.
           void chooseFile('video').then((file) => {
             if (file) {
               void add(file);
+            } else {
+              busy.current = false;
             }
           });
         } else {
@@ -148,7 +186,7 @@ export function AddVideoProvider(props: { children: ReactNode }): JSX.Element {
         setProblem(null);
       },
     }),
-    [importing, problem, copying, add],
+    [problem, importing, copying, add],
   );
   return <AddVideoContext.Provider value={state}>{props.children}</AddVideoContext.Provider>;
 }
@@ -181,7 +219,7 @@ export function AddVideoButton(props: { left: number }): JSX.Element {
     <button
       type="button"
       className="btn ghost add-video"
-      style={{ left: props.left }}
+      style={{ left: props.left, width: ADD_VIDEO_BUTTON }}
       aria-label="Add video"
       disabled={importing !== null || holdsGesture(sheet)}
       onClick={start}

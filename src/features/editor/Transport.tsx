@@ -26,11 +26,13 @@ function TimeReadout(props: { player: PreviewPlayer; duration: number }): JSX.El
 
 /**
  * The transport under the preview: Play or Pause, the playhead and length, and the selected
- * clip's "Row: label", a button that opens the clip panel (named "Clip details, Row: label").
+ * clip's "Row: label", a button on a phone that opens the clip panel (named "Clip details, Row: label"), and plain
+ * text in the wide layout, where the inspector shows the panel.
  *
+ * @param props - Whether the editor is in the wide layout.
  * @returns The transport.
  */
-export function Transport(): JSX.Element {
+export function Transport(props: { wide: boolean }): JSX.Element {
   const { player, preview, project, selection, sheet, openSheet } = useEditorContext();
   const clip = selection && clipRange(project, selection);
   return (
@@ -52,7 +54,7 @@ export function Transport(): JSX.Element {
       </button>
       <TimeReadout player={player} duration={totalDuration(project.segments)} />
       <span className="sp" />
-      {clip ? (
+      {clip && !props.wide ? (
         <button
           type="button"
           className="zoomlbl"
@@ -66,7 +68,7 @@ export function Transport(): JSX.Element {
           {`${clip.row}: ${clip.label}`}
         </button>
       ) : (
-        <span className="zoomlbl" />
+        <span className="zoomlbl">{clip ? `${clip.row}: ${clip.label}` : ''}</span>
       )}
     </div>
   );

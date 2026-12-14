@@ -3,10 +3,8 @@
   position: absolute;
   top: 4px;
   bottom: 4px;
-  width: 44px;
   min-height: 0;
   padding: 0;
-  border: 1px dashed var(--c-line-strong);
 }
 /* The touch area reaches --tap, taller than the clip-height button. */
 .lane .btn.add-video::after {

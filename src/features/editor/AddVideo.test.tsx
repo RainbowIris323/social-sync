@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
@@ -84,6 +84,15 @@ function current() {
   return defined(thePlayer().setProject.mock.calls.at(-1)?.[0]);
 }
 
+/** A promise settled from outside, for an import that finishes when the test says. */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe('Add video', () => {
   it('adds the video at the end when nothing is selected, and Undo removes it with its media', async () => {
     await openEditor();
@@ -111,6 +120,10 @@ describe('Add video', () => {
     expect(
       await screen.findByRole('button', { name: 'Video: Take 2, 0:03.0 to 0:07.0' }),
     ).toHaveAttribute('aria-pressed', 'true');
+    // The player is given the project in an effect, which may run just after the clip shows.
+    await waitFor(() => {
+      expect(current().segments).toHaveLength(3);
+    });
     const project = current();
     expect(project.overlays[0]).toMatchObject({ start: 1, end: 3 });
     expect(project.texts.find((t) => t.id === 't2')).toMatchObject({ start: 7 });
@@ -173,5 +186,86 @@ describe('Add video', () => {
     expect(screen.getByRole('button', { name: 'Add video' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Reframe' }));
     expect(screen.getByRole('button', { name: 'Add video' })).toBeDisabled();
+  });
+
+  it('holds an import that finishes during a timeline drag until the drag ends', async () => {
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const pending = deferred<Awaited<ReturnType<typeof importMedia>>>();
+    vi.mocked(importMedia).mockReturnValue(pending.promise);
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: /^Video: Take 1, / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add video' }));
+    await screen.findByRole('progressbar', { name: 'Copying your video' });
+    const handle = screen.getByRole('button', { name: 'Trim end of Take 1' });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 100, clientY: 20 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 80, clientY: 20 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 60, clientY: 20 });
+    await act(async () => {
+      pending.resolve({ ok: true, media: BROLL, warnings: [] });
+      await pending.promise;
+    });
+    expect(current().segments).toHaveLength(2);
+    expect(screen.queryByText('Added b-roll.mp4')).not.toBeInTheDocument();
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 60, clientY: 20 });
+    expect(await screen.findByText('Added b-roll.mp4')).toBeInTheDocument();
+    expect(current().segments).toHaveLength(3);
+    const toast = defined(screen.getByText('Added b-roll.mp4').parentElement);
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    // Only the clip and its media go; the trim is its own step.
+    expect(current().segments).toHaveLength(2);
+    expect(current().media.map((m) => m.id)).not.toContain('m5');
+    expect(defined(current().segments[0]).sourceEnd).toBeLessThan(5);
+  });
+
+  it('holds an import that finishes while a gesture sheet is open until it closes', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof importMedia>>>();
+    vi.mocked(importMedia).mockReturnValue(pending.promise);
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Add video' }));
+    await screen.findByRole('progressbar', { name: 'Copying your video' });
+    fireEvent.click(screen.getByRole('button', { name: 'Reframe' }));
+    await act(async () => {
+      pending.resolve({ ok: true, media: BROLL, warnings: [] });
+      await pending.promise;
+    });
+    expect(current().segments).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Reframe' }));
+    expect(await screen.findByText('Added b-roll.mp4')).toBeInTheDocument();
+    expect(current().segments).toHaveLength(3);
+  });
+
+  it('stops an import in progress when the editor closes, and adds nothing', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof importMedia>>>();
+    let signal: AbortSignal | undefined;
+    vi.mocked(importMedia).mockImplementation((args) => {
+      signal = args.signal;
+      return pending.promise;
+    });
+    await openEditor();
+    const player = thePlayer();
+    fireEvent.click(screen.getByRole('button', { name: 'Add video' }));
+    await screen.findByRole('progressbar', { name: 'Copying your video' });
+    cleanup();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      pending.resolve({ ok: true, media: BROLL, warnings: [] });
+      await pending.promise;
+    });
+    expect(defined(player.setProject.mock.calls.at(-1)?.[0]).segments).toHaveLength(2);
+  });
+
+  it('opens one chooser for two quick presses', async () => {
+    const chosen = deferred<File | null>();
+    vi.mocked(chooseFile).mockReturnValue(chosen.promise);
+    await openEditor();
+    const button = screen.getByRole('button', { name: 'Add video' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(chooseFile).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      chosen.resolve(null);
+      await chosen.promise;
+    });
   });
 });

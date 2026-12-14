@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { type JSX, useEffect } from 'react';
 import { Icon } from '../common/Icon';
 import { formatTime } from '../common/format';
 import {
@@ -22,7 +22,6 @@ const EMPTY_TEXT = 'Select a clip on the timeline to see its details, or pick a 
 /**
  * The selected clip's details for the panel, from the project and not from the playhead.
  *
- * @param editor - The open editor.
  * @returns The panel's title, the clip's label, its colour, and its rows (File, Credit); or
  *   `null` when no clip is selected.
  */
@@ -181,7 +180,14 @@ function ClipDetails(props: { withTitle: boolean }): JSX.Element {
  * @returns The sheet.
  */
 export function ClipPanel(): JSX.Element {
-  const { openSheet } = useEditorContext();
+  const { openSheet, selection } = useEditorContext();
+  // With nothing selected (after Delete, or an Undo) the sheet has nothing to show, and on a
+  // phone its instructions cannot be followed: it closes.
+  useEffect(() => {
+    if (!selection) {
+      openSheet(null);
+    }
+  }, [selection, openSheet]);
   return (
     <Sheet
       title="Selected clip"

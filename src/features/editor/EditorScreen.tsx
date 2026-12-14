@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useRef } from 'react';
+import { type JSX, useEffect } from 'react';
 import { IMPORT_WARNING_TEXT } from '../../engine/probe';
 import type { Storage } from '../../platform/storage';
 import { Icon } from '../common/Icon';
@@ -35,8 +35,7 @@ function EditorView(): JSX.Element {
   const editor = useEditorContext();
   const { project, media, sheet, openSheet, dispatch, toast } = editor;
   useShortcuts();
-  const root = useRef<HTMLDivElement>(null);
-  const wide = useWideLayout(root);
+  const { wide, measure } = useWideLayout();
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
   const notices = project.media.flatMap((m) => {
     const status = media.get(m.id);
@@ -60,7 +59,7 @@ function EditorView(): JSX.Element {
 
   return (
     <AddVideoProvider>
-      <div className="view ed" ref={root}>
+      <div className="view ed" ref={measure}>
         <header className="top">
           <button
             type="button"
@@ -121,7 +120,7 @@ function EditorView(): JSX.Element {
           <PreviewCanvas />
         </div>
 
-        <Transport />
+        <Transport wide={wide} />
         <Timeline />
         <ToolBar />
 

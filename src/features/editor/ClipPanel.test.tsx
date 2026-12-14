@@ -103,12 +103,13 @@ describe('ClipPanel', () => {
     expect(screen.getByText('Split at 0:01.0')).toBeInTheDocument();
   });
 
-  it('deletes the clip with a toast and then says nothing is selected', async () => {
+  it('deletes the clip with a toast and closes the sheet', async () => {
     const panel = await openPanel();
     fireEvent.click(within(panel).getByRole('button', { name: 'Delete' }));
     expect(current().segments).toHaveLength(1);
     expect(screen.getByText('Deleted Take 1')).toBeInTheDocument();
-    expect(within(panel).getByText('Nothing selected')).toBeInTheDocument();
+    // With nothing selected the sheet has nothing to show: it closes.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows an overlay with its credit, and no move buttons', async () => {
@@ -149,6 +150,22 @@ describe('ClipPanel', () => {
   });
 });
 
+describe('the clip sheet and Undo', () => {
+  it('closes when an Undo removes the selected clip', async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: /^Video: Take 2, / }));
+    act(() => {
+      thePlayer().seek(4);
+    });
+    // The later half, Take 3, is selected; Undo takes it away.
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Clip details/ }));
+    expect(screen.getByRole('dialog', { name: 'Selected clip' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
 describe('the desktop inspector', () => {
   const originalClientWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth');
 
@@ -185,7 +202,9 @@ describe('the desktop inspector', () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Video: Take 1, / }));
     expect(within(inspector).getByRole('heading', { name: 'Video clip' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Clip details/ })).not.toBeInTheDocument();
     expect(within(inspector).getByText('Length').nextElementSibling).toHaveTextContent('3.0 s');
+    expect(screen.queryByRole('button', { name: /^Clip details/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reframe' }));
     expect(screen.queryByRole('region', { name: 'Selected clip' })).not.toBeInTheDocument();
   });

@@ -239,6 +239,19 @@ pub fn import_cancel(root: &Path, project_id: &str, media_id: &str) -> Result<()
     })
 }
 
+/// Removes one stored file from `media/<projectId>/`, such as a fetched file the person decided
+/// not to use. The name must be one this app creates, `<mediaId>.<ext>`, so it can only name a
+/// file in the project's folder. Removing a file that is not there is not an error.
+pub fn discard(root: &Path, project_id: &str, file: &str) -> Result<()> {
+    let folder = media_dir(root, project_id)?;
+    validate_stored_name(file)?;
+    let media_id = file.split_once('.').map_or(file, |(id, _)| id);
+    // The same key as the import steps, so a discard never interleaves with a finish.
+    with_path_lock(&folder.join(media_id), || {
+        remove_if_present(&folder.join(file), "Removing the file")
+    })
+}
+
 /// Turns a project's media storage into a path the app may read: a stored file name that is
 /// valid for the project's folder, or a linked path that is in the grants (`not-granted`
 /// otherwise). Does not check that the file exists.
@@ -627,6 +640,33 @@ mod tests {
         assert_eq!(error.code, ErrorCode::Io);
         assert!(root.join("grants.json").is_dir());
         assert!(!root.join("grants.json.bad").exists());
+    }
+
+    #[test]
+    fn discard_removes_one_stored_file_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = root.join("media").join("p1");
+        fs::create_dir_all(&folder).unwrap();
+        for name in ["a.png", "b.png"] {
+            fs::write(folder.join(name), [1]).unwrap();
+        }
+        discard(root, "p1", "a.png").unwrap();
+        assert_eq!(names_in(&folder), ["b.png"]);
+        // A file that is already gone is not an error.
+        discard(root, "p1", "a.png").unwrap();
+        for (project, file) in [
+            ("p1", "../x.png"),
+            ("p1", "..\\b.png"),
+            ("p1", "b.png.part"),
+            ("p1", "b"),
+            ("bad id", "a.png"),
+            ("..", "b.png"),
+        ] {
+            let error = discard(root, project, file).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidId, "{project} {file}");
+        }
+        assert_eq!(names_in(&folder), ["b.png"]);
     }
 
     #[test]

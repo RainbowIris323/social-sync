@@ -11,7 +11,7 @@ mod openverse;
 mod text;
 mod throttle;
 
-use crate::net::download::get_bytes;
+use crate::net::download::{Accept, Cancel, Downloaded, Limits, Sink, download, get_bytes};
 use crate::net::sniff::{FileKind, sniff};
 use crate::net::{API_USER_AGENT, MAX_API_BYTES, MAX_THUMBNAIL_BYTES, NetConfig};
 use crate::storage::{ErrorCode, Result, StorageError};
@@ -240,7 +240,6 @@ impl Sources {
     }
 
     /// The configuration every request uses.
-    #[allow(dead_code)] // Used by the media fetch command, which the next task adds.
     pub fn config(&self) -> &NetConfig {
         &self.config
     }
@@ -296,7 +295,6 @@ impl Sources {
     /// must be a `File:` title of at most 255 characters, and the link must be on
     /// `upload.wikimedia.org` or `thumb.wikimedia.org` (or on the automation origin); anything
     /// else is `refused`.
-    #[allow(dead_code)] // Used by the media fetch command, which the next task adds.
     pub async fn commons_file_url(&self, title: &str) -> Result<Url> {
         let valid = title
             .strip_prefix("File:")
@@ -320,6 +318,37 @@ impl Sources {
             Ok(file)
         } else {
             Err(refused(NOT_A_LINK))
+        }
+    }
+
+    /// Downloads a Commons file from the link [`Self::commons_file_url`] gave into `sink`: an
+    /// image only, with Wikimedia's client and within Wikimedia's limits. One of its slots is held
+    /// for the whole download, and a busy answer leaves Wikimedia alone for the wait it asked for.
+    pub async fn download_commons(
+        &self,
+        url: &Url,
+        sink: &mut dyn Sink,
+        progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<Downloaded> {
+        let service = &self.wikimedia;
+        let _slot = service.gate.enter(&self.now).await?;
+        match download(
+            &service.client,
+            &self.config,
+            url,
+            Accept::Image,
+            Limits::default(),
+            sink,
+            progress,
+            cancel,
+        )
+        .await
+        {
+            Err(error) if error.code == ErrorCode::Busy => Err(service
+                .gate
+                .note_busy((self.now)(), error.retry_after_seconds)),
+            downloaded => downloaded,
         }
     }
 

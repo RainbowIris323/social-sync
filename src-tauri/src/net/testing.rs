@@ -126,9 +126,15 @@ fn request_path(request: &str) -> &str {
 /// Starts a server on `127.0.0.1` that answers each route's path as scripted (and any other path
 /// with 404).
 pub(crate) async fn start(routes: Vec<Route>) -> Server {
+    start_with(|_| routes).await
+}
+
+/// [`start`], with routes made once the server's origin is known, for answers that link back to
+/// the server itself.
+pub(crate) async fn start_with(routes: impl FnOnce(&Url) -> Vec<Route>) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
-    let routes = Arc::new(routes);
+    let routes = Arc::new(routes(&origin));
     let log = RequestLog::default();
     let in_flight = Arc::new((AtomicUsize::new(0), AtomicUsize::new(0)));
     let (server_log, server_in_flight) = (Arc::clone(&log), Arc::clone(&in_flight));

@@ -5,7 +5,8 @@
 //! checked by the storage functions, and the only outside paths ever read are the ones in the
 //! grants registry, which only [`media_pick`] adds to.
 
-use crate::sources::{SearchPage, Sources};
+use crate::fetch::{self, FetchProgress, FetchState, FetchedMedia};
+use crate::sources::{FetchFrom, SearchPage, Sources};
 use crate::storage::media::{self, FinishedImport, Location, MediaStorage};
 use crate::storage::projects::{self, ProjectSummary};
 use crate::storage::{ErrorCode, StorageError};
@@ -14,7 +15,7 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, Runtime, State};
 
 /// Static facts about the running app, shown on the main screen.
@@ -407,6 +408,56 @@ pub async fn image_thumbnail(
     url: String,
 ) -> Result<Response, StorageError> {
     sources.thumbnail(&url).await.map(Response::new)
+}
+
+/// Fetches a file from a link, an Openverse result or a Wikimedia Commons file into the project's
+/// media folder as `<mediaId>.<ext>` (see [`fetch::run`]), sending progress to `on_progress`.
+#[tauri::command]
+pub async fn media_fetch(
+    state: State<'_, StorageState>,
+    sources: State<'_, Sources>,
+    fetches: State<'_, FetchState>,
+    project_id: String,
+    media_id: String,
+    from: FetchFrom,
+    on_progress: Channel<FetchProgress>,
+) -> Result<FetchedMedia, StorageError> {
+    // The page may have gone; the fetch goes on and ends as it would.
+    let report = |progress: FetchProgress| {
+        let _ = on_progress.send(progress);
+    };
+    fetch::run(
+        state.root(),
+        &sources,
+        &fetches,
+        &project_id,
+        &media_id,
+        &from,
+        &report,
+    )
+    .await
+}
+
+/// Cancels a fetch in progress, which then removes its partial file. Cancelling a fetch that is
+/// not running is not an error.
+#[tauri::command]
+pub async fn media_fetch_cancel(
+    fetches: State<'_, FetchState>,
+    project_id: String,
+    media_id: String,
+) -> Result<(), StorageError> {
+    fetches.cancel(&project_id, &media_id)
+}
+
+/// Removes one stored file, `<mediaId>.<ext>`, from the project's media folder. Removing a file
+/// that is not there is not an error.
+#[tauri::command]
+pub async fn media_discard(
+    state: State<'_, StorageState>,
+    project_id: String,
+    file: String,
+) -> Result<(), StorageError> {
+    media::discard(state.root(), &project_id, &file)
 }
 
 #[cfg(test)]

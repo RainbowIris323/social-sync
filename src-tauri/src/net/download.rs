@@ -72,7 +72,7 @@ impl Cancel {
     }
 
     /// Finishes once the switch is cancelled.
-    async fn cancelled(&self) {
+    pub async fn cancelled(&self) {
         // The sender lives as long as `self`, so waiting cannot fail.
         let _ = self.0.subscribe().wait_for(|cancelled| *cancelled).await;
     }

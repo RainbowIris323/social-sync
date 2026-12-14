@@ -317,6 +317,67 @@ describe('TextSheet', () => {
     expect(text().text).toBe('BIG NEWS');
   });
 
+  it('removes an existing title left empty by a switch of kind, with or without typing', async () => {
+    await openEditor();
+    fireEvent.click(tool('Text'));
+    const sheet = screen.getByRole('dialog', { name: 'Text' });
+    type(sheet, '');
+    press(sheet, 'Free text');
+    type(sheet, 'hi');
+    press(sheet, 'Done');
+    expect(current().texts.map((t) => t.text)).toEqual(['hi']);
+    expect(screen.getByText('Title removed')).toBeInTheDocument();
+    fireEvent.click(topBar('Undo'));
+    expect(current().texts.map((t) => t.text)).toEqual(['BIG NEWS']);
+
+    fireEvent.click(tool('Text'));
+    const again = screen.getByRole('dialog', { name: 'Text' });
+    type(again, '');
+    press(again, 'Free text');
+    press(again, 'Done');
+    expect(current().texts).toHaveLength(0);
+    expect(screen.getByText('Title removed')).toBeInTheDocument();
+  });
+
+  it('says "Text removed" when Done removes free text', async () => {
+    const sheet = await openSheet({ project: noTexts() });
+    press(sheet, 'Free text');
+    type(sheet, 'hi');
+    press(sheet, 'Done');
+    fireEvent.click(tool('Text'));
+    const again = screen.getByRole('dialog', { name: 'Text' });
+    type(again, '');
+    press(again, 'Done');
+    expect(screen.getByText('Text removed')).toBeInTheDocument();
+    expect(current().texts).toHaveLength(0);
+  });
+
+  it('offers no toast, and leaves earlier edits alone, when Done changes nothing', async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: /^Video: Take 1, / }));
+    const handle = screen.getByRole('button', { name: 'Trim end of Take 1' });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 300, clientY: 20 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 240, clientY: 20 });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 240, clientY: 20 });
+    const trimmed = current().segments;
+    expect(trimmed).not.toEqual(sampleProject().segments);
+    fireEvent.click(tool('Text'));
+    press(screen.getByRole('dialog', { name: 'Text' }), 'Done');
+    expect(screen.queryByText(/updated|removed/)).not.toBeInTheDocument();
+    expect(current().segments).toEqual(trimmed);
+    expect(topBar('Undo')).toBeEnabled();
+
+    // Typing into a new item and clearing it again is no change either.
+    fireEvent.click(tool('Text'));
+    const sheet = screen.getByRole('dialog', { name: 'Text' });
+    press(sheet, 'Free text');
+    type(sheet, 'x');
+    type(sheet, '');
+    press(sheet, 'Done');
+    expect(screen.queryByText(/updated|removed/)).not.toBeInTheDocument();
+    expect(current().texts).toHaveLength(1);
+  });
+
   it('puts everything back when another sheet replaces it', async () => {
     const sheet = await openSheet({ project: noTexts() });
     type(sheet, 'Hello');

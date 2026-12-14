@@ -7,6 +7,7 @@ import {
   type NormRect,
   type Project,
   type Segment,
+  type TextItem,
   type TextStyleId,
 } from '../project/schema';
 import { EPSILON, timelineToSource, totalDuration } from '../project/timeline';
@@ -50,6 +51,24 @@ export interface TextOp {
   center: { x: number; y: number };
   /** The size, as a multiple of the preset's size. */
   scale: number;
+}
+
+/**
+ * Makes the text op that draws a text item. The painter and the box the editor selects it by both
+ * come from this, so they cannot drift apart.
+ *
+ * @param item - The text item.
+ * @returns The op.
+ */
+export function textOpOf(item: TextItem): TextOp {
+  return {
+    kind: 'text',
+    itemId: item.id,
+    text: item.text,
+    styleId: item.styleId,
+    center: { ...item.center },
+    scale: item.scale,
+  };
 }
 
 /** One drawing step of a scene: a filled rectangle, a media frame, an overlay's credit label or text. */
@@ -162,15 +181,9 @@ export function buildScene(project: Project, time: number): DrawOp[] {
     }
   }
   for (const item of project.texts) {
-    if (item.start <= at && at < item.end) {
-      ops.push({
-        kind: 'text',
-        itemId: item.id,
-        text: item.text,
-        styleId: item.styleId,
-        center: { ...item.center },
-        scale: item.scale,
-      });
+    // A text with no words (the sheet's item while they are cleared) draws nothing.
+    if (item.start <= at && at < item.end && item.text.trim() !== '') {
+      ops.push(textOpOf(item));
     }
   }
   return ops;

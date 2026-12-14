@@ -1,10 +1,15 @@
 import { type Context2D, textOpBox } from '../../../engine/paint';
-import type { TextOp } from '../../../engine/scene';
+import { textOpOf } from '../../../engine/scene';
 import type { Rect } from '../../../project/geometry';
 import type { TextItem } from '../../../project/schema';
 
 /** The one context text is measured with, made when first needed. */
 let shared: Context2D | null = null;
+
+/** Forgets the shared context, so that a test can supply another. */
+export function resetMeasuringContext(): void {
+  shared = null;
+}
 
 /**
  * Returns the context text is measured with: one 2D context kept for all measuring, of an
@@ -39,13 +44,5 @@ function measuringContext(): Context2D {
  * @throws Error if the web view cannot provide a 2D canvas context.
  */
 export function textBoxOf(item: TextItem): Rect {
-  const op: TextOp = {
-    kind: 'text',
-    itemId: item.id,
-    text: item.text,
-    styleId: item.styleId,
-    center: item.center,
-    scale: item.scale,
-  };
-  return textOpBox(measuringContext(), op);
+  return textOpBox(measuringContext(), textOpOf(item));
 }

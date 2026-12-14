@@ -79,6 +79,14 @@ describe('buildScene', () => {
     ]);
   });
 
+  it('draws no text for words that are empty or only spaces', () => {
+    const project = sampleProject();
+    for (const text of ['', '   ', '\n']) {
+      project.texts = project.texts.map((t) => ({ ...t, text }));
+      expect(buildScene(project, 0.5).some((op) => op.kind === 'text')).toBe(false);
+    }
+  });
+
   it('keeps the text as typed', () => {
     const project = sampleProject();
     project.texts = project.texts.map((t) => ({ ...t, text: 'Big news' }));

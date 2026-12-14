@@ -414,6 +414,10 @@ describe('Preview selection', () => {
       await openWithText();
       tap(540, 660);
       expect(screen.queryByRole('group', { name: 'Selection' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Text: Title banner, / })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
       tap(540, 820);
       expect(screen.getByRole('group', { name: 'Selection' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^Text: hello, / })).toHaveAttribute(

@@ -49,6 +49,8 @@ export interface EditorHandle {
   canRedo: boolean;
   /** Whether a gesture (a drag, or a sheet's open edit) is open; changes only as one starts or ends. */
   gestureOpen: boolean;
+  /** The project as it was when the open gesture started, or `null` when none is open. */
+  gestureBase: Project | null;
   /** Whether each media file can be read, by media id; a media not yet looked for has no entry. */
   media: ReadonlyMap<string, MediaStatus>;
   /**
@@ -351,6 +353,7 @@ export function useEditor(
     canUndo: state.past.length > 0 && state.gesture === null,
     canRedo: state.future.length > 0 && state.gesture === null,
     gestureOpen: state.gesture !== null,
+    gestureBase: state.gesture,
     media,
     refreshMedia,
     player,

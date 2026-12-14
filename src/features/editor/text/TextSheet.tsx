@@ -1,4 +1,5 @@
 import { type JSX, useEffect, useId, useState } from 'react';
+import { applyEdit } from '../../../project/editorState';
 import { type ShowFor, textRangeFor } from '../../../project/items';
 import type { TextItem } from '../../../project/schema';
 import { useEditorContext } from '../EditorContext';
@@ -34,7 +35,7 @@ const HINTS: Readonly<Record<TextKind, string>> = {
  */
 export function TextSheet(): JSX.Element {
   const editor = useEditorContext();
-  const { project, dispatch, openSheet, toast, select, player } = editor;
+  const { project, dispatch, openSheet, toast, select, player, gestureBase } = editor;
   /** The selected clip when the sheet opened: the kind switch re-decides from it. */
   const [opened] = useState(() => editor.selection);
   const [target, setTarget] = useState<TextTarget>(() => {
@@ -42,6 +43,8 @@ export function TextSheet(): JSX.Element {
       opened?.track === 'text' ? project.texts.find((t) => t.id === opened.id)?.role : undefined;
     return targetFor(chosen ?? 'title', project, opened, player.getSnapshot().time);
   });
+  /** The ids of items this session left behind by switching the kind; Done checks them too. */
+  const [left, setLeft] = useState<readonly string[]>([]);
   const wordsId = useId();
 
   // The gesture opens here, in the mount effect, as Reframe's does, so that an unmounting timeline
@@ -92,6 +95,8 @@ export function TextSheet(): JSX.Element {
         type: 'edit',
         action: { type: 'delete', target: { track: 'text', id: stored.id } },
       });
+    } else if (target.id !== null) {
+      setLeft([...left, target.id]);
     }
     setTarget(targetFor(kind, project, opened, player.getSnapshot().time));
   };
@@ -107,15 +112,25 @@ export function TextSheet(): JSX.Element {
     openSheet(null);
   };
   const finish = (): void => {
-    if (stored?.text.trim() === '') {
-      dispatch({
-        type: 'edit',
-        action: { type: 'delete', target: { track: 'text', id: stored.id } },
-      });
+    // Every item this session touched that has no words left goes.
+    const ids = target.id === null ? left : [target.id, ...left];
+    const empty = project.texts.filter((t) => ids.includes(t.id) && t.text.trim() === '');
+    let final = project;
+    for (const { id } of empty) {
+      const removal = { type: 'delete', target: { track: 'text', id } } as const;
+      dispatch({ type: 'edit', action: removal });
+      final = applyEdit(final, removal);
     }
     dispatch({ type: 'gestureEnd' });
-    if (stored) {
-      toast(target.kind === 'title' ? 'Title updated' : 'Text updated', true);
+    // Undo in the toast must undo this step: say nothing when the gesture recorded none.
+    const base = gestureBase ?? project;
+    if (final !== base && JSON.stringify(final) !== JSON.stringify(base)) {
+      const first = empty[0];
+      if (first) {
+        toast(`${first.role === 'title' ? 'Title' : 'Text'} removed`, true);
+      } else {
+        toast(target.kind === 'title' ? 'Title updated' : 'Text updated', true);
+      }
     }
     openSheet(null);
   };

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installDropGuard } from '../../platform/dropGuard';
 import { type Incoming, incomingFrom, useHeldFile, useIncomingFiles } from './useIncomingFiles';
 
 const png = new File(['p'], 'a.png', { type: 'image/png' });
@@ -108,6 +109,40 @@ describe('useIncomingFiles', () => {
     field.remove();
   });
 
+  it('leaves a paste of text and a picture to a text field', () => {
+    const { onFile, onRefused } = listen();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: carrying([png], 'A1 B1') });
+    field.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(onFile).not.toHaveBeenCalled();
+    expect(onRefused).not.toHaveBeenCalled();
+    field.remove();
+  });
+
+  it('takes the picture of a paste of text and a picture outside a text field', () => {
+    const { onFile } = listen();
+    const event = send('paste', carrying([png], 'A1 B1'));
+    expect(event.defaultPrevented).toBe(true);
+    expect(onFile).toHaveBeenCalledExactlyOnceWith(png);
+  });
+
+  it('takes a pasted file without text even in a text field', () => {
+    const { onFile } = listen();
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: carrying([png]) });
+    field.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onFile).toHaveBeenCalledExactlyOnceWith(png);
+    field.remove();
+  });
+
   it('tells a refused paste', () => {
     const { onFile, onRefused } = listen();
     const event = send('paste', carrying([png, mp4]));
@@ -132,6 +167,66 @@ describe('useIncomingFiles', () => {
     expect(onFile).not.toHaveBeenCalled();
     send('drop', carrying([mp4]));
     expect(onFile).toHaveBeenCalledExactlyOnceWith(mp4);
+  });
+
+  describe('with the drop guard', () => {
+    let removeGuard: () => void = () => undefined;
+
+    beforeEach(() => {
+      removeGuard = installDropGuard();
+    });
+
+    afterEach(() => {
+      removeGuard();
+      document.body.replaceChildren();
+    });
+
+    /** Starts a drag on a picture in the page, as dragging a search result would. */
+    function dragFromPage(): HTMLImageElement {
+      const picture = document.createElement('img');
+      document.body.append(picture);
+      picture.dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true }));
+      return picture;
+    }
+
+    it('ignores a drop whose drag began in the page', () => {
+      const { onFile, onRefused } = listen();
+      dragFromPage();
+      expect(send('drop', carrying([png])).defaultPrevented).toBe(true);
+      expect(onFile).not.toHaveBeenCalled();
+      expect(onRefused).not.toHaveBeenCalled();
+    });
+
+    it('shows no sentence for a refused drop whose drag began in the page', () => {
+      const { onFile, onRefused } = listen();
+      dragFromPage();
+      send('drop', carrying([pdf]));
+      expect(onFile).not.toHaveBeenCalled();
+      expect(onRefused).not.toHaveBeenCalled();
+    });
+
+    it('takes a drop that came from outside the page', () => {
+      const { onFile } = listen();
+      send('drop', carrying([png]));
+      expect(onFile).toHaveBeenCalledExactlyOnceWith(png);
+    });
+
+    it('takes a drop from outside again once a drag in the page has ended', () => {
+      const { onFile } = listen();
+      const picture = dragFromPage();
+      picture.dispatchEvent(new Event('dragend', { bubbles: true }));
+      send('drop', carrying([png]));
+      expect(onFile).toHaveBeenCalledExactlyOnceWith(png);
+    });
+
+    it('takes a drop from outside again after a drop that began in the page', async () => {
+      const { onFile } = listen();
+      dragFromPage();
+      send('drop', carrying([png]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      send('drop', carrying([mp4]));
+      expect(onFile).toHaveBeenCalledExactlyOnceWith(mp4);
+    });
   });
 
   it('calls the latest callbacks', () => {

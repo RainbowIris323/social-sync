@@ -43,6 +43,8 @@ function Thumbnail(props: { src: string | null; alt: string }): JSX.Element {
     <img
       src={src}
       alt={alt}
+      // A picture dragged from the page carries its bytes as a file, without the credit.
+      draggable={false}
       onError={() => {
         setBroken(src);
       }}

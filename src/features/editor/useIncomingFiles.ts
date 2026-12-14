@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { dragBeganInPage, takesText } from '../../platform/dropGuard';
 
 /** What a paste or a drop carried: the one usable file, a sentence to show, or nothing worth mentioning. */
 export type Incoming =
@@ -63,9 +64,11 @@ export function incomingFrom(data: DataTransfer | null): Incoming {
 
 /**
  * Listens on the window for paste and drop while the editor is open. A paste that carries a file
- * is taken from whatever has the focus (its default is prevented); a paste of text is left alone.
- * A drop's file is acted on; whether a drag's default is prevented is the drop guard's choice
- * (`installDropGuard`, on every screen). The listeners are removed when the editor closes.
+ * is taken from whatever has the focus (its default is prevented); a paste of text is left alone,
+ * and so is a paste of text with a picture aimed at a field that takes text. A drop's file is
+ * acted on unless its drag began in the page (`dragBeganInPage`); whether a drag's default is
+ * prevented is the drop guard's choice (`installDropGuard`, on every screen). The listeners are
+ * removed when the editor closes.
  *
  * @param onFile - Called with the one image or video a paste or a drop carried.
  * @param onRefused - Called with the sentence to show when what arrived cannot be added.
@@ -92,11 +95,20 @@ export function useIncomingFiles(
       if (incoming.kind === 'nothing') {
         return;
       }
+      // A spreadsheet cell or office text comes with a picture of itself; a text field wants the text.
+      const types = Array.from(event.clipboardData?.types ?? []);
+      if (takesText(event.target) && types.includes('text/plain')) {
+        return;
+      }
       event.preventDefault();
       act(incoming);
     };
-    // The drop guard has already kept the drop from opening anything.
+    // The drop guard has already kept the drop from opening anything. A drag that began in the
+    // page (a search result's picture) is not taken: its file would arrive without its credit.
     const onDrop = (event: DragEvent): void => {
+      if (dragBeganInPage()) {
+        return;
+      }
       act(incomingFrom(event.dataTransfer));
     };
     window.addEventListener('paste', onPaste);

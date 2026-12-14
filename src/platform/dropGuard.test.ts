@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { installDropGuard } from './dropGuard';
+import { dragBeganInPage, installDropGuard, takesText } from './dropGuard';
 
 const png = new File(['p'], 'a.png', { type: 'image/png' });
 
@@ -42,6 +42,18 @@ beforeEach(() => {
 afterEach(() => {
   remove();
   document.body.replaceChildren();
+});
+
+describe('takesText', () => {
+  it('knows the fields that take text', () => {
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    expect(takesText(document.createElement('input'))).toBe(true);
+    expect(takesText(document.createElement('textarea'))).toBe(true);
+    expect(takesText(slider)).toBe(false);
+    expect(takesText(document.body)).toBe(false);
+    expect(takesText(null)).toBe(false);
+  });
 });
 
 describe('installDropGuard', () => {
@@ -89,6 +101,25 @@ describe('installDropGuard', () => {
     const input = add(document.createElement('input'));
     expect(send(input, 'dragover', carrying([png])).defaultPrevented).toBe(true);
     expect(send(input, 'drop', carrying([png])).defaultPrevented).toBe(true);
+  });
+
+  it('notes a drag that begins in the page until it ends, and still prevents its drop', () => {
+    const picture = add(document.createElement('img'));
+    expect(dragBeganInPage()).toBe(false);
+    picture.dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true }));
+    expect(dragBeganInPage()).toBe(true);
+    expect(send(document.body, 'drop', carrying([png])).defaultPrevented).toBe(true);
+    picture.dispatchEvent(new Event('dragend', { bubbles: true }));
+    expect(dragBeganInPage()).toBe(false);
+  });
+
+  it('forgets a drag from the page just after its drop', async () => {
+    const picture = add(document.createElement('img'));
+    picture.dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true }));
+    send(document.body, 'drop', carrying([png]));
+    expect(dragBeganInPage()).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(dragBeganInPage()).toBe(false);
   });
 
   it('can be removed', () => {

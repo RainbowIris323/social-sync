@@ -218,6 +218,8 @@ describe('ImagesPane', () => {
     const image = await within(lake).findByRole('img', { hidden: true });
     expect(image).toHaveAttribute('alt', 'Lake at dawn');
     expect(image.getAttribute('src')).toMatch(/^blob:/);
+    // Dragged onto the editor, it would arrive as a file without its credit.
+    expect(image).toHaveAttribute('draggable', 'false');
     for (const element of document.querySelectorAll('[src], [href]')) {
       expect(element.getAttribute('src') ?? element.getAttribute('href')).not.toMatch(/^https?:/);
     }

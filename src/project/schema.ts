@@ -1,16 +1,13 @@
 import { z } from 'zod';
 import { displaySize, type Size } from './geometry';
 import { defaultReframe } from './reframe';
-import { MIN_CLIP_SECONDS } from './timeline';
+import { EPSILON, MIN_CLIP_SECONDS } from './timeline';
 
 /** The version of the project format that this build reads and writes. */
 export const PROJECT_VERSION = 1;
 
 /** The most overlays that show at once: phones can run only a few video decoders together. */
 export const MAX_OVERLAY_LAYERS = 4;
-
-/** Tolerance for comparing numbers that went through floating-point arithmetic. */
-const EPSILON = 1e-9;
 
 const nonNegative = z.number().min(0);
 const positive = z.number().positive();

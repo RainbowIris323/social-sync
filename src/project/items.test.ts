@@ -15,7 +15,7 @@ import {
 } from './items';
 import { ABOVE_HEAD_SLOT } from './layout';
 import { sampleProject } from './sampleProject';
-import type { MediaEntry, OverlayItem } from './schema';
+import { parseProject, type MediaEntry, type OverlayItem } from './schema';
 
 const sample = sampleProject();
 const o1 = defined(sample.overlays[0]);
@@ -201,5 +201,30 @@ describe('frames and rows', () => {
         { start: 6, end: 7 },
       ]),
     ).toEqual([0, 1, 1, 0]);
+  });
+});
+
+describe('defaults at the end of the timeline', () => {
+  it('keeps a new overlay at least the minimum length long and valid', () => {
+    for (const at of [4.9, 5]) {
+      const made = defined(
+        defaultOverlay({ id: 'n', media: m2, at, timelineDuration: 5, others: [o1] }),
+      );
+      expect(made).toMatchObject({ start: 4.8, end: 5 });
+      expect(parseProject({ ...sample, overlays: [o1, made] }).ok).toBe(true);
+    }
+  });
+
+  it('keeps free text at least the minimum length long and valid', () => {
+    for (const at of [4.9, 5]) {
+      const made = defaultText({ id: 'n', role: 'text', at, timelineDuration: 5 });
+      expect(made).toMatchObject({ start: 4.8, end: 5 });
+      expect(parseProject({ ...sample, texts: [t1, made] }).ok).toBe(true);
+    }
+  });
+
+  it('keeps a three-second range at least the minimum length long', () => {
+    expect(textRangeFor('three-seconds', sample, t1, 5)).toEqual({ start: 4.8, end: 5 });
+    expect(textRangeFor('three-seconds', sample, t1, 4.95)).toEqual({ start: 4.8, end: 5 });
   });
 });

@@ -6,6 +6,7 @@ import {
   type TimedItems,
 } from './items';
 import {
+  EPSILON,
   MIN_CLIP_SECONDS,
   deleteSegment,
   insertSegment,
@@ -16,7 +17,15 @@ import {
   totalDuration,
   trimSegment,
 } from './timeline';
-import type { MediaEntry, OverlayItem, Project, Reframe, Segment, TextItem } from './schema';
+import {
+  MAX_OVERLAY_LAYERS,
+  type MediaEntry,
+  type OverlayItem,
+  type Project,
+  type Reframe,
+  type Segment,
+  type TextItem,
+} from './schema';
 
 /** A clip on any row: a Video-row clip by index, or an overlay or text by id. */
 export type ClipRef =
@@ -74,9 +83,6 @@ export type EditorAction =
   | { type: 'redo' }
   | { type: 'load'; project: Project }
   | { type: 'relink'; mediaId: string; replacement: MediaEntry };
-
-/** Tolerance for comparing times that went through floating-point arithmetic. */
-const EPSILON = 1e-9;
 
 /**
  * Tells whether two segment lists hold the very same segments.
@@ -245,35 +251,61 @@ function neighbourLimits(
  * @returns The changed project, or the same one when `time` is too near either end.
  */
 function splitItem(project: Project, target: ItemRef, time: number, newId: string): Project {
-  const item =
-    target.track === 'overlay'
-      ? overlayOf(project, target.id)
-      : project.texts.find((t) => t.id === target.id);
-  if (
-    !item ||
-    time - item.start < MIN_CLIP_SECONDS - EPSILON ||
-    item.end - time < MIN_CLIP_SECONDS - EPSILON
-  ) {
+  if (target.track === 'text') {
+    const text = project.texts.find((t) => t.id === target.id);
+    return text && canSplit(text, time)
+      ? { ...project, texts: splitList(project.texts, text, text, time, newId) }
+      : project;
+  }
+  const overlay = overlayOf(project, target.id);
+  if (!overlay || !canSplit(overlay, time)) {
     return project;
   }
-  const split = <T extends { id: string; start: number; end: number }>(list: T[], copy: T): T[] =>
-    list.flatMap((entry) =>
-      entry.id === item.id
-        ? [
-            { ...entry, end: time },
-            { ...copy, id: newId, start: time },
-          ]
-        : [entry],
-    );
-  if (target.track === 'text') {
-    return { ...project, texts: split(project.texts, item as TextItem) };
-  }
-  const overlay = item as OverlayItem;
   const isVideo = mediaOf(project, overlay.mediaId)?.kind === 'video';
   const copy = isVideo
     ? { ...overlay, sourceStart: overlay.sourceStart + (time - overlay.start) }
     : overlay;
-  return { ...project, overlays: split(project.overlays, copy) };
+  return { ...project, overlays: splitList(project.overlays, overlay, copy, time, newId) };
+}
+
+/**
+ * Tells whether a time is far enough from both ends of an item to split it.
+ *
+ * @param item - The item.
+ * @param time - The timeline time.
+ * @returns `true` when both halves would be at least `MIN_CLIP_SECONDS` long.
+ */
+function canSplit(item: { start: number; end: number }, time: number): boolean {
+  return (
+    time - item.start >= MIN_CLIP_SECONDS - EPSILON && item.end - time >= MIN_CLIP_SECONDS - EPSILON
+  );
+}
+
+/**
+ * Replaces an item in a list with its first half and the copy covering the rest.
+ *
+ * @param list - The items.
+ * @param item - The item to split.
+ * @param copy - The item the later half is made from.
+ * @param time - The timeline time of the split.
+ * @param newId - The id of the later half.
+ * @returns The new list.
+ */
+function splitList<T extends { id: string; start: number; end: number }>(
+  list: T[],
+  item: T,
+  copy: T,
+  time: number,
+  newId: string,
+): T[] {
+  return list.flatMap((entry) =>
+    entry.id === item.id
+      ? [
+          { ...entry, end: time },
+          { ...copy, id: newId, start: time },
+        ]
+      : [entry],
+  );
 }
 
 /**
@@ -410,6 +442,50 @@ function removeMedia(project: Project, mediaId: string): Project {
 }
 
 /**
+ * Limits an overlay patch so the overlay stays valid: its end inside the timeline, before the next
+ * overlay on its layer, within the media's remaining length and at least `MIN_CLIP_SECONDS` after its
+ * start; its source start inside the media for a video.
+ *
+ * @param project - The project.
+ * @param id - The overlay id.
+ * @param patch - The wanted changes.
+ * @returns The limited patch, or `null` when there is no such overlay.
+ */
+function fitOverlayPatch(
+  project: Project,
+  id: string,
+  patch: Extract<EditAction, { type: 'updateOverlay' }>['patch'],
+): Extract<EditAction, { type: 'updateOverlay' }>['patch'] | null {
+  const overlay = overlayOf(project, id);
+  if (!overlay) {
+    return null;
+  }
+  const media = mediaOf(project, overlay.mediaId);
+  const isVideo = media?.kind === 'video';
+  const result = { ...patch };
+  let sourceStart = patch.sourceStart ?? overlay.sourceStart;
+  if (isVideo) {
+    sourceStart = Math.max(0, sourceStart);
+  }
+  if (patch.end !== undefined) {
+    let highest = Math.min(
+      totalDuration(project.segments),
+      neighbourLimits(project, overlay).after,
+    );
+    if (isVideo) {
+      highest = Math.min(highest, overlay.start + (media.durationSeconds - sourceStart));
+    }
+    const lowest = overlay.start + MIN_CLIP_SECONDS;
+    result.end = Math.min(Math.max(patch.end, lowest), Math.max(lowest, highest));
+  }
+  if (patch.sourceStart !== undefined && isVideo) {
+    const length = (result.end ?? overlay.end) - overlay.start;
+    result.sourceStart = Math.max(0, Math.min(sourceStart, media.durationSeconds - length));
+  }
+  return result;
+}
+
+/**
  * Applies one edit to a project.
  *
  * @param project - The project.
@@ -443,7 +519,11 @@ export function applyEdit(project: Project, action: EditAction): Project {
     case 'moveItem':
       return moveItem(project, action.target, action.start);
     case 'addClip': {
-      if (action.index < 0 || action.index > project.segments.length) {
+      if (
+        action.index < 0 ||
+        action.index > project.segments.length ||
+        action.media.kind !== 'video'
+      ) {
         return project;
       }
       const segments = insertSegment(project.segments, action.index, action.segment);
@@ -459,7 +539,8 @@ export function applyEdit(project: Project, action: EditAction): Project {
       return sameSegments(segments, project.segments) ? project : { ...project, segments };
     }
     case 'setReframe':
-      return project.segments[action.index]
+      return project.segments[action.index] &&
+        JSON.stringify(project.segments[action.index]?.reframe) !== JSON.stringify(action.reframe)
         ? {
             ...project,
             segments: project.segments.map((s, i) =>
@@ -475,6 +556,17 @@ export function applyEdit(project: Project, action: EditAction): Project {
     }
     case 'addOverlay': {
       const { overlay } = action;
+      const duration = totalDuration(project.segments);
+      if (
+        !Number.isInteger(overlay.layer) ||
+        overlay.layer < 0 ||
+        overlay.layer >= MAX_OVERLAY_LAYERS ||
+        overlay.start < 0 ||
+        overlay.end <= overlay.start ||
+        overlay.end > duration + EPSILON
+      ) {
+        return project;
+      }
       const clash = project.overlays.some(
         (o) => o.layer === overlay.layer && o.start < overlay.end && overlay.start < o.end,
       );
@@ -487,7 +579,8 @@ export function applyEdit(project: Project, action: EditAction): Project {
       return { ...project, media, overlays: [...project.overlays, overlay] };
     }
     case 'updateOverlay': {
-      const overlays = patchEntry<OverlayItem>(project.overlays, action.id, action.patch);
+      const patch = fitOverlayPatch(project, action.id, action.patch);
+      const overlays = patch && patchEntry<OverlayItem>(project.overlays, action.id, patch);
       return overlays ? { ...project, overlays } : project;
     }
     case 'addText':
@@ -567,8 +660,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (!gesture) {
         return state;
       }
-      if (gesture === state.present) {
-        return { ...state, gesture: null };
+      // A drag that returns to where it began leaves no step, and keeps the snapshot object.
+      if (gesture === state.present || JSON.stringify(gesture) === JSON.stringify(state.present)) {
+        return { ...state, present: gesture, gesture: null };
       }
       return { ...state, past: remember(state.past, gesture), future: [], gesture: null };
     }

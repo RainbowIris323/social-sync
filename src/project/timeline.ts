@@ -4,8 +4,11 @@ import type { Segment } from './schema';
 /** The shortest a clip or item may be, in seconds. */
 export const MIN_CLIP_SECONDS = 0.2;
 
-/** Tolerance for comparing times that went through floating-point arithmetic. */
-const EPSILON = 1e-9;
+/**
+ * Tolerance, in seconds or fractions, for comparing numbers that went through floating-point
+ * arithmetic. Compare boundaries as `a <= b + EPSILON` rather than exactly.
+ */
+export const EPSILON = 1e-9;
 
 /**
  * Rounds a time to the nearest frame.
@@ -129,13 +132,17 @@ export function trimSegment(
     edge === 'start'
       ? {
           ...segment,
-          sourceStart: Math.min(Math.max(wanted, 0), segment.sourceEnd - MIN_CLIP_SECONDS),
+          sourceStart: Math.min(
+            Math.max(wanted, 0),
+            snapToFrame(segment.sourceEnd - MIN_CLIP_SECONDS),
+          ),
         }
       : {
           ...segment,
           sourceEnd: Math.max(
-            Math.min(wanted, mediaDuration),
-            segment.sourceStart + MIN_CLIP_SECONDS,
+            // Floor to a frame, so the clip never runs past the end of the media.
+            Math.min(wanted, Math.floor(mediaDuration * FPS + EPSILON) / FPS),
+            snapToFrame(segment.sourceStart + MIN_CLIP_SECONDS),
           ),
         };
   return segments.map((s, i) => (i === index ? trimmed : s));

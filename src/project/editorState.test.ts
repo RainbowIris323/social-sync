@@ -12,7 +12,13 @@ import {
 import { ABOVE_HEAD_SLOT } from './layout';
 import { sampleProject } from './sampleProject';
 import { defaultReframe } from './reframe';
-import type { MediaEntry, OverlayItem, Project, Segment } from './schema';
+import {
+  parseProject,
+  type MediaEntry,
+  type OverlayItem,
+  type Project,
+  type Segment,
+} from './schema';
 
 const reframe = defaultReframe({ width: 1920, height: 1080 });
 const o1 = defined(sampleProject().overlays[0]);
@@ -435,5 +441,102 @@ describe('editorReducer', () => {
       expect(m1.name).toBe('talk.mp4');
     }
     expect(state.past).toHaveLength(2);
+  });
+});
+
+describe('edits keep the project valid', () => {
+  const target = { track: 'overlay', id: 'o1' } as const;
+
+  /** Asserts that a project still passes the schema. */
+  function expectValid(project: Project): void {
+    expect(parseProject(project).ok).toBe(true);
+  }
+
+  it('clamps an updated overlay end to the timeline, the neighbour, the media and the minimum', () => {
+    const update = (project: Project, end: number) =>
+      overlayOf(applyEdit(project, { type: 'updateOverlay', id: 'o1', patch: { end } }), 'o1').end;
+    expect(update(sampleProject(), 9)).toBe(5);
+    expect(update(sampleProject(), 0)).toBe(1.2);
+    expect(update(withOverlays(overlay('o2', 0, 3.5, 4.5)), 4)).toBe(3.5);
+    const shortSource = { ...sampleProject(), overlays: [{ ...o1, sourceStart: 6 }] };
+    expect(update(shortSource, 5)).toBe(3);
+    expectValid(applyEdit(sampleProject(), { type: 'updateOverlay', id: 'o1', patch: { end: 9 } }));
+  });
+
+  it('clamps an updated source start to the media', () => {
+    const update = (sourceStart: number) =>
+      applyEdit(sampleProject(), { type: 'updateOverlay', id: 'o1', patch: { sourceStart } });
+    // o1 lasts 2 s and m2 is 8 s long.
+    expect(overlayOf(update(7), 'o1').sourceStart).toBe(6);
+    expect(overlayOf(update(-3), 'o1').sourceStart).toBe(0);
+    expectValid(update(7));
+  });
+
+  it('ignores an added overlay that would be invalid', () => {
+    const project = sampleProject();
+    const m3 = defined(project.media[2]);
+    const add = (item: OverlayItem) =>
+      applyEdit(project, { type: 'addOverlay', overlay: item, media: m3 });
+    expect(add(overlay('a', 4, 2, 4))).toBe(project);
+    expect(add(overlay('a', -1, 2, 4))).toBe(project);
+    expect(add(overlay('a', 1, 3, 3))).toBe(project);
+    expect(add(overlay('a', 1, 4, 6))).toBe(project);
+    expect(add(overlay('a', 1, -1, 2))).toBe(project);
+    expectValid(add(overlay('a', 1, 4, 5)));
+  });
+
+  it('ignores an added clip whose media is not a video', () => {
+    const project = sampleProject();
+    const image = defined(project.media[2]);
+    const result = applyEdit(project, {
+      type: 'addClip',
+      segment: { ...m2Clip, mediaId: image.id },
+      media: image,
+      index: 0,
+    });
+    expect(result).toBe(project);
+  });
+
+  it('adds no step for a reframe equal to the current one', () => {
+    const same = editorReducer(initialEditorState(sampleProject()), {
+      type: 'edit',
+      action: { type: 'setReframe', index: 0, reframe: structuredClone(reframe) },
+    });
+    expect(same.past).toEqual([]);
+  });
+
+  it('adds no step when a gesture ends where it began', () => {
+    const project = sampleProject();
+    const state = [
+      { type: 'gestureStart' },
+      { type: 'edit', action: { type: 'updateOverlay', id: 'o1', patch: { credit: 'x' } } },
+      { type: 'edit', action: { type: 'updateOverlay', id: 'o1', patch: { credit: 'Channel A' } } },
+      { type: 'gestureEnd' },
+    ].reduce(
+      (acc, action) => editorReducer(acc, action as EditorAction),
+      initialEditorState(project),
+    );
+    expect(state.past).toEqual([]);
+    expect(state.present).toBe(project);
+  });
+
+  it('clears the redo list when a gesture with a change ends', () => {
+    const actions: EditorAction[] = [
+      { type: 'edit', action: { type: 'rename', name: 'A' } },
+      { type: 'undo' },
+      { type: 'gestureStart' },
+      { type: 'edit', action: { type: 'rename', name: 'B' } },
+      { type: 'gestureEnd' },
+    ];
+    const state = actions.reduce(editorReducer, initialEditorState(sampleProject()));
+    expect(state.future).toEqual([]);
+    expect(state.past).toHaveLength(1);
+  });
+
+  it('limits a start trim so a video overlay keeps a source start of at least 0', () => {
+    const project = { ...sampleProject(), overlays: [{ ...o1, sourceStart: 0.5 }] };
+    const result = applyEdit(project, { type: 'trimItem', target, edge: 'start', time: 0 });
+    expect(overlayOf(result, 'o1')).toMatchObject({ start: 0.5, sourceStart: 0 });
+    expectValid(result);
   });
 });

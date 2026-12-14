@@ -80,6 +80,13 @@ describe('timeline maths', () => {
     ]);
   });
 
+  it('keeps trimmed edges on the frame grid, never past the media', () => {
+    const [first] = trimSegment(segments, 0, 'end', 12, 10.013);
+    expect(first?.sourceEnd).toBe(10);
+    const [short] = trimSegment([clip('a', 'm1', 2.0333, 5)], 0, 'end', 2.05, 10);
+    expect(short?.sourceEnd).toBe(snapToFrame(2.0333 + 0.2));
+  });
+
   it('deletes a clip unless it is the last one', () => {
     expect(ranges(deleteSegment(segments, 0))).toEqual([[8, 10]]);
     const single = [clip('s2', 'm1', 8, 10)];

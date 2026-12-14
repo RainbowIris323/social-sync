@@ -1,5 +1,5 @@
 import type { Rect } from './geometry';
-import { ABOVE_HEAD_SLOT, CANVAS, TEXT_CENTER, TITLE_CENTER } from './layout';
+import { ABOVE_HEAD_SLOT, CANVAS, FPS, TEXT_CENTER, TITLE_CENTER } from './layout';
 import { defaultCrop } from './reframe';
 import {
   MAX_OVERLAY_LAYERS,
@@ -9,7 +9,7 @@ import {
   type Project,
   type TextItem,
 } from './schema';
-import { totalDuration } from './timeline';
+import { EPSILON, MIN_CLIP_SECONDS, snapToFrame, totalDuration } from './timeline';
 
 /** How long a new overlay lasts, in seconds, when its media is an image or longer than this. */
 export const DEFAULT_OVERLAY_SECONDS = 5;
@@ -19,6 +19,23 @@ export const DEFAULT_TEXT_SECONDS = 3;
 
 /** The narrowest an overlay's frame can be made, in canvas pixels. */
 export const MIN_FRAME_WIDTH = 120;
+
+/** How long the Text sheet's "three seconds" choice shows a text item, in seconds. */
+const THREE_SECONDS = 3;
+
+/**
+ * Finds the latest time an item can start and still be `MIN_CLIP_SECONDS` long.
+ *
+ * @param duration - The timeline's length, in seconds.
+ * @returns A frame time, never below 0.
+ */
+function latestStart(duration: number): number {
+  let latest = snapToFrame(duration - MIN_CLIP_SECONDS);
+  if (latest > duration - MIN_CLIP_SECONDS + EPSILON) {
+    latest -= 1 / FPS;
+  }
+  return Math.max(0, latest);
+}
 
 /** The items that sit on the timeline above the Video row. */
 export interface TimedItems {
@@ -42,13 +59,13 @@ function removeFrom<T extends { start: number; end: number }>(
   to: number,
 ): T | null {
   const length = to - from;
-  if (item.end <= from) {
+  if (item.end <= from + EPSILON) {
     return item;
   }
-  if (item.start >= to) {
+  if (item.start >= to - EPSILON) {
     return { ...item, start: item.start - length, end: item.end - length };
   }
-  if (item.start >= from && item.end <= to) {
+  if (item.start >= from - EPSILON && item.end <= to + EPSILON) {
     return null;
   }
   const start = Math.min(item.start, from);
@@ -97,7 +114,9 @@ export function rippleRemove(items: TimedItems, from: number, to: number): Timed
  */
 export function rippleInsert(items: TimedItems, at: number, length: number): TimedItems {
   const shift = <T extends { start: number; end: number }>(item: T): T =>
-    item.start >= at ? { ...item, start: item.start + length, end: item.end + length } : item;
+    item.start >= at - EPSILON
+      ? { ...item, start: item.start + length, end: item.end + length }
+      : item;
   return { overlays: items.overlays.map(shift), texts: items.texts.map(shift) };
 }
 
@@ -110,10 +129,10 @@ export function rippleInsert(items: TimedItems, at: number, length: number): Tim
  */
 export function clampItems(items: TimedItems, duration: number): TimedItems {
   const fit = <T extends { start: number; end: number }>(item: T): T[] => {
-    if (item.start >= duration) {
+    if (item.start >= duration - EPSILON) {
       return [];
     }
-    return [item.end > duration ? { ...item, end: duration } : item];
+    return [item.end > duration + EPSILON ? { ...item, end: duration } : item];
   };
   return { overlays: items.overlays.flatMap(fit), texts: items.texts.flatMap(fit) };
 }
@@ -217,8 +236,9 @@ export function defaultOverlay(args: {
     DEFAULT_OVERLAY_SECONDS,
     media.durationSeconds || DEFAULT_OVERLAY_SECONDS,
   );
-  const end = Math.min(at + length, timelineDuration);
-  const layer = freeLayer(others, at, end);
+  const start = Math.min(at, latestStart(timelineDuration));
+  const end = Math.min(start + length, timelineDuration);
+  const layer = freeLayer(others, start, end);
   if (layer === null) {
     return null;
   }
@@ -226,7 +246,7 @@ export function defaultOverlay(args: {
     id,
     mediaId: media.id,
     layer,
-    start: at,
+    start,
     end,
     sourceStart: 0,
     crop: defaultCrop(mediaDisplaySize(media), ABOVE_HEAD_SLOT.width / ABOVE_HEAD_SLOT.height),
@@ -250,12 +270,13 @@ export function defaultText(args: {
 }): TextItem {
   const { id, role, at, timelineDuration } = args;
   const isTitle = role === 'title';
+  const start = Math.min(at, latestStart(timelineDuration));
   return {
     id,
     role,
     text: '',
-    start: isTitle ? 0 : at,
-    end: isTitle ? timelineDuration : Math.min(at + DEFAULT_TEXT_SECONDS, timelineDuration),
+    start: isTitle ? 0 : start,
+    end: isTitle ? timelineDuration : Math.min(start + DEFAULT_TEXT_SECONDS, timelineDuration),
     center: isTitle ? { ...TITLE_CENTER } : { ...TEXT_CENTER },
     scale: 1,
     styleId: isTitle ? 'banner' : 'tape',
@@ -282,7 +303,8 @@ export function textRangeFor(
 ): { start: number; end: number } | null {
   const duration = totalDuration(project.segments);
   if (choice === 'three-seconds') {
-    return { start: playhead, end: Math.min(playhead + DEFAULT_TEXT_SECONDS, duration) };
+    const start = Math.min(playhead, latestStart(duration));
+    return { start, end: Math.min(start + THREE_SECONDS, duration) };
   }
   if (choice === 'whole-video') {
     return { start: 0, end: duration };

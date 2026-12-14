@@ -41,10 +41,11 @@ version 3 or nonfree components.
 ## Tauri opener plugin
 
 - Packages: [`tauri-plugin-opener`](https://crates.io/crates/tauri-plugin-opener)
-  (Rust crate, checked at 2.7.3, desktop builds only) and
+  (Rust crate, checked at 2.7.3, in the build for every platform) and
   [`@tauri-apps/plugin-opener`](https://www.npmjs.com/package/@tauri-apps/plugin-opener)
   (checked at 2.7.3)
-- Use: showing a saved export in its folder on desktop
+- Use: showing a saved export in its folder on desktop, and opening
+  `https://ncs.io/free-music` in the system browser on every platform
 - Licence: MIT or Apache-2.0, at your option (the app uses it under the MIT
   licence)
 - Source: <https://github.com/tauri-apps/plugins-workspace>

@@ -95,6 +95,38 @@ ffprobe -v error -show_entries stream=codec_name,profile,width,height,r_frame_ra
 "Save copy", "Show in folder" and watching the result for lip sync need a
 person; the proof lists them.
 
+### The Milestone 2 proof script
+
+`scripts/proof-m2.mjs` drives the same release build through adding music, the
+volumes and an export, the way the
+[Milestone 2 proof](proofs/2026-12-milestone-2-sound.md) records. It needs what
+the Milestone 1 script needs (Windows, `npm ci`, a release build, `ffprobe` and
+`ffmpeg` on the `PATH`, port 9333 free), and shares its driving code in
+`scripts/lib/app-driver.mjs`. Run it from the repository's root:
+
+```sh
+node scripts/proof-m2.mjs --base <video> --music <audio file> --out <directory> [--tone <Hz>]
+```
+
+- `--base`: a video to make the short from. Choose one whose own sound is quiet
+  at the tone's frequency.
+- `--music`: an audio file that carries the tone, such as
+  `tests/fixtures/music.mp3`.
+- `--out`: the directory the files are written to.
+- `--tone`: the frequency to measure, in Hz; 440 unless given.
+
+The pick queue holds `--base` and then `--music`. The script makes a short and
+exports it without music, adds the music through the Music sheet, credits it,
+sets Music to 60 % with "Lower music while you talk" off, exports again, and
+checks the second file with `ffprobe` and `ffmpeg`: 1080×1920 H.264, AAC-LC
+48 kHz stereo, each as long as the project, with clearly more energy at the tone
+than the first export. It also checks the description and that the web view made
+no request to ncs.io. It prints pass or fail for each check and exits with 0
+only when all pass. It writes `no-music.mp4`, `m2-windows.mp4`,
+`description.txt`, `run.json` and some screenshots to the output directory. It
+never presses "Open ncs.io" and, like the Milestone 1 script, never deletes
+projects. It cannot hear: listening to the preview is a hand check.
+
 ## How CI builds the apps
 
 Two workflows live in `.github/workflows/`:

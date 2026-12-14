@@ -10,8 +10,8 @@ background and the [ADRs](adr/) for the decisions.
 ```
 social-sync/
 ├─ src/                      TypeScript + React interface
-│  ├─ project/               project schema (zod), timeline model, layout maths
-│  ├─ engine/                canvas compositor, preview clock, MP4 export
+│  ├─ project/               project schema (zod), timeline and music model, the mix plan, layout maths
+│  ├─ engine/                canvas compositor, preview clock, the sound mix, MP4 export
 │  ├─ features/
 │  │  ├─ home/               the projects home: list, new short, rename, delete
 │  │  ├─ editor/             the editor shell, preview, timeline, sheets, autosave
@@ -25,7 +25,7 @@ social-sync/
 │  └─ src/
 │     ├─ storage/            project files, media files and grants, over one root folder
 │     ├─ media/              link fetching (yt-dlp on PC)
-│     ├─ sources/            ncs.rs, images.rs (Openverse/Wikimedia/Pexels)
+│     ├─ sources/            images.rs (Openverse/Wikimedia/Pexels)
 │     ├─ speech/             on-device speech-to-text (whisper.cpp)
 │     └─ commands.rs         the command surface the interface calls
 ├─ tests/                    fixtures, and support code for the browser tests
@@ -105,7 +105,50 @@ project + time ──buildScene──▶ draw ops ──drawScene──▶ canva
   called it; if the autoplay policy refuses it, the preview pauses. A video
   that fails to load or play is painted as missing while the clock runs on.
   The preview pauses when the app or window is hidden and does not resume on
-  its own.
+  its own. This is how the picture is kept in step; the sound is described
+  below, and where the preview has mixed sound every `<video>` is muted.
+
+## Sound
+
+The preview and the export play the same mix, decided in
+[ADR 0008](adr/0008-one-mix-for-preview-and-export.md):
+
+```
+project ──mixParts──▶ parts ──createMixer──▶ 48 kHz stereo blocks
+          (mix.ts)            (mixer.ts)        │
+                       export: the AAC encoder ◀┤
+                       preview: Web Audio ◀─────┘
+```
+
+- **`mixParts(project, audio)`** (`src/project/mix.ts`) is pure. It lists the
+  stretches of sound that play: the Video row's clips (voice), each unmuted
+  video overlay and each music item, each cut to what its file can decode and to
+  the timeline's length.
+- **`createMixer`** (`src/engine/mixer.ts`) decodes each part
+  (`partReader.ts`), applies the part's fades and its group's volume, ducks the
+  music under the voice and soft-clips the sum (`mixMath.ts`). A timeline time
+  `t` is frame `round(t × 48000)`; the mix is exactly as long as the Video row.
+- **The export** (`exportSound.ts`, `exportProject.ts`) writes the mixer's blocks
+  to the AAC encoder.
+- **The preview** (`previewAudio.ts`) keeps about 0.6 s of mixed sound ahead and
+  schedules it through an `AudioOutput` (`audioOutput.ts`, over Web Audio). The
+  preview player holds its clock still until the sound has started, then follows
+  the sound's clock; a start that does not finish in 3 s plays without sound.
+  Without Web Audio or `AudioDecoder` there is no preview audio and the current
+  clip's own element is heard (see `useEditor.ts`).
+- **The project** (`schema.ts`, version 2) holds audio media, the music items
+  (`music.ts`: one row, no overlap, no looping, clamped to the video's length
+  but not rippled with it) and the mix settings (`MixSettings`).
+
+### Music and NCS
+
+Music is a file on the device, imported with the `'music'` role of
+`src/engine/probe.ts` and chosen with `pickMedia('audio')`. The app does not read
+ncs.io ([ADR 0009](adr/0009-ncs-music-by-hand-off.md)): `openExternal`
+(`src/platform/openExternal.ts`, over `tauri-plugin-opener` on every platform)
+opens `https://ncs.io/free-music` in the system browser, and the capability
+`src-tauri/capabilities/default.json` allows only `https://ncs.io/*`. The credit
+the person pastes goes into the description (`src/project/description.ts`).
 
 ## Maintainability rules
 
@@ -113,6 +156,11 @@ project + time ──buildScene──▶ draw ops ──drawScene──▶ canva
    Tauri dependencies, so they are unit-tested directly.
 2. The interface never calls the network for third-party sites; the Rust core
    does. This avoids browser cross-origin limits and gives one place to fix
-   when a site changes.
-3. Every external source (NCS, each image library, link fetching) sits behind
-   one interface with its own tests against saved sample responses.
+   when a site changes. The one thing the interface asks of the system is to
+   open ncs.io in the browser, which is not a request by the app.
+3. Every external source (each image library, link fetching) sits behind one
+   interface with its own tests against saved sample responses. NCS is not a
+   source: the app never reads it ([ADR 0009](adr/0009-ncs-music-by-hand-off.md)).
+4. One mix: the sound the preview plays and the sound the export writes both
+   come from `mixParts` and `createMixer`, with one named exception, the
+   preview on a web view with no audio decoder.

@@ -33,6 +33,11 @@
   color: var(--c-text);
   font-size: var(--t-md);
 }
+/* "Paste an image", under the chooser. */
+.paste {
+  display: block;
+  margin: 10px auto 0;
+}
 .recent {
   display: grid;
   gap: 2px;

@@ -895,6 +895,267 @@ describe('OverlaySheet: from an image search', () => {
   });
 });
 
+/**
+ * Pastes or drops files on the page, as the web view sends them (jsdom has no DataTransfer).
+ *
+ * @returns The event, to see whether its default was prevented.
+ */
+function arrive(type: 'paste' | 'drop', files: File[]): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', {
+    value: { files, items: [], types: files.length > 0 ? ['Files'] : [] },
+  });
+  fireEvent(document.body, event);
+  return event;
+}
+
+describe('OverlaySheet: paste and drop', () => {
+  const png = new File(['p'], 'photo.png', { type: 'image/png' });
+  const mp4 = new File(['v'], 'b-roll.mp4', { type: 'video/mp4' });
+  const pdf = new File(['d'], 'notes.pdf', { type: 'application/pdf' });
+  const CLOSE_FIRST = 'Close this panel first, then paste or drop again.';
+
+  /** The files the mocked import was given, in order. */
+  const imported = () => vi.mocked(importMedia).mock.calls.map(([args]) => args.file);
+
+  it('opens the overlay sheet with a pasted image as the draft', async () => {
+    await openEditor();
+    seek(3);
+    expect(arrive('paste', [png]).defaultPrevented).toBe(true);
+    const sheet = screen.getByRole('dialog', { name: 'Add overlay' });
+    expect(ways(sheet, 'From file')).toHaveAttribute('aria-pressed', 'true');
+    expect(await within(sheet).findByRole('slider', { name: 'Crop zoom' })).toBeInTheDocument();
+    expect(imported()).toEqual([png]);
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+    expect(added()[0]).toMatchObject({ mediaId: 'm4', start: 3 });
+    fireEvent.click(footerButton(sheet, 'Add to slot'));
+    expect(added()).toHaveLength(1);
+    fireEvent.click(topBar('Undo'));
+    expect(current()).toEqual(LOADED);
+  });
+
+  it('makes exactly one import for one paste, under StrictMode', async () => {
+    await openEditor(undefined, true);
+    arrive('paste', [png]);
+    const sheet = screen.getByRole('dialog', { name: 'Add overlay' });
+    await within(sheet).findByRole('slider', { name: 'Crop zoom' });
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+    expect(imported()).toEqual([png]);
+  });
+
+  it('adds a dropped video the same way', async () => {
+    vi.mocked(importMedia).mockResolvedValue({ ok: true, media: BROLL, warnings: [] });
+    await openEditor();
+    seek(3);
+    expect(arrive('drop', [mp4]).defaultPrevented).toBe(true);
+    const sheet = screen.getByRole('dialog', { name: 'Add overlay' });
+    expect(await within(sheet).findByRole('group', { name: 'Part to use' })).toBeInTheDocument();
+    expect(imported()).toEqual([mp4]);
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+    expect(added()[0]).toMatchObject({ mediaId: 'm5', start: 3 });
+  });
+
+  it('opens to add, not to edit, when an overlay is selected on the timeline', async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: /^Overlay 1: Channel A clip, 0:01\.0 / }));
+    arrive('paste', [png]);
+    const sheet = screen.getByRole('dialog', { name: 'Add overlay' });
+    await within(sheet).findByRole('slider', { name: 'Crop zoom' });
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+    expect(defined(current().overlays.find((o) => o.id === 'o1'))).toEqual(LOADED.overlays[0]);
+  });
+
+  it('switches to From file when a file arrives on another pane', async () => {
+    const sheet = await openSheet(3);
+    fireEvent.click(ways(sheet, 'Images'));
+    arrive('drop', [png]);
+    expect(await within(sheet).findByRole('slider', { name: 'Crop zoom' })).toBeInTheDocument();
+    expect(ways(sheet, 'From file')).toHaveAttribute('aria-pressed', 'true');
+    expect(imported()).toEqual([png]);
+  });
+
+  it('replaces the draft with a second file, in the same gesture', async () => {
+    const sheet = await openSheet(3);
+    await choose(sheet);
+    vi.mocked(importMedia).mockResolvedValue({ ok: true, media: BROLL, warnings: [] });
+    arrive('paste', [mp4]);
+    await within(sheet).findByRole('group', { name: 'Part to use' });
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+      expect(added()[0]).toMatchObject({ mediaId: 'm5' });
+    });
+    fireEvent.click(footerButton(sheet, 'Add to slot'));
+    fireEvent.click(topBar('Undo'));
+    expect(current()).toEqual(LOADED);
+  });
+
+  it('asks to close another panel first', async () => {
+    await openEditor();
+    fireEvent.click(tool('Text'));
+    expect(screen.getByRole('dialog', { name: /text/i })).toBeInTheDocument();
+    arrive('paste', [png]);
+    expect(await screen.findByText(CLOSE_FIRST)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Add overlay' })).not.toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(importMedia).not.toHaveBeenCalled();
+    expect(current().media).toEqual(LOADED.media);
+  });
+
+  it('asks to close the panel when an overlay is being edited', async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: /^Overlay 1: Channel A clip, 0:01\.0 / }));
+    fireEvent.click(tool('Overlay'));
+    const sheet = screen.getByRole('dialog', { name: 'Edit overlay' });
+    arrive('drop', [png]);
+    expect(await screen.findByText(CLOSE_FIRST)).toBeInTheDocument();
+    expect(sheet).toBeInTheDocument();
+    expect(importMedia).not.toHaveBeenCalled();
+    fireEvent.click(footerButton(sheet, 'Cancel'));
+    expect(current()).toEqual(LOADED);
+  });
+
+  it('asks to wait while a file is fetched', async () => {
+    const sheet = await openSheet(3);
+    endlessFetches();
+    fetchLink(sheet, 'https://www.example.com/clip.mp4');
+    expect(await within(sheet).findByText('Fetching the file')).toBeInTheDocument();
+    arrive('paste', [png]);
+    expect(await screen.findByText('Wait for the current file to finish.')).toBeInTheDocument();
+    expect(importMedia).not.toHaveBeenCalled();
+    expect(ways(sheet, 'From link')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows a refusal for a dropped PDF as a toast', async () => {
+    await openEditor();
+    expect(arrive('drop', [pdf]).defaultPrevented).toBe(true);
+    expect(
+      await screen.findByText('Only a video or an image can be added this way.'),
+    ).toBeInTheDocument();
+    arrive('paste', [png, mp4]);
+    expect(await screen.findByText('Add one file at a time.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(importMedia).not.toHaveBeenCalled();
+  });
+
+  it('says nothing about a drop of text, and never lets the window open it', async () => {
+    await openEditor();
+    expect(arrive('drop', []).defaultPrevented).toBe(true);
+    expect(arrive('paste', []).defaultPrevented).toBe(false);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // No toast was shown.
+    expect(document.querySelector('.toast.on')).toBeNull();
+  });
+
+  it('stops listening when the editor closes', async () => {
+    await openEditor();
+    cleanup();
+    expect(arrive('drop', [png]).defaultPrevented).toBe(false);
+    expect(importMedia).not.toHaveBeenCalled();
+  });
+});
+
+describe('OverlaySheet: the Paste an image button', () => {
+  const NO_IMAGE = 'There is no image to paste.';
+  const UNREADABLE =
+    'The clipboard could not be read. Copy the image again, or use the file chooser.';
+
+  /** An item on the clipboard with the given types, each read as a small blob of that type. */
+  const item = (...types: string[]) =>
+    ({
+      types,
+      getType: vi.fn((type: string) => Promise.resolve(new Blob(['x'], { type }))),
+    }) as unknown as ClipboardItem;
+
+  /** Gives the page a clipboard that `read` answers, or one without `read`. */
+  function stubClipboard(read?: () => Promise<ClipboardItem[]>): void {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: read ? { read } : {},
+      configurable: true,
+    });
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  const pasteButton = (sheet: HTMLElement) =>
+    within(sheet).getByRole('button', { name: 'Paste an image' });
+
+  it.each([
+    ['image/png', 'pasted-image.png'],
+    ['image/jpeg', 'pasted-image.jpg'],
+    ['image/webp', 'pasted-image.webp'],
+  ])('pastes an image from the button (%s)', async (type, name) => {
+    const read = vi.fn(() => Promise.resolve([item('text/plain'), item('text/html', type)]));
+    stubClipboard(read);
+    const sheet = await openSheet(3);
+    fireEvent.click(pasteButton(sheet));
+    expect(await within(sheet).findByRole('slider', { name: 'Crop zoom' })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
+    const file = defined(vi.mocked(importMedia).mock.calls[0]?.[0].file);
+    expect(file).toBeInstanceOf(File);
+    expect(file.name).toBe(name);
+    expect(file.type).toBe(type);
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+  });
+
+  it('says when the clipboard has no image, and when it cannot be read', async () => {
+    const read = vi.fn(() => Promise.resolve([item('text/plain')]));
+    stubClipboard(read);
+    const sheet = await openSheet(3);
+    fireEvent.click(pasteButton(sheet));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(NO_IMAGE);
+    read.mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
+    fireEvent.click(pasteButton(sheet));
+    await waitFor(() => {
+      expect(within(sheet).getByRole('alert')).toHaveTextContent(UNREADABLE);
+    });
+    expect(importMedia).not.toHaveBeenCalled();
+    // The next attempt clears the sentence: the chooser, or a file dropped on the editor.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Choose a video or image' }));
+    await within(sheet).findByRole('slider', { name: 'Crop zoom' });
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(pasteButton(sheet));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(UNREADABLE);
+    arrive('drop', [new File(['v'], 'b-roll.mp4', { type: 'video/mp4' })]);
+    await waitFor(() => {
+      expect(vi.mocked(importMedia)).toHaveBeenCalledTimes(2);
+    });
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('disables the button while a file is copied', async () => {
+    stubClipboard(() => Promise.resolve([item('image/png')]));
+    vi.mocked(importMedia).mockReturnValue(new Promise(() => undefined));
+    const sheet = await openSheet(3);
+    expect(pasteButton(sheet)).toBeEnabled();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Choose a video or image' }));
+    await within(sheet).findByRole('progressbar');
+    expect(pasteButton(sheet)).toBeDisabled();
+  });
+
+  it('hides the paste button where the clipboard cannot be read', async () => {
+    const sheet = await openSheet(3);
+    expect(within(sheet).queryByRole('button', { name: 'Paste an image' })).toBeNull();
+    cleanup();
+    stubClipboard();
+    const again = await openSheet(3);
+    expect(within(again).queryByRole('button', { name: 'Paste an image' })).toBeNull();
+  });
+});
+
 describe('OverlaySheet: editing and layers', () => {
   /** Selects o1 on the timeline and opens the Overlay tool. */
   async function openEdit(project?: Project, row = 'Overlay 1'): Promise<HTMLElement> {

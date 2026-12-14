@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
@@ -103,5 +103,71 @@ describe('useEditor, opening a project', () => {
         .slice(before)
         .map((e) => e.message),
     ).toEqual(['The project had rounding errors, now repaired: overlays.0.sourceStart']);
+  });
+});
+
+describe('useEditor, a pasted or dropped file', () => {
+  const png = new File(['p'], 'a.png', { type: 'image/png' });
+
+  /** Opens the sample project and returns the hook's result once it is ready. */
+  async function openReady() {
+    const storage = await storageWith(sampleProject());
+    const view = renderHook(() => useEditor('p1', storage, createMemorySources()));
+    await waitFor(() => {
+      expect(view.result.current.status).toBe('ready');
+    });
+    const ready = () => {
+      const editor = view.result.current;
+      if (editor.status !== 'ready') {
+        throw new Error('The editor did not open.');
+      }
+      return editor;
+    };
+    return ready;
+  }
+
+  it('holds the file and opens the overlay sheet to add it', async () => {
+    const editor = await openReady();
+    act(() => {
+      editor().select({ track: 'overlay', id: 'o1' });
+    });
+    expect(editor().selection).toEqual({ track: 'overlay', id: 'o1' });
+    act(() => {
+      editor().receiveFile(png);
+    });
+    expect(editor().sheet).toBe('overlay');
+    expect(editor().selection).toBeNull();
+    expect(editor().incoming).toBe(png);
+  });
+
+  it('drops a held file when the sheet closes before taking it', async () => {
+    const editor = await openReady();
+    act(() => {
+      editor().receiveFile(png);
+    });
+    act(() => {
+      editor().openSheet(null);
+    });
+    expect(editor().incoming).toBeNull();
+    let taken: File | null = png;
+    act(() => {
+      taken = editor().takeIncoming();
+    });
+    expect(taken).toBeNull();
+  });
+
+  it('does not hold the file while another sheet is open', async () => {
+    const editor = await openReady();
+    act(() => {
+      editor().openSheet('text');
+    });
+    act(() => {
+      editor().receiveFile(png);
+    });
+    expect(editor().sheet).toBe('text');
+    expect(editor().incoming).toBeNull();
+    expect(editor().toastMessage?.message).toBe(
+      'Close this panel first, then paste or drop again.',
+    );
   });
 });

@@ -7,6 +7,7 @@ import type { IconName } from '../../common/Icon';
 import { Segmented } from '../../common/Segmented';
 import { useEditorContext } from '../EditorContext';
 import { Sheet } from '../Sheet';
+import { CLOSE_FIRST, WAIT_FOR_FILE } from '../useIncomingFiles';
 import { useMediaFetch } from '../useMediaFetch';
 import { useMediaImport } from '../useMediaImport';
 import { CropPicker } from './CropPicker';
@@ -43,7 +44,8 @@ const WAYS: readonly { value: Way; label: string; icon: IconName }[] = [
  * primary button (Add to slot, Done) keeps it as one undo step; Cancel, the Close button, Escape,
  * another sheet and leaving the editor put everything back, including a media file the draft
  * brought in, and stop a fetch still going. A second file chosen, fetched or picked replaces the
- * draft inside the same gesture.
+ * draft inside the same gesture. An image or video pasted or dropped on the editor is imported on
+ * "From file" when adding; while editing, or while a file is copied or fetched, a toast refuses it.
  *
  * @returns The sheet.
  */
@@ -129,6 +131,45 @@ export function OverlaySheet(): JSX.Element {
     setWay(next);
   };
 
+  // A pasted or dropped file is taken over as the latest render sees the sheet. Each one taken
+  // starts the file pane afresh (its key), so that an old sentence from "Paste an image" goes.
+  const [arrivals, setArrivals] = useState(0);
+  const takeOver = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    takeOver.current = () => {
+      const file = editor.takeIncoming();
+      if (!file) {
+        return;
+      }
+      if (editId !== null) {
+        toast(CLOSE_FIRST);
+      } else if (busy) {
+        toast(WAIT_FOR_FILE);
+      } else {
+        showWay('file');
+        setArrivals((n) => n + 1);
+        fileImport.importFile(file);
+      }
+    };
+  });
+  // Taken a moment after the effects have run, so that under StrictMode the import does not start
+  // in the first mount, whose cleanup would stop it; `takeIncoming` hands the file over once.
+  const { incoming } = editor;
+  useEffect(() => {
+    if (incoming === null) {
+      return undefined;
+    }
+    let live = true;
+    queueMicrotask(() => {
+      if (live) {
+        takeOver.current();
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [incoming]);
+
   const adding = editId === null;
   const overlay = project.overlays.find((o) => o.id === (editId ?? draftId));
   const media = overlay && project.media.find((m) => m.id === overlay.mediaId);
@@ -179,7 +220,9 @@ export function OverlaySheet(): JSX.Element {
             onChange={showWay}
             disabled={busy}
           />
-          {way === 'file' && <FilePicker fileImport={fileImport} onPick={makeDraft} />}
+          {way === 'file' && (
+            <FilePicker key={arrivals} fileImport={fileImport} onPick={makeDraft} />
+          )}
           {way === 'link' && <LinkPane fetcher={mediaFetch} onFetched={makeDraft} />}
           {way === 'images' && <ImagesPane fetcher={mediaFetch} onFetched={makeDraft} />}
         </>

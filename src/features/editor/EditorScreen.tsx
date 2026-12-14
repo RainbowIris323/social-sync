@@ -16,6 +16,7 @@ import { Toast } from './Toast';
 import { ToolBar } from './ToolBar';
 import { Transport } from './Transport';
 import { useEditor } from './useEditor';
+import { useIncomingFiles } from './useIncomingFiles';
 import { useShortcuts } from './useShortcuts';
 import { useWideLayout } from './useWideLayout';
 import type { SaveState } from './useAutosave';
@@ -30,7 +31,8 @@ const SAVE_TEXT: Readonly<Record<SaveState, string>> = {
 
 /**
  * The editor once the project is open: the top bar, the preview, the transport, the timeline,
- * the tool bar (the rail from 900 px), the sheets and the toast.
+ * the tool bar (the rail from 900 px), the sheets and the toast. An image or video pasted or
+ * dropped anywhere on it starts an overlay.
  *
  * @returns The editor.
  */
@@ -38,6 +40,7 @@ function EditorView(): JSX.Element {
   const editor = useEditorContext();
   const { project, sheet, openSheet, dispatch, toast } = editor;
   useShortcuts();
+  useIncomingFiles(editor.receiveFile, toast);
   const { wide, measure } = useWideLayout();
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
   /** Whether a tap on the scrim closes the open sheet, as the sheet chose (see `ScrimChoice`). */

@@ -1,4 +1,4 @@
-import { type JSX, useId } from 'react';
+import { type JSX, useId, useState } from 'react';
 import { formatDuration } from '../../common/format';
 import { Icon } from '../../common/Icon';
 import { ImportStatus } from '../../home/HomeParts';
@@ -20,9 +20,36 @@ function describe(media: MediaEntry): string {
     : `Image, ${size}`;
 }
 
+/** The image types "Paste an image" takes from the clipboard, with the extension each is named with. */
+const PASTE_TYPES: ReadonlyMap<string, string> = new Map([
+  ['image/png', 'png'],
+  ['image/jpeg', 'jpg'],
+  ['image/webp', 'webp'],
+]);
+
 /**
- * The "From file" pane: the "Choose a video or image" button with its line, the copy progress
- * and refusal, and "Recent on this device", the videos and images in this project's media table.
+ * Reads the first image on the clipboard.
+ *
+ * @returns The image as `pasted-image.<ext>`, or `null` when the clipboard holds none.
+ * @throws When the clipboard cannot be read (permission refused, or another failure).
+ */
+async function readClipboardImage(): Promise<File | null> {
+  for (const item of await navigator.clipboard.read()) {
+    for (const type of item.types) {
+      const extension = PASTE_TYPES.get(type);
+      if (extension !== undefined) {
+        const blob = await item.getType(type);
+        return new File([blob], `pasted-image.${extension}`, { type });
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The "From file" pane: the "Choose a video or image" button with its line, "Paste an image"
+ * where the web view can read the clipboard, the copy progress and refusal, and "Recent on this
+ * device", the videos and images in this project's media table.
  *
  * @param props - The import in progress (from `useMediaImport`), and what choosing a recent file does.
  * @returns The pane.
@@ -34,7 +61,32 @@ export function FilePicker(props: {
   const { fileImport, onPick } = props;
   const { project, storage } = useEditorContext();
   const lineId = useId();
+  /** Why "Paste an image" found nothing to import, or `null`. */
+  const [pasteProblem, setPasteProblem] = useState<string | null>(null);
+  const importing = fileImport.importing !== null;
   const recent = project.media.filter((m) => m.kind !== 'audio');
+  // Absent where the web view has no asynchronous clipboard.
+  const canPaste = typeof (navigator.clipboard as Clipboard | undefined)?.read === 'function';
+
+  const pasteImage = (): void => {
+    setPasteProblem(null);
+    fileImport.dismiss();
+    readClipboardImage().then(
+      (file) => {
+        if (file) {
+          fileImport.importFile(file);
+        } else {
+          setPasteProblem('There is no image to paste.');
+        }
+      },
+      () => {
+        setPasteProblem(
+          'The clipboard could not be read. Copy the image again, or use the file chooser.',
+        );
+      },
+    );
+  };
+
   return (
     <>
       <div className="grp">
@@ -43,21 +95,32 @@ export function FilePicker(props: {
           className="drop"
           aria-label="Choose a video or image"
           aria-describedby={lineId}
-          disabled={fileImport.importing !== null}
-          onClick={fileImport.start}
+          disabled={importing}
+          onClick={() => {
+            setPasteProblem(null);
+            fileImport.start();
+          }}
         >
           <Icon name="file" />
           <b>Choose a video or image</b>
           <span id={lineId}>MP4, MOV, WebM, JPG or PNG from this device</span>
         </button>
+        {canPaste && (
+          <button type="button" className="btn sec paste" disabled={importing} onClick={pasteImage}>
+            Paste an image
+          </button>
+        )}
       </div>
       <ImportStatus
         importing={fileImport.importing}
         what={fileImport.importing?.what ?? 'video'}
         copying={storage.mode === 'copy'}
-        problem={fileImport.problem}
+        problem={pasteProblem ?? fileImport.problem}
         onCancel={fileImport.cancel}
-        onDismiss={fileImport.dismiss}
+        onDismiss={() => {
+          setPasteProblem(null);
+          fileImport.dismiss();
+        }}
       />
       {recent.length > 0 && (
         <div className="grp">
@@ -67,8 +130,9 @@ export function FilePicker(props: {
               <button
                 key={media.id}
                 type="button"
-                disabled={fileImport.importing !== null}
+                disabled={importing}
                 onClick={() => {
+                  setPasteProblem(null);
                   onPick(media);
                 }}
               >

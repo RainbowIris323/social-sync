@@ -1,6 +1,8 @@
 import type { JSX } from 'react';
 import { Icon, type IconName } from '../common/Icon';
+import { canDelete, canSplit, deleteSelected, holdsGesture, splitSelected } from './clipActions';
 import { useEditorContext } from './EditorContext';
+import { usePreviewSnapshot } from './previewSnapshot';
 import { SHEETS } from './sheets';
 import type { SheetId } from './useEditor';
 import './ToolBar.css';
@@ -13,22 +15,52 @@ const SHEET_TOOLS: readonly { sheet: SheetId; label: string; icon: IconName }[] 
 ];
 
 /**
+ * The Split tool. It alone follows the playhead frame by frame, to know whether the playhead is
+ * inside the selected clip; it acts on the playhead as it is when pressed.
+ *
+ * @returns The button.
+ */
+function SplitTool(): JSX.Element {
+  const editor = useEditorContext();
+  const { time } = usePreviewSnapshot(editor.player);
+  const enabled = !holdsGesture(editor.sheet) && canSplit(editor.project, editor.selection, time);
+  return (
+    <button
+      type="button"
+      className="tool"
+      disabled={!enabled}
+      onClick={() => {
+        splitSelected(editor);
+      }}
+    >
+      <Icon name="split" />
+      Split
+    </button>
+  );
+}
+
+/**
  * The tool bar under the timeline on a phone, and the rail on the left from 900 px: Split,
- * Delete, Reframe, Overlay and Text. Split and Delete are enabled by the timeline editing step; a
- * tool whose sheet is not registered in `SHEETS` is disabled. Pressing the open tool closes its
+ * Delete, Reframe, Overlay and Text. Split cuts the selected clip at the playhead and Delete removes it; both are disabled while
+ * a sheet that holds a gesture is open. A tool whose sheet is not registered in `SHEETS` is disabled. Pressing the open tool closes its
  * sheet; pressing another opens that one in its place.
  *
  * @returns The tool bar.
  */
 export function ToolBar(): JSX.Element {
-  const { sheet, openSheet } = useEditorContext();
+  const editor = useEditorContext();
+  const { sheet, openSheet } = editor;
   return (
     <nav className="tools" aria-label="Editing tools">
-      <button type="button" className="tool" disabled>
-        <Icon name="split" />
-        Split
-      </button>
-      <button type="button" className="tool danger" disabled>
+      <SplitTool />
+      <button
+        type="button"
+        className="tool danger"
+        disabled={holdsGesture(sheet) || !canDelete(editor.project, editor.selection)}
+        onClick={() => {
+          deleteSelected(editor);
+        }}
+      >
         <Icon name="trash" />
         Delete
       </button>

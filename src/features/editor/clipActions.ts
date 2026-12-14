@@ -1,6 +1,9 @@
 import type { ClipRef } from '../../project/editorState';
 import type { Project } from '../../project/schema';
-import { segmentStart } from '../../project/timeline';
+import { EPSILON, MIN_CLIP_SECONDS, segmentStart } from '../../project/timeline';
+import { newId } from '../../project/schema';
+import { formatTime } from '../common/format';
+import type { EditorHandle, SheetId } from './useEditor';
 
 /** How many characters of free text name its clip. */
 const TEXT_LABEL_LENGTH = 24;
@@ -67,4 +70,80 @@ export function clipRange(
     label: text.role === 'title' ? 'Title banner' : text.text.slice(0, TEXT_LABEL_LENGTH),
     row: 'Text',
   };
+}
+
+/**
+ * Tells whether a sheet holds an open gesture while it shows: Reframe, Overlay and Text do. While
+ * one is open, clips show no trim handles and do not move, and Split and Delete are disabled.
+ *
+ * @param sheet - The open sheet, or `null`.
+ * @returns Whether it holds a gesture.
+ */
+export function holdsGesture(sheet: SheetId | null): boolean {
+  return sheet === 'reframe' || sheet === 'overlay' || sheet === 'text';
+}
+
+/**
+ * Tells whether the selected clip can be split at a time.
+ *
+ * @param project - The project.
+ * @param ref - The selected clip, or `null`.
+ * @param time - The timeline time, in seconds.
+ * @returns `true` when a clip is selected and `time` is at least `MIN_CLIP_SECONDS` inside it,
+ *   from both ends.
+ */
+export function canSplit(project: Project, ref: ClipRef | null, time: number): boolean {
+  const range = ref ? clipRange(project, ref) : null;
+  return (
+    range !== null &&
+    time - range.start >= MIN_CLIP_SECONDS - EPSILON &&
+    range.end - time >= MIN_CLIP_SECONDS - EPSILON
+  );
+}
+
+/**
+ * Tells whether the selected clip can be deleted.
+ *
+ * @param project - The project.
+ * @param ref - The selected clip, or `null`.
+ * @returns `true` when a clip is selected and it is not the only Video clip.
+ */
+export function canDelete(project: Project, ref: ClipRef | null): boolean {
+  if (!ref || !clipRange(project, ref)) {
+    return false;
+  }
+  return ref.track !== 'video' || project.segments.length > 1;
+}
+
+/**
+ * Splits the selected clip at the playhead, read from the player at this moment, and shows the
+ * toast "Split at <time>" with Undo. Does nothing when `canSplit` says no.
+ *
+ * @param editor - The open editor.
+ */
+export function splitSelected(editor: EditorHandle): void {
+  const { project, selection, player, dispatch, toast } = editor;
+  const { time } = player.getSnapshot();
+  if (!selection || !canSplit(project, selection, time)) {
+    return;
+  }
+  dispatch({ type: 'edit', action: { type: 'split', target: selection, time, newId: newId() } });
+  toast(`Split at ${formatTime(time)}`, true);
+}
+
+/**
+ * Deletes the selected clip, clears the selection and shows the toast "Deleted <label>" with
+ * Undo. Does nothing when `canDelete` says no.
+ *
+ * @param editor - The open editor.
+ */
+export function deleteSelected(editor: EditorHandle): void {
+  const { project, selection, dispatch, select, toast } = editor;
+  const range = selection ? clipRange(project, selection) : null;
+  if (!selection || !range || !canDelete(project, selection)) {
+    return;
+  }
+  dispatch({ type: 'edit', action: { type: 'delete', target: selection } });
+  select(null);
+  toast(`Deleted ${range.label}`, true);
 }

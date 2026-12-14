@@ -73,3 +73,18 @@
 .clip.sel::after {
   right: 0;
 }
+/* A selected clip that can be dragged by its body keeps the page from scrolling under the drag. */
+.clip.sel.mv {
+  touch-action: none;
+}
+/* A trim handle: an invisible touch area (--tap wide at most) over one of the accent end bars. */
+.trim {
+  position: absolute;
+  top: calc((var(--th) - var(--tap)) / 2);
+  height: var(--tap);
+  z-index: 3;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}

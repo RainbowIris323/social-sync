@@ -1,6 +1,7 @@
-import type { CSSProperties, JSX } from 'react';
+import { type CSSProperties, type JSX, Fragment, useRef } from 'react';
 import type { ClipRef } from '../../project/editorState';
 import { formatTime } from '../common/format';
+import { type DragHandlers, usePointerDrag } from './usePointerDrag';
 import './Lane.css';
 
 /** One clip on a timeline row. */
@@ -50,12 +51,142 @@ function clipKey(ref: ClipRef): string {
   return ref.track === 'video' ? `v${String(ref.index)}` : ref.id;
 }
 
+/** The width of a trim handle's touch area, in CSS pixels, as `--tap`. */
+const HANDLE_REACH = 44;
+
+/** How far a body drag must go before it counts as a drag and not a tap, in CSS pixels. */
+const DRAG_THRESHOLD = 4;
+
 /**
- * One timeline row: its clips drawn to scale. Tapping a clip selects it. Trimming and moving
- * are added by the timeline editing step.
+ * A trim handle: an invisible 44 px touch area over one end bar of the selected clip. Dragging it
+ * trims that edge by the distance moved.
+ *
+ * @param props - The clip, the edge, where to put it, the scale and the row's callbacks.
+ * @returns The handle.
+ */
+function TrimHandle(props: {
+  clip: LaneClip;
+  edge: 'start' | 'end';
+  style: CSSProperties;
+  pxPerSecond: number;
+  onTrim: (ref: ClipRef, edge: 'start' | 'end', deltaSeconds: number) => void;
+  onGesture: (phase: 'start' | 'end') => void;
+}): JSX.Element {
+  const { clip, edge, style, pxPerSecond, onTrim, onGesture } = props;
+  const handlers: DragHandlers = {
+    onStart: () => {
+      onGesture('start');
+    },
+    onMove: (dx) => {
+      onTrim(clip.ref, edge, dx / pxPerSecond);
+    },
+    onEnd: () => {
+      onGesture('end');
+    },
+  };
+  const { onPointerDown } = usePointerDrag(handlers);
+  return (
+    <button
+      type="button"
+      className={`trim ${edge}`}
+      style={style}
+      aria-label={`Trim ${edge} of ${clip.label}`}
+      onPointerDown={onPointerDown}
+    />
+  );
+}
+
+/**
+ * One clip: a button that selects it, and, when selected on a row whose clips move, a body that
+ * drags it along the timeline.
+ *
+ * @param props - The clip, its look and what tapping and dragging do.
+ * @returns The clip.
+ */
+function ClipButton(props: {
+  clip: LaneClip;
+  name: string;
+  kindClass: string;
+  style: CSSProperties;
+  selected: boolean;
+  draggable: boolean;
+  pxPerSecond: number;
+  onSelect: (ref: ClipRef | null) => void;
+  onMove: (ref: ClipRef, deltaSeconds: number) => void;
+  onGesture: (phase: 'start' | 'end') => void;
+}): JSX.Element {
+  const { clip, name, kindClass, style, selected, draggable, pxPerSecond } = props;
+  const { onSelect, onMove, onGesture } = props;
+  /** Whether the last press became a drag, so the click that follows it is not a tap. */
+  const dragged = useRef(false);
+  /** Whether the gesture has opened, which it does once the press has moved past a tap. */
+  const opened = useRef(false);
+  const { onPointerDown } = usePointerDrag({
+    onStart: () => {
+      opened.current = false;
+    },
+    onMove: (dx) => {
+      if (!opened.current) {
+        if (Math.abs(dx) < DRAG_THRESHOLD) {
+          return;
+        }
+        opened.current = true;
+        dragged.current = true;
+        onGesture('start');
+      }
+      onMove(clip.ref, dx / pxPerSecond);
+    },
+    onEnd: () => {
+      if (opened.current) {
+        opened.current = false;
+        onGesture('end');
+      }
+    },
+  });
+  const isSelected = selected;
+  const classes = ['clip', kindClass];
+  if (isSelected) {
+    classes.push('sel');
+  }
+  if (isSelected && draggable) {
+    classes.push('mv');
+  }
+  return (
+    <button
+      type="button"
+      className={classes.join(' ')}
+      data-subrow={clip.subRow}
+      style={style}
+      aria-label={`${name}: ${clip.label}, ${formatTime(clip.start)} to ${formatTime(clip.end)}`}
+      aria-pressed={isSelected}
+      onPointerDown={(event) => {
+        dragged.current = false;
+        if (isSelected && draggable) {
+          onPointerDown(event);
+        }
+      }}
+      onClick={() => {
+        if (dragged.current) {
+          dragged.current = false;
+          return;
+        }
+        onSelect(isSelected ? null : clip.ref);
+      }}
+    >
+      <span>{clip.label}</span>
+    </button>
+  );
+}
+
+/**
+ * One timeline row: its clips drawn to scale. Tapping a clip selects it and tapping it again
+ * clears the selection; tapping an empty part of the row clears the selection and seeks there.
+ * The selected clip has a trim handle at each end when `trimmable`, and, when `movable`, can be
+ * dragged by its body. A drag is one gesture: `onGesture('start')`, the moves, `onGesture('end')`.
  *
  * @param props - The row's name and kind, its clips, how many sub-rows it has, the scale, the
- *   selected clip and what selecting does.
+ *   selected clip, whether its clips can be trimmed and moved, and what selecting, seeking,
+ *   trimming and moving do. `onTrim` and `onMove` give the distance from where the drag began.
  * @returns The row.
  */
 export function Lane(props: {
@@ -65,9 +196,16 @@ export function Lane(props: {
   subRows: number;
   pxPerSecond: number;
   selected: ClipRef | null;
+  trimmable: boolean;
+  movable: boolean;
   onSelect: (ref: ClipRef | null) => void;
+  onSeek: (time: number) => void;
+  onTrim: (ref: ClipRef, edge: 'start' | 'end', deltaSeconds: number) => void;
+  onMove: (ref: ClipRef, deltaSeconds: number) => void;
+  onGesture: (phase: 'start' | 'end') => void;
 }): JSX.Element {
-  const { name, kind, clips, subRows, pxPerSecond, selected, onSelect } = props;
+  const { name, kind, clips, subRows, pxPerSecond, selected, trimmable, movable } = props;
+  const { onSelect, onSeek, onTrim, onMove, onGesture } = props;
   const kindClass = KIND_CLASS[kind];
   const stacked = subRows > 1;
   return (
@@ -76,33 +214,70 @@ export function Lane(props: {
       role="group"
       aria-label={name}
       style={stacked ? { height: `calc(var(--th) * ${String(subRows)})` } : undefined}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onSelect(null);
+          onSeek((event.clientX - event.currentTarget.getBoundingClientRect().left) / pxPerSecond);
+        }
+      }}
     >
       {clips.map((clip) => {
         const isSelected = sameClip(clip.ref, selected);
-        const style: CSSProperties = {
-          left: clip.start * pxPerSecond,
-          width: Math.max(6, (clip.end - clip.start) * pxPerSecond - 2),
-        };
-        if (stacked) {
-          style.top = `calc(var(--th) * ${String(clip.subRow)} + 4px)`;
-          style.bottom = 'auto';
-          style.height = 'calc(var(--th) - 8px)';
-        }
+        const left = clip.start * pxPerSecond;
+        const width = Math.max(6, (clip.end - clip.start) * pxPerSecond - 2);
+        const vertical: CSSProperties = stacked
+          ? {
+              top: `calc(var(--th) * ${String(clip.subRow)} + 4px)`,
+              bottom: 'auto',
+              height: 'calc(var(--th) - 8px)',
+            }
+          : {};
+        // The handles are --tap tall, centred on the clip's row, whatever the clip's own height.
+        const handleVertical: CSSProperties = stacked
+          ? {
+              top: `calc(var(--th) * ${String(clip.subRow)} + (var(--th) - var(--tap)) / 2)`,
+            }
+          : {};
+        const key = clipKey(clip.ref);
+        // The touch area reaches 22 px beyond the end and up to 22 px (a third of a short clip)
+        // inside it, so the two never cover the whole clip.
+        const reach = HANDLE_REACH / 2;
+        const inside = Math.min(reach, width / 3);
         return (
-          <button
-            key={clipKey(clip.ref)}
-            type="button"
-            className={isSelected ? `clip ${kindClass} sel` : `clip ${kindClass}`}
-            data-subrow={clip.subRow}
-            style={style}
-            aria-label={`${name}: ${clip.label}, ${formatTime(clip.start)} to ${formatTime(clip.end)}`}
-            aria-pressed={isSelected}
-            onClick={() => {
-              onSelect(clip.ref);
-            }}
-          >
-            <span>{clip.label}</span>
-          </button>
+          <Fragment key={key}>
+            <ClipButton
+              clip={clip}
+              name={name}
+              kindClass={kindClass}
+              style={{ ...vertical, left, width }}
+              selected={isSelected}
+              draggable={movable}
+              pxPerSecond={pxPerSecond}
+              onSelect={onSelect}
+              onMove={onMove}
+              onGesture={onGesture}
+            />
+            {isSelected && trimmable && (
+              <>
+                <TrimHandle
+                  clip={clip}
+                  edge="start"
+                  style={{ ...handleVertical, left: left - reach, width: reach + inside }}
+                  pxPerSecond={pxPerSecond}
+                  onTrim={onTrim}
+                  onGesture={onGesture}
+                />
+                <TrimHandle
+                  clip={clip}
+                  edge="end"
+                  style={{ ...handleVertical, left: left + width - inside, width: reach + inside }}
+                  pxPerSecond={pxPerSecond}
+                  onTrim={onTrim}
+                  onGesture={onGesture}
+                />
+              </>
+            )}
+          </Fragment>
         );
       })}
     </div>

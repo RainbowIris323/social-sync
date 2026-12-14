@@ -11,6 +11,7 @@ import { Toast } from './Toast';
 import { ToolBar } from './ToolBar';
 import { Transport } from './Transport';
 import { useEditor } from './useEditor';
+import { useShortcuts } from './useShortcuts';
 import type { SaveState } from './useAutosave';
 import './EditorScreen.css';
 
@@ -30,6 +31,7 @@ const SAVE_TEXT: Readonly<Record<SaveState, string>> = {
 function EditorView(): JSX.Element {
   const editor = useEditorContext();
   const { project, media, sheet, openSheet, dispatch, toast } = editor;
+  useShortcuts();
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
   const notices = project.media.flatMap((m) => {
     const status = media.get(m.id);

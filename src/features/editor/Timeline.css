@@ -48,6 +48,8 @@
 .ruler {
   height: 26px;
   position: relative;
+  /* A horizontal drag on the ruler scrubs; it does not scroll the page or the rows. */
+  touch-action: none;
 }
 .tick {
   position: absolute;

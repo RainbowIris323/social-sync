@@ -1,15 +1,26 @@
-import { type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type JSX,
+  memo,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { PreviewPlayer } from '../../engine/previewPlayer';
+import type { ClipRef, EditAction } from '../../project/editorState';
 import { packRows } from '../../project/items';
 import type { Project } from '../../project/schema';
 import { totalDuration } from '../../project/timeline';
 import { pxPerSecond } from '../common/format';
 import { Icon, type IconName } from '../common/Icon';
-import { clipRange, overlayRowName } from './clipActions';
+import { clipRange, holdsGesture, overlayRowName } from './clipActions';
 import { useEditorContext } from './EditorContext';
 import { Lane, type LaneClip, type LaneKind } from './Lane';
 import { usePreviewSnapshot } from './previewSnapshot';
 import { Ruler } from './Ruler';
+import { usePointerDrag } from './usePointerDrag';
 import './Timeline.css';
 
 /** The space kept after the last second, as in the mockup, in CSS pixels. */
@@ -117,12 +128,17 @@ function Playhead(props: {
 
 /**
  * The timeline: row heads, the ruler, the rows with their clips drawn to scale, and the playhead,
- * which stays in view while the preview plays.
+ * which stays in view while the preview plays. Dragging on the ruler scrubs. The selected clip
+ * can be trimmed by its handles, and an overlay or text moved by its body; each drag is one undo
+ * step, and a Video trim always starts again from the project as it was when the drag began, so
+ * items rippled away by it come back when the handle moves back. While a sheet that holds a
+ * gesture is open, clips can be selected but not trimmed or moved.
  *
  * @returns The timeline.
  */
 export function Timeline(): JSX.Element {
-  const { project, player, selection, select } = useEditorContext();
+  const { project, player, selection, select, dispatch, sheet } = useEditorContext();
+  const locked = holdsGesture(sheet);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [left, setLeft] = useState(0);
@@ -142,7 +158,11 @@ export function Timeline(): JSX.Element {
   }, []);
 
   const duration = totalDuration(project.segments);
-  const scale = pxPerSecond(Math.max(0, width - END_PADDING), duration);
+  // The scale follows the length, so a trim would rescale the timeline under the finger. It is
+  // held from the start of a drag to its end.
+  const [held, setHeld] = useState<number | null>(null);
+  const fitted = pxPerSecond(Math.max(0, width - END_PADDING), duration);
+  const scale = held ?? fitted;
   // Ticks for the part in view and a margin each side, from the scroll position in steps.
   const from = (left - TICK_MARGIN) / scale;
   const to = (left + SCROLL_STEP + width + TICK_MARGIN) / scale;
@@ -156,6 +176,94 @@ export function Timeline(): JSX.Element {
       element.scrollLeft = x - FOLLOW_MARGIN;
     }
   }, []);
+
+  /** The project as it was when the open drag began; trims and moves are measured from it. */
+  const baseline = useRef<Project>(project);
+
+  /** Moves the playhead, kept inside the timeline. */
+  const seek = useCallback(
+    (time: number): void => {
+      player.seek(Math.max(0, Math.min(time, duration)));
+    },
+    [player, duration],
+  );
+
+  // Scrubbing: the playhead follows the pointer along the ruler. The pointer maths use the
+  // scroll container's geometry, not the ticks drawn.
+  const scrubOrigin = useRef(0);
+  const scrub = usePointerDrag({
+    onStart: () => {
+      player.pause();
+      seek(scrubOrigin.current / scale);
+    },
+    onMove: (dx) => {
+      seek((scrubOrigin.current + dx) / scale);
+    },
+  });
+  const scrubFrom = scrub.onPointerDown;
+  const onRulerDown = useCallback(
+    (event: ReactPointerEvent): void => {
+      const element = scroller.current;
+      if (!element) {
+        return;
+      }
+      scrubOrigin.current =
+        event.clientX - element.getBoundingClientRect().left + element.scrollLeft;
+      scrubFrom(event);
+    },
+    [scrubFrom],
+  );
+
+  const onGesture = useCallback(
+    (phase: 'start' | 'end'): void => {
+      if (phase === 'start') {
+        baseline.current = project;
+        setHeld(scale);
+        dispatch({ type: 'gestureStart' });
+      } else {
+        dispatch({ type: 'gestureEnd' });
+        setHeld(null);
+      }
+    },
+    [project, scale, dispatch, setHeld],
+  );
+  /** Applies an edit to the project as it was when the drag began. */
+  const editFromStart = useCallback(
+    (action: EditAction): void => {
+      dispatch({ type: 'gestureCancel' });
+      dispatch({ type: 'gestureStart' });
+      dispatch({ type: 'edit', action });
+    },
+    [dispatch],
+  );
+  const onTrim = useCallback(
+    (ref: ClipRef, edge: 'start' | 'end', deltaSeconds: number): void => {
+      const base = baseline.current;
+      if (ref.track === 'video') {
+        const segment = base.segments[ref.index];
+        if (segment) {
+          const from = edge === 'start' ? segment.sourceStart : segment.sourceEnd;
+          editFromStart({ type: 'trim', index: ref.index, edge, sourceTime: from + deltaSeconds });
+        }
+        return;
+      }
+      const range = clipRange(base, ref);
+      if (range) {
+        const from = edge === 'start' ? range.start : range.end;
+        editFromStart({ type: 'trimItem', target: ref, edge, time: from + deltaSeconds });
+      }
+    },
+    [editFromStart],
+  );
+  const onMove = useCallback(
+    (ref: ClipRef, deltaSeconds: number): void => {
+      const range = ref.track === 'video' ? null : clipRange(baseline.current, ref);
+      if (ref.track !== 'video' && range) {
+        editFromStart({ type: 'moveItem', target: ref, start: range.start + deltaSeconds });
+      }
+    },
+    [editFromStart],
+  );
 
   return (
     <div className="tl" role="group" aria-label="Timeline">
@@ -181,7 +289,13 @@ export function Timeline(): JSX.Element {
         }}
       >
         <div className="lanes" style={{ width: duration * scale + END_PADDING }}>
-          <MemoRuler duration={duration} scale={scale} from={from} to={to} />
+          <MemoRuler
+            duration={duration}
+            scale={scale}
+            from={from}
+            to={to}
+            onPointerDown={onRulerDown}
+          />
           {rows.map((row) => (
             <MemoLane
               key={row.name}
@@ -191,7 +305,13 @@ export function Timeline(): JSX.Element {
               subRows={row.subRows}
               pxPerSecond={scale}
               selected={selection}
+              trimmable={!locked}
+              movable={!locked && row.kind !== 'video'}
               onSelect={select}
+              onSeek={seek}
+              onTrim={onTrim}
+              onMove={onMove}
+              onGesture={onGesture}
             />
           ))}
           <Playhead player={player} scale={scale} follow={follow} />

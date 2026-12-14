@@ -147,6 +147,9 @@ describe('Timeline editing', () => {
     const toast = screen.getByRole('status', { name: '' });
     expect(within(toast).getByText('Split at 0:01.0')).toBeInTheDocument();
     expect(topBar('Undo')).toBeEnabled();
+    // The later half is selected, as in the mockup, so Delete removes it.
+    expect(clip('Video: Take 2')).toHaveAttribute('aria-pressed', 'true');
+    expect(clip('Video: Take 1')).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
     expect(current().segments).toHaveLength(2);
   });
@@ -207,7 +210,7 @@ describe('Timeline editing', () => {
     ]);
   });
 
-  it('leaves no undo step when a drag ends where it began, and ends on pointercancel', async () => {
+  it('leaves no undo step when a drag ends where it began', async () => {
     await openEditor();
     select('Video: Take 1');
     const handle = screen.getByRole('button', { name: 'Trim end of Take 1' });
@@ -215,10 +218,71 @@ describe('Timeline editing', () => {
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100, clientY: 20 });
     fireEvent.pointerUp(handle, { pointerId: 1 });
     expect(topBar('Undo')).toBeDisabled();
+  });
+
+  it('restores the project and releases the scale when a drag is cancelled', async () => {
+    await openEditor();
+    select('Video: Take 1');
+    const before = current();
+    drag(screen.getByRole('button', { name: 'Trim end of Take 1' }), -60, false);
+    expect(segments()[0]).toEqual({ sourceStart: 2, sourceEnd: 4 });
+    fireEvent.pointerCancel(screen.getByRole('button', { name: 'Trim end of Take 1' }), {
+      pointerId: 1,
+    });
+    expect(current()).toEqual(before);
+    expect(topBar('Undo')).toBeDisabled();
+    expect(clip('Video: Take 1').style.width).toBe('178px');
+    // Delete works again: no drag is left open.
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(current().segments).toHaveLength(1);
+  });
+
+  it('restores the project when the handle goes away in the middle of a drag', async () => {
+    await openEditor();
+    select('Video: Take 1');
+    const before = current();
+    drag(screen.getByRole('button', { name: 'Trim end of Take 1' }), -60, false);
+    // Opening a sheet that holds a gesture removes the handles.
+    fireEvent.click(tool('Reframe'));
+    expect(screen.queryByRole('button', { name: /^Trim / })).not.toBeInTheDocument();
+    expect(current()).toEqual(before);
+    expect(topBar('Undo')).toBeDisabled();
+  });
+
+  it('rescales the timeline when a drag ends', async () => {
+    await openEditor();
+    select('Video: Take 1');
+    const handle = screen.getByRole('button', { name: 'Trim end of Take 1' });
     drag(handle, -60, false);
-    fireEvent.pointerCancel(handle, { pointerId: 1 });
-    // The gesture is closed: its change is one undo step.
-    expect(topBar('Undo')).toBeEnabled();
+    // Held while dragging: 2 s at 60 px/s.
+    expect(clip('Video: Take 1').style.width).toBe('118px');
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    // 4 s now fit: 75 px/s.
+    expect(clip('Video: Take 1').style.width).toBe('148px');
+  });
+
+  it('does not trim when a press on a handle moves less than 4 px', async () => {
+    await openEditor();
+    select('Video: Take 1');
+    const before = current();
+    drag(screen.getByRole('button', { name: 'Trim end of Take 1' }), -3);
+    expect(current()).toBe(before);
+    expect(topBar('Undo')).toBeDisabled();
+  });
+
+  it('ignores Delete and Backspace in the middle of a drag', async () => {
+    await openEditor();
+    select('Video: Take 1');
+    drag(screen.getByRole('button', { name: 'Trim end of Take 1' }), -60, false);
+    fireEvent.keyDown(window, { key: 'Delete' });
+    fireEvent.keyDown(window, { key: 'Backspace' });
+    expect(current().segments).toHaveLength(2);
+    fireEvent.pointerUp(screen.getByRole('button', { name: 'Trim end of Take 1' }), {
+      pointerId: 1,
+    });
+    expect(current().segments).toHaveLength(2);
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(current().segments).toHaveLength(1);
   });
 
   it('shows no handles and disables Split and Delete while a gesture sheet is open', async () => {
@@ -266,6 +330,23 @@ describe('Timeline editing', () => {
     expect(overlay()).toMatchObject({ start: 1.5, sourceStart: 4.5 });
   });
 
+  it('treats a press that wobbles 5 px as a tap and a 12 px move as a drag', async () => {
+    await openEditor();
+    select('Overlay 1: Channel A clip');
+    const body = clip('Overlay 1: Channel A clip');
+    const before = current();
+    drag(body, 5);
+    expect(current()).toBe(before);
+    expect(topBar('Undo')).toBeDisabled();
+    // The click that follows is a tap: it clears the selection.
+    fireEvent.click(body);
+    expect(body).toHaveAttribute('aria-pressed', 'false');
+    select('Overlay 1: Channel A clip');
+    drag(body, 12);
+    expect(overlay().start).toBeCloseTo(1.2);
+    expect(topBar('Undo')).toBeEnabled();
+  });
+
   it('does not drag an unselected clip or a Video clip', async () => {
     await openEditor();
     drag(clip('Overlay 1: Channel A clip'), 30);
@@ -310,7 +391,9 @@ describe('Timeline editing', () => {
     const ruler = defined(document.querySelector('.ruler'));
     drag(ruler, 120);
     // The press is at x = 100; the content starts at 0, so 120 px on is 220 px, 3.67 s.
-    expect(thePlayer().pause).toHaveBeenCalled();
+    expect(thePlayer().pause.mock.invocationCallOrder[0]).toBeLessThan(
+      defined(thePlayer().seek.mock.invocationCallOrder[0]),
+    );
     expect(thePlayer().seek.mock.calls.at(-1)?.[0]).toBeCloseTo(220 / 60);
   });
 
@@ -360,6 +443,56 @@ describe('Keyboard shortcuts', () => {
     expect(current().segments).toHaveLength(1);
     fireEvent.keyDown(window, { key: 'z', metaKey: true });
     expect(current().segments).toHaveLength(2);
+  });
+
+  it('plays with Space after a mouse click on a clip, without pressing the clip', async () => {
+    await openEditor();
+    const take = clip('Video: Take 1');
+    fireEvent.click(take);
+    take.focus();
+    // jsdom shows a focus ring for every focus; a browser shows none after a mouse click.
+    const matches = take.matches.bind(take);
+    vi.spyOn(take, 'matches').mockImplementation((selector) =>
+      selector === ':focus-visible' ? false : matches(selector),
+    );
+    expect(take).toHaveAttribute('aria-pressed', 'true');
+    const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    take.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(true);
+    expect(thePlayer().play).toHaveBeenCalledTimes(1);
+    expect(take).toHaveAttribute('aria-pressed', 'true');
+    // A control that shows keyboard focus keeps Space for itself.
+    vi.spyOn(take, 'matches').mockReturnValue(true);
+    const kept = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    take.dispatchEvent(kept);
+    expect(kept.defaultPrevented).toBe(false);
+    expect(thePlayer().play).toHaveBeenCalledTimes(1);
+  });
+
+  it('works from a range input but not from a text input', async () => {
+    await openEditor();
+    select('Video: Take 1');
+    fireEvent.click(tool('Delete'));
+    const range = document.createElement('input');
+    range.type = 'range';
+    document.body.append(range);
+    fireEvent.keyDown(range, { key: 'z', ctrlKey: true });
+    expect(current().segments).toHaveLength(2);
+    const text = document.createElement('input');
+    text.type = 'text';
+    document.body.append(text);
+    fireEvent.keyDown(text, { key: 'Z', ctrlKey: true, shiftKey: true });
+    expect(current().segments).toHaveLength(2);
+    range.remove();
+    text.remove();
+  });
+
+  it('removes its listeners when the editor closes', async () => {
+    await openEditor();
+    const player = thePlayer();
+    cleanup();
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(player.play).not.toHaveBeenCalled();
   });
 
   it('plays and pauses with Space, and closes a sheet with Escape', async () => {

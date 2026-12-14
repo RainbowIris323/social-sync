@@ -1,7 +1,6 @@
 import type { ClipRef } from '../../project/editorState';
-import type { Project } from '../../project/schema';
+import { newId, type Project } from '../../project/schema';
 import { EPSILON, MIN_CLIP_SECONDS, segmentStart } from '../../project/timeline';
-import { newId } from '../../project/schema';
 import { formatTime } from '../common/format';
 import type { EditorHandle, SheetId } from './useEditor';
 
@@ -122,12 +121,19 @@ export function canDelete(project: Project, ref: ClipRef | null): boolean {
  * @param editor - The open editor.
  */
 export function splitSelected(editor: EditorHandle): void {
-  const { project, selection, player, dispatch, toast } = editor;
+  const { project, selection, player, dispatch, select, toast } = editor;
   const { time } = player.getSnapshot();
   if (!selection || !canSplit(project, selection, time)) {
     return;
   }
-  dispatch({ type: 'edit', action: { type: 'split', target: selection, time, newId: newId() } });
+  const id = newId();
+  dispatch({ type: 'edit', action: { type: 'split', target: selection, time, newId: id } });
+  // As the mockup does, select the later half.
+  select(
+    selection.track === 'video'
+      ? { track: 'video', index: selection.index + 1 }
+      : { ...selection, id },
+  );
   toast(`Split at ${formatTime(time)}`, true);
 }
 

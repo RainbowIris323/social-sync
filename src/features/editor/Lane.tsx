@@ -54,8 +54,17 @@ function clipKey(ref: ClipRef): string {
 /** The width of a trim handle's touch area, in CSS pixels, as `--tap`. */
 const HANDLE_REACH = 44;
 
-/** How far a body drag must go before it counts as a drag and not a tap, in CSS pixels. */
-const DRAG_THRESHOLD = 4;
+/**
+ * How far a body drag must go before it counts as a drag and not a tap, in CSS pixels: a little
+ * under the touch slop of Android (8 dp) and iOS (about 10 pt), so a tap that wobbles is a tap.
+ */
+const DRAG_THRESHOLD = 8;
+
+/** How far a press on a trim handle must go before it trims, in CSS pixels. */
+const HANDLE_THRESHOLD = 4;
+
+/** What a drag tells its row: it began, it ended, or it was cancelled and must be undone. */
+export type GesturePhase = 'start' | 'end' | 'cancel';
 
 /**
  * A trim handle: an invisible 44 px touch area over one end bar of the selected clip. Dragging it
@@ -70,18 +79,30 @@ function TrimHandle(props: {
   style: CSSProperties;
   pxPerSecond: number;
   onTrim: (ref: ClipRef, edge: 'start' | 'end', deltaSeconds: number) => void;
-  onGesture: (phase: 'start' | 'end') => void;
+  onGesture: (phase: GesturePhase) => void;
 }): JSX.Element {
   const { clip, edge, style, pxPerSecond, onTrim, onGesture } = props;
+  /** Whether the press has moved past a tap, so the gesture is open. */
+  const opened = useRef(false);
   const handlers: DragHandlers = {
     onStart: () => {
-      onGesture('start');
+      opened.current = false;
     },
     onMove: (dx) => {
+      if (!opened.current) {
+        if (Math.abs(dx) < HANDLE_THRESHOLD) {
+          return;
+        }
+        opened.current = true;
+        onGesture('start');
+      }
       onTrim(clip.ref, edge, dx / pxPerSecond);
     },
-    onEnd: () => {
-      onGesture('end');
+    onEnd: (cancelled) => {
+      if (opened.current) {
+        opened.current = false;
+        onGesture(cancelled ? 'cancel' : 'end');
+      }
     },
   };
   const { onPointerDown } = usePointerDrag(handlers);
@@ -113,9 +134,9 @@ function ClipButton(props: {
   pxPerSecond: number;
   onSelect: (ref: ClipRef | null) => void;
   onMove: (ref: ClipRef, deltaSeconds: number) => void;
-  onGesture: (phase: 'start' | 'end') => void;
+  onGesture: (phase: GesturePhase) => void;
 }): JSX.Element {
-  const { clip, name, kindClass, style, selected, draggable, pxPerSecond } = props;
+  const { clip, name, kindClass, style, selected: isSelected, draggable, pxPerSecond } = props;
   const { onSelect, onMove, onGesture } = props;
   /** Whether the last press became a drag, so the click that follows it is not a tap. */
   const dragged = useRef(false);
@@ -136,14 +157,13 @@ function ClipButton(props: {
       }
       onMove(clip.ref, dx / pxPerSecond);
     },
-    onEnd: () => {
+    onEnd: (cancelled) => {
       if (opened.current) {
         opened.current = false;
-        onGesture('end');
+        onGesture(cancelled ? 'cancel' : 'end');
       }
     },
   });
-  const isSelected = selected;
   const classes = ['clip', kindClass];
   if (isSelected) {
     classes.push('sel');
@@ -202,7 +222,7 @@ export function Lane(props: {
   onSeek: (time: number) => void;
   onTrim: (ref: ClipRef, edge: 'start' | 'end', deltaSeconds: number) => void;
   onMove: (ref: ClipRef, deltaSeconds: number) => void;
-  onGesture: (phase: 'start' | 'end') => void;
+  onGesture: (phase: GesturePhase) => void;
 }): JSX.Element {
   const { name, kind, clips, subRows, pxPerSecond, selected, trimmable, movable } = props;
   const { onSelect, onSeek, onTrim, onMove, onGesture } = props;

@@ -41,9 +41,10 @@ function SplitTool(): JSX.Element {
 
 /**
  * The tool bar under the timeline on a phone, and the rail on the left from 900 px: Split,
- * Delete, Reframe, Overlay and Text. Split cuts the selected clip at the playhead and Delete removes it; both are disabled while
- * a sheet that holds a gesture is open. A tool whose sheet is not registered in `SHEETS` is disabled. Pressing the open tool closes its
- * sheet; pressing another opens that one in its place.
+ * Delete, Reframe, Overlay and Text. Split cuts the selected clip at the playhead and Delete
+ * removes it; both are disabled while a sheet that holds a gesture is open. A tool whose sheet
+ * is not registered in `SHEETS` is disabled. Pressing the open tool closes its sheet; pressing
+ * another opens that one in its place.
  *
  * @returns The tool bar.
  */

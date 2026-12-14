@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { deleteSelected } from './clipActions';
+import { isTimelineDragging } from './dragState';
 import { useEditorContext } from './EditorContext';
 
 /**
@@ -10,20 +11,53 @@ import { useEditorContext } from './EditorContext';
  * @returns Whether it takes text.
  */
 function isTextField(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (target instanceof HTMLInputElement) {
+    return !NOT_TEXT_INPUTS.has(target.type);
+  }
   return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement)
+    target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
   );
+}
+
+/** The input types that take no text: sliders, boxes, buttons and pickers. */
+const NOT_TEXT_INPUTS: ReadonlySet<string> = new Set([
+  'checkbox',
+  'radio',
+  'range',
+  'button',
+  'submit',
+  'reset',
+  'image',
+  'file',
+  'color',
+]);
+
+/**
+ * Tells whether a control shows keyboard focus, so that Space presses it. A control focused by a
+ * mouse click does not: Space still plays and pauses.
+ *
+ * @param target - The element that had the focus.
+ * @returns Whether it shows a keyboard focus ring.
+ */
+function showsKeyboardFocus(target: EventTarget | null): boolean {
+  try {
+    return target instanceof HTMLElement && target.matches(':focus-visible');
+  } catch {
+    // An environment without the selector: treat the control as not keyboard-focused.
+    return false;
+  }
 }
 
 /**
  * The editor's keyboard shortcuts: Space plays and pauses; Delete or Backspace deletes the
  * selected clip when no sheet is open; Escape closes the open sheet; Ctrl or Cmd+Z undoes and
  * Ctrl or Cmd+Shift+Z redoes. They are ignored while a text field has the focus, and Space is left
- * to a focused button, which it presses.
+ * to a control that shows keyboard focus, which it presses.
  */
 export function useShortcuts(): void {
   const editor = useEditorContext();
@@ -35,6 +69,9 @@ export function useShortcuts(): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || isTextField(event.target)) {
+        return;
+      }
+      if (isTimelineDragging() && (event.key === 'Delete' || event.key === 'Backspace')) {
         return;
       }
       const current = latest.current;
@@ -50,7 +87,7 @@ export function useShortcuts(): void {
       if (event.key === 'Escape' && current.sheet !== null) {
         event.preventDefault();
         current.openSheet(null);
-      } else if (event.key === ' ' && !(event.target instanceof HTMLButtonElement)) {
+      } else if (event.key === ' ' && !showsKeyboardFocus(event.target)) {
         event.preventDefault();
         if (event.repeat) {
           return;
@@ -67,9 +104,17 @@ export function useShortcuts(): void {
         }
       }
     };
+    // The press of a button happens when Space is released, so that is stopped as well.
+    const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.key === ' ' && !isTextField(event.target) && !showsKeyboardFocus(event.target)) {
+        event.preventDefault();
+      }
+    };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
     };
   }, []);
 }

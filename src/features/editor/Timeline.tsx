@@ -17,7 +17,8 @@ import { pxPerSecond } from '../common/format';
 import { Icon, type IconName } from '../common/Icon';
 import { clipRange, holdsGesture, overlayRowName } from './clipActions';
 import { useEditorContext } from './EditorContext';
-import { Lane, type LaneClip, type LaneKind } from './Lane';
+import { setTimelineDragging } from './dragState';
+import { Lane, type GesturePhase, type LaneClip, type LaneKind } from './Lane';
 import { usePreviewSnapshot } from './previewSnapshot';
 import { Ruler } from './Ruler';
 import { usePointerDrag } from './usePointerDrag';
@@ -177,6 +178,14 @@ export function Timeline(): JSX.Element {
     }
   }, []);
 
+  // A drag cut short by the timeline going away must not block the shortcuts.
+  useEffect(
+    () => () => {
+      setTimelineDragging(false);
+    },
+    [],
+  );
+
   /** The project as it was when the open drag began; trims and moves are measured from it. */
   const baseline = useRef<Project>(project);
 
@@ -215,14 +224,17 @@ export function Timeline(): JSX.Element {
   );
 
   const onGesture = useCallback(
-    (phase: 'start' | 'end'): void => {
+    (phase: GesturePhase): void => {
       if (phase === 'start') {
         baseline.current = project;
         setHeld(scale);
+        setTimelineDragging(true);
         dispatch({ type: 'gestureStart' });
       } else {
-        dispatch({ type: 'gestureEnd' });
+        // A cancelled drag puts the project back as it was; a finished one keeps its change.
+        dispatch({ type: phase === 'end' ? 'gestureEnd' : 'gestureCancel' });
         setHeld(null);
+        setTimelineDragging(false);
       }
     },
     [project, scale, dispatch, setHeld],

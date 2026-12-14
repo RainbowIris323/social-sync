@@ -1,6 +1,7 @@
 # Checks that run on pushes to main and on every pull request: the same
-# commands as CONTRIBUTING.md. `npm run test:export` is deliberately absent: it
-# needs an installed Microsoft Edge and is a local-only check.
+# commands as CONTRIBUTING.md. `npm run test:export` runs in the Windows job of
+# build.yml instead, because it needs an installed Microsoft Edge, which the
+# hosted Windows image has.
 name: CI
 
 on:

@@ -21,9 +21,14 @@ Social Sync part.
 
 1. Open the repository's **Actions** tab on GitHub and choose the **Build**
    workflow.
-2. Open the most recent successful run for the `main` branch.
+2. Open the most recent successful run for the build you want. While a pull
+   request is open, its build is on the **Build** run for the pull request: in
+   **Actions → Build**, pick the latest run for the pull request's branch.
+   After the pull request is merged, use the latest run on `main`.
 3. Under **Artifacts**, download `social-sync-ios-unsigned`. GitHub asks you to
-   sign in, and keeps artifacts for 14 days.
+   sign in, and keeps artifacts for 14 days. Once they have expired, someone
+   with write access to the repository can press **Run workflow** on the
+   **Build** workflow (choosing the branch) to produce a fresh artifact.
 4. The download is a `.zip`. Open it in the Files app (tap it to extract) to get
    `social-sync-unsigned.ipa`, and keep it somewhere in Files.
 

@@ -19,7 +19,7 @@ yet.
 ## Platforms
 
 - Windows (`.exe` installer)
-- Android (`.apk`; built and smoke-checked only, not yet proven on real hardware)
+- Android (`.apk`; built in CI; never run on a device)
 - iOS (unsigned `.ipa`, installed through SideStore)
 
 All three are built from one TypeScript/React interface and one Rust core with

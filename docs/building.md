@@ -42,8 +42,9 @@ Two workflows live in `.github/workflows/`:
 - **`ci.yml`** runs on pushes to `main` and on pull requests: `npm run lint`,
   `npm run typecheck` and `npm test` on Ubuntu, and `cargo fmt --check`,
   `cargo clippy -- -D warnings` and `cargo test` on Ubuntu with Tauri's Linux
-  packages. `npm run test:export` is not run in CI; it needs an installed
-  Microsoft Edge.
+  packages. `npm run test:export` is not part of it: it needs an installed
+  Microsoft Edge, so it runs in the Windows job of `build.yml`, before the
+  installer is built.
 - **`build.yml`** runs on pushes to `main`, on pull requests and on manual
   dispatch, and produces three artifacts, each kept for 14 days:
 
@@ -81,6 +82,10 @@ and checks the signature with `apksigner verify`.
 
 To install it, copy the `.apk` to the device and open it (Android asks you to
 allow installs from that source), or run `adb install social-sync-debug.apk`.
+
+Each CI run signs the APK with a fresh debug key, because the runner generates
+a new one every time. Android refuses an update signed with a different key, so
+uninstall an installed build before installing a newer one.
 
 ### iOS (unsigned)
 

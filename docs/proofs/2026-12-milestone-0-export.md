@@ -5,13 +5,13 @@ device's own encoders (WebCodecs, through Mediabunny) produce a 1080×1920
 H.264/AAC MP4 inside the app on every platform? This page records the answer
 per platform.
 
-| Platform | Status                                    |
-| -------- | ----------------------------------------- |
-| Windows  | Proven (results below)                    |
-| iOS      | Pending the maintainer's run on an iPhone |
-| Android  | Builds in CI; not proven on real hardware |
+| Platform | Status                                                  |
+| -------- | ------------------------------------------------------- |
+| Windows  | Proven with synthetic media; real-recording run pending |
+| iOS      | Pending the maintainer's run on an iPhone               |
+| Android  | Builds in CI; not proven on real hardware               |
 
-## Windows — proven (2026-12-13)
+## Windows — proven with synthetic media (2026-12-13)
 
 **Setup.** Windows 11, WebView2 (Edge 159 engine). The release build of the app
 (`npm run tauri build`) was started with WebView2 remote debugging enabled and
@@ -31,8 +31,14 @@ a 90-second 1920×1080 60 fps H.264 recording (86 MB), a 1280×720 PNG, and a
 | 5 s, `AudioEncoder` removed beforehand | 1.5 s (wall) | 3.9 MB      | add-on        |
 
 The third run deletes the browser's `AudioEncoder` before exporting, which
-forces the bundled AAC encoder (a WebAssembly worker). That is the path a
-device without a native AAC encoder takes, such as iOS 17 and 18.
+forces the bundled AAC encoder (a WebAssembly worker). That is the encoding
+path of a device without a native AAC encoder. It is not the whole picture for
+iOS 17 and 18: as far as is known, WebKit added `AudioEncoder` and
+`AudioDecoder` together in iOS 26, so those versions also have no audio
+decoder, and this run still had one. Without an audio decoder only
+uncompressed WAV audio can be read. The export tests cover that case (see
+below), and [ADR 0002](../adr/0002-webcodecs-mediabunny-rendering.md) records
+the open decision it raises.
 
 `ffprobe` on the 5-second output:
 
@@ -51,14 +57,25 @@ stream|codec_name=aac|profile=LC|sample_rate=48000|channels=2|duration=60.010667
 A frame extracted at 45 s shows the image inside the "above head" slot and the
 16:9 recording centre-cropped to fill the vertical frame.
 
-**Automated check.** `npm run test:export` runs eight real exports in headless
-Edge (rotation, short audio, streamed inputs, the add-on encoder, the
-unsupported case); all pass.
+**Automated check.** `npm run test:export` runs 13 tests in headless Edge, all
+passing: nine real exports (the standard clip, rotated video, short audio,
+streamed inputs, a video file as the audio, an audio file with no audio track,
+cover-crop and image-slot pixel checks, the add-on encoder, and the add-on
+encoder with no audio decoder and WAV audio), two refused exports (no WebCodecs;
+compressed audio with no audio decoder) and two probes of fixture files.
 
 **Not covered.** The "Save copy" button opens a native save dialog that the
 script cannot drive, so saving through the dialog has not been exercised. Real
 camera or screen-capture footage (variable frame rate, HDR, HEVC) has not been
-tried on Windows.
+tried on Windows, and audio/video sync has not been checked, because the
+synthetic video and the MP3 were unrelated.
+
+**Still to do on Windows.**
+
+- One 60 s export with a real, long 16:9 recording as both Video and Audio,
+  recording the export time, `ffprobe` output and whether speech stays in sync
+  with the lips to the end.
+- Press "Save copy" once and check that the saved file plays.
 
 ## iOS — pending
 
@@ -66,20 +83,48 @@ The unsigned `.ipa` builds in CI and passes the package checks (arm64 iOS
 executable, bundle identifier, usage strings). Nothing has run on a device yet.
 
 To run the proof, install the app as described in
-[install-sidestore.md](../install-sidestore.md), open
-**Developer: export proof**, and for both the 5 s and the 60 s clip length
-choose a video, a photo and an audio file from the phone and press Export.
+[install-sidestore.md](../install-sidestore.md) and open
+**Developer: export proof**. Before exporting, write down everything under
+"This device": H.264 and AAC encode, whether `AudioEncoder` and `AudioDecoder`
+are present, the H.264 codec string, and the user agent (it names the iOS
+version).
+
+1. **5 s run.** Choose a video, a photo and an audio file from the phone,
+   choose 5 s and press Export.
+2. **60 s run (sync check).** Choose a talking clip at least 60 s long as the
+   **Video** and the same clip again as the **Audio**, a photo as the Image,
+   choose 60 s and press Export. Because the sound comes from the same
+   recording, lips and speech must stay together to the end of the result.
+
+While exporting, the screen shows the stage beside the percentage. If it stops
+moving, a notice appears after 20 s ("No progress for 20 s"); wait a minute
+more, then record the stage and percentage it stopped at. Any error, including
+errors from outside the export, appears in the red box.
+
+If the audio is refused with "This device can only read uncompressed WAV
+audio", record that (it answers the open question in ADR 0002), then repeat
+the run with a WAV file as the Audio so that the video path is still tested.
+
+After each export, tap **Share / save to Photos** and choose "Save Video", then
+play the clip in the Photos app; this is the check that it plays in the phone's
+gallery, and the saved file can later be sent to a computer for `ffprobe`. If
+the button does not appear, the web view cannot share files, and the in-app
+player on the result is the check.
+
 Record:
 
-| Item                                           | 5 s | 60 s |
-| ---------------------------------------------- | --- | ---- |
-| iPhone model and iOS version                   |     |      |
-| "This device" line (H.264 encode, AAC encode)  |     |      |
-| Resolution, video codec, audio codec, duration |     |      |
-| Audio encoder (native or addon)                |     |      |
-| Export time                                    |     |      |
-| Plays with sound, in sync to the end           |     |      |
-| Any error text shown                           |     |      |
+| Item                                                     | 5 s | 60 s |
+| -------------------------------------------------------- | --- | ---- |
+| iPhone model and iOS version                             |     |      |
+| "This device" lines (encode, AudioEncoder, AudioDecoder) |     |      |
+| H.264 codec string                                       |     |      |
+| Resolution, video codec, audio codec, duration           |     |      |
+| Audio encoder (native or addon)                          |     |      |
+| Export time                                              |     |      |
+| Plays with sound in Photos (or in the app)               |     |      |
+| Lips and speech in sync to the end (60 s run)            |     |      |
+| Stage and percentage if it stalled                       |     |      |
+| Any error text shown                                     |     |      |
 
 If the export fails or stalls, the decision named in the design applies: choose
 a native fallback for iOS (hardware encoders only, no GPL components) before

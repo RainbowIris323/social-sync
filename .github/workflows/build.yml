@@ -58,6 +58,10 @@ jobs:
       # Preinstalled on the ubuntu-24.04 image (its default NDK); setup-android
       # installs it if a future image drops it.
       NDK_VERSION: 27.3.13750724
+      # The debug build keeps the Rust libraries' debug info, which made the
+      # universal APK about 450 MB. Stripping it (symbols stay, so panics still
+      # name their functions) keeps the APK a practical download.
+      CARGO_PROFILE_DEV_STRIP: debuginfo
     steps:
       - uses: actions/checkout@v7
 

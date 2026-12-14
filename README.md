@@ -41,6 +41,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run before a pull
 request and [docs/architecture.md](docs/architecture.md) for how the code is
 organised.
 
+[docs/building.md](docs/building.md) covers the prerequisites for each platform
+and how CI builds the Android and iOS apps. To put the iOS build on an iPhone or
+iPad, see [docs/install-sidestore.md](docs/install-sidestore.md).
+
 ## Credit is not permission
 
 Showing a source credit on a clip or image is good practice, but it is not the

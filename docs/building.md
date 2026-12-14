@@ -1,0 +1,146 @@
+# Building Social Sync
+
+Social Sync is one Tauri 2 app built for three platforms. Windows builds run
+locally; the Android and iOS apps are built by GitHub Actions, because the
+maintainer's development machine has no Android SDK and no Mac.
+
+## Prerequisites
+
+The [Tauri prerequisites page](https://v2.tauri.app/start/prerequisites/) is the
+authority; this is the short version for this project.
+
+- **All platforms:** Node.js 24 (LTS) and npm, and a stable Rust toolchain with
+  `rustfmt` and `clippy`.
+- **Windows:** Microsoft C++ Build Tools ("Desktop development with C++") and
+  WebView2 (preinstalled on Windows 10 and 11).
+- **Linux:** the WebKitGTK 4.1 packages listed on the Tauri prerequisites page.
+  Linux is not a shipped platform; CI only needs them to compile the Rust crate.
+- **Android:** JDK 17, the Android SDK (platform, platform-tools, build-tools,
+  command-line tools) and the NDK, with `JAVA_HOME`, `ANDROID_HOME` and
+  `NDK_HOME` set, and the Rust targets `aarch64-linux-android`,
+  `armv7-linux-androideabi`, `i686-linux-android` and `x86_64-linux-android`.
+- **iOS:** a Mac with full Xcode (not only the command line tools), CocoaPods,
+  XcodeGen, and the Rust target `aarch64-apple-ios`.
+
+## Building on Windows
+
+```sh
+npm ci
+npm run tauri build
+```
+
+The NSIS installer is written to `src-tauri/target/release/bundle/nsis/`
+(`Social Sync_<version>_x64-setup.exe`). `npm run tauri dev` runs the app with
+hot reload instead.
+
+The checks that CI runs are listed in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## How CI builds the apps
+
+Two workflows live in `.github/workflows/`:
+
+- **`ci.yml`** runs on every push and pull request: `npm run lint`,
+  `npm run typecheck` and `npm test` on Ubuntu, and `cargo fmt --check`,
+  `cargo clippy -- -D warnings` and `cargo test` on Ubuntu with Tauri's Linux
+  packages. `npm run test:export` is not run in CI; it needs an installed
+  Microsoft Edge.
+- **`build.yml`** runs on pushes to `main`, on pull requests and on manual
+  dispatch, and produces three artifacts, each kept for 14 days:
+
+| Artifact                   | Contents                   | Runner           |
+| -------------------------- | -------------------------- | ---------------- |
+| `social-sync-windows`      | NSIS installer (`.exe`)    | `windows-latest` |
+| `social-sync-android`      | `social-sync-debug.apk`    | `ubuntu-latest`  |
+| `social-sync-ios-unsigned` | `social-sync-unsigned.ipa` | `macos-26`       |
+
+To download one, open the repository's **Actions** tab, pick a successful
+**Build** run and scroll to **Artifacts**. GitHub serves each artifact as a
+`.zip` and asks you to sign in first.
+
+The Android and iOS projects (`src-tauri/gen/android`, `src-tauri/gen/apple`)
+are git-ignored and generated fresh in every run with `tauri android init` and
+`tauri ios init`.
+
+### Android
+
+The job installs JDK 17, uses the Android SDK and the NDK pinned in
+`build.yml` (`NDK_VERSION`), adds the four Android Rust targets, then runs:
+
+```sh
+npm run tauri android init
+npm run tauri android build -- --apk --debug
+```
+
+Without `--split-per-abi`, Tauri builds one **universal** APK containing all
+four ABIs. It is a debug build, so Gradle signs it with the Android debug key
+and it installs without a release keystore. The job prints `aapt2 dump badging`
+for the APK, fails unless the package name is `io.github.socialsync.editor`,
+and checks the signature with `apksigner verify`.
+
+To install it, copy the `.apk` to the device and open it (Android asks you to
+allow installs from that source), or run `adb install social-sync-debug.apk`.
+
+### iOS (unsigned)
+
+iOS builds come out **unsigned** and are installed through
+[SideStore](install-sidestore.md), which signs them on the phone with the
+installer's own Apple ID. No Apple Developer Program membership or signing
+secret is involved.
+
+The job runs on `macos-26` with its default Xcode, adds the `aarch64-apple-ios`
+Rust target and XcodeGen, then runs:
+
+```sh
+npm run tauri ios init
+npm run tauri ios build -- --target aarch64 --no-sign
+```
+
+`--no-sign` (Tauri CLI 2.13) archives the app with code signing disabled and
+zips the archived `.app` as `Payload/Social Sync.app` into an `.ipa`, skipping
+Xcode's export step, which is the part that needs a signing identity.
+
+Calling `xcodebuild` directly with `CODE_SIGNING_ALLOWED=NO` does not work on
+its own: the generated project's Rust build phase runs `tauri ios xcode-script`,
+which fetches its options from a local server that only a running
+`tauri ios build` or `tauri ios dev` provides, and stops with an error
+otherwise.
+
+The job then unzips the `.ipa` and fails unless it holds exactly one
+`Payload/*.app` whose main executable is arm64 only and built for the iOS
+device platform (`lipo`, `vtool`), and whose `Info.plist` has
+`CFBundleIdentifier` `io.github.socialsync.editor` and the usage strings below
+(`PlistBuddy`).
+
+**Status:** this route is the first attempt and has not yet been confirmed by a
+CI run. This section will be updated with what worked.
+
+### iOS usage strings
+
+`<input type="file">` on iOS offers the photo library and "Take Photo or
+Video". iOS ends an app that reaches for the camera, microphone or photo library
+without a usage string, so `src-tauri/Info.ios.plist` adds
+`NSCameraUsageDescription`, `NSMicrophoneUsageDescription` and
+`NSPhotoLibraryUsageDescription`. The Tauri CLI merges that file into the
+generated `Info.plist`; edit it there, never in `src-tauri/gen/apple`.
+
+No Android manifest permissions are added. Picking an existing file through the
+system picker grants access to that file alone; whether the picker also offers
+the camera without a `CAMERA` permission has not been checked on a device.
+
+## Adding Android Studio later
+
+When a machine with Android Studio is available:
+
+1. Install Android Studio and, in its SDK Manager, the Android SDK Platform,
+   Platform-Tools, Build-Tools, Command-line Tools and NDK (Side by side).
+2. Set `JAVA_HOME` (Android Studio's bundled JBR works), `ANDROID_HOME` and
+   `NDK_HOME` as described on the Tauri prerequisites page, and add the four
+   Android Rust targets with `rustup target add`.
+3. Run `npm run tauri android init`, then `npm run tauri android dev` to run on
+   an emulator or a USB-connected device, or open the project with
+   `npm run tauri android build -- --open`.
+4. Once the generated project needs local changes (icons, manifest entries,
+   signing), remove `src-tauri/gen/android` from `.gitignore` and commit it, and
+   drop `tauri android init` from `build.yml`.
+
+The same applies to iOS and `src-tauri/gen/apple` once a Mac is available.

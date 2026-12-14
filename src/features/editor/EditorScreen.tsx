@@ -31,7 +31,16 @@ function EditorView(): JSX.Element {
   const editor = useEditorContext();
   const { project, media, sheet, openSheet, dispatch, toast } = editor;
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
-  const missing = project.media.filter((m) => media.get(m.id)?.state === 'missing');
+  const notices = project.media.flatMap((m) => {
+    const status = media.get(m.id);
+    if (status?.state === 'missing') {
+      return [{ id: m.id, text: `Missing file: ${m.name}` }];
+    }
+    if (status?.state === 'unreadable') {
+      return [{ id: m.id, text: `Can't read ${m.name}: ${status.reason}` }];
+    }
+    return [];
+  });
 
   // Warnings from creating the project are shown once, when it first opens.
   const projectId = project.id;
@@ -94,10 +103,10 @@ function EditorView(): JSX.Element {
       </header>
 
       <div className="stage">
-        {missing.length > 0 && (
+        {notices.length > 0 && (
           <div className="notices" role="status">
-            {missing.map((m) => (
-              <p key={m.id}>Missing file: {m.name}</p>
+            {notices.map((notice) => (
+              <p key={notice.id}>{notice.text}</p>
             ))}
           </div>
         )}

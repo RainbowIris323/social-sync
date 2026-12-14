@@ -6,9 +6,14 @@ import type { MediaAccess, Storage } from '../../platform/storage';
 import type { MediaEntry, Project } from '../../project/schema';
 import { messageOf } from '../proof/useDiagnostics';
 
-/** Whether a project's media can be read now: how to read it and show it, or missing. */
+/**
+ * Whether a project's media can be read now: how to read it and show it; `missing` when the file
+ * is gone; or `unreadable` with the reason when it is there but cannot be opened or decoded.
+ */
 export type MediaStatus =
-  { state: 'ready'; access: MediaAccess; source: PreviewSource } | { state: 'missing' };
+  | { state: 'ready'; access: MediaAccess; source: PreviewSource }
+  | { state: 'missing' }
+  | { state: 'unreadable'; reason: string };
 
 /**
  * Finds one media file and prepares its preview source.
@@ -34,15 +39,16 @@ async function resolveOne(
     const image = await loadImageLayer(await readMediaBlob(access));
     return { state: 'ready', access, source: { kind: 'image', image } };
   } catch (error) {
-    // A file that is there but cannot be read is shown as missing; the reason is kept.
-    recordError(`Opening ${media.name} failed: ${messageOf(error)}`);
-    return { state: 'missing' };
+    const reason = messageOf(error);
+    recordError(`Opening ${media.name} failed: ${reason}`);
+    return { state: 'unreadable', reason };
   }
 }
 
 /**
  * Finds each media file of a project: a video gets its URL for the preview, an image is decoded
- * once. A file that is gone, or cannot be read, is `missing`; the project still opens.
+ * once. A file that is gone is `missing`; one that is there but cannot be read is `unreadable`
+ * with the reason. Either way the project still opens.
  *
  * @param storage - The storage.
  * @param projectId - The project.

@@ -8,6 +8,7 @@ import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { loadImageLayer } from '../../engine/probe';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { sampleProject } from '../../project/sampleProject';
+import { defined } from '../../project/testHelpers';
 import { EditorScreen } from './EditorScreen';
 import { resolveMedia } from './mediaSession';
 
@@ -60,5 +61,31 @@ describe('resolveMedia', () => {
     render(createElement(EditorScreen, { projectId: 'p1', storage, platform: 'windows' }));
     expect(await screen.findByText('Missing file: talk.mp4')).toBeInTheDocument();
     expect(screen.queryByText('Missing file: clip.mp4')).not.toBeInTheDocument();
+  });
+
+  it('tells a file that is there but cannot be read from a missing one', async () => {
+    vi.mocked(loadImageLayer).mockRejectedValue(new Error('The image is damaged.'));
+    const storage = createMemoryStorage({ urlFor });
+    storage.files.set('m3.png', new File(['i'], 'card.png'));
+    const media = await resolveMedia(storage, 'p1', sampleProject().media);
+    expect(media.get('m1')).toEqual({ state: 'missing' });
+    expect(media.get('m3')).toEqual({ state: 'unreadable', reason: 'The image is damaged.' });
+  });
+
+  it('names an unreadable file in the editor with the reason', async () => {
+    vi.mocked(loadImageLayer).mockRejectedValue(new Error('The image is damaged.'));
+    const storage = createMemoryStorage({ urlFor });
+    storage.files.set('m1.mp4', new File(['v'], 'talk.mp4'));
+    storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
+    storage.files.set('m3.png', new File(['i'], 'card.png'));
+    const project = sampleProject();
+    // The image is used, so opening the project keeps it.
+    project.overlays.push({ ...defined(project.overlays[0]), id: 'o2', mediaId: 'm3', layer: 1 });
+    await storage.saveProject('p1', project);
+    render(createElement(EditorScreen, { projectId: 'p1', storage, platform: 'windows' }));
+    expect(
+      await screen.findByText("Can't read card.png: The image is damaged."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Missing file/)).not.toBeInTheDocument();
   });
 });

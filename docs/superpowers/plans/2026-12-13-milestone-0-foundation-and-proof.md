@@ -20,7 +20,7 @@
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`).
 - The interface makes no network requests to third-party sites.
 - Public docs refer to "the maintainer", never to a person by name.
-- Package manager is npm (pnpm is not installed). App identifier: `io.github.socialsync.editor`. Product name: `Social Sync`.
+- Package manager is npm (pnpm is not installed). App identifier: `io.github.rainbowiris323.socialsync`. Product name: `Social Sync`.
 
 ## Review Focus
 

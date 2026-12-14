@@ -1,0 +1,144 @@
+// Builds the tiny media fixtures in tests/fixtures/ with the local ffmpeg and ffprobe.
+// Run with `node scripts/make-fixtures.mjs`; commit the results.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
+
+const outDir = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
+const maxBytes = 100_000;
+
+/**
+ * Runs ffmpeg quietly, overwriting outputs.
+ *
+ * @param args - Arguments after the global options.
+ */
+function ffmpeg(args) {
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], {
+    stdio: 'inherit',
+  });
+}
+
+/**
+ * Asks ffprobe for stream fields of one kind of stream, one `key=value` line each.
+ *
+ * @param file - The file to probe.
+ * @param streams - The stream selector, for example `v:0` or `a`.
+ * @param entries - The `-show_entries` value.
+ * @returns ffprobe's output, trimmed.
+ */
+function probe(file, streams, entries) {
+  return execFileSync(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-select_streams',
+      streams,
+      '-show_entries',
+      entries,
+      '-of',
+      'default=nw=1',
+      file,
+    ],
+    { encoding: 'utf8' },
+  ).trim();
+}
+
+/**
+ * Throws with a message when a condition does not hold.
+ *
+ * @param condition - The condition to check.
+ * @param message - What went wrong.
+ */
+function check(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+mkdirSync(outDir, { recursive: true });
+const scratch = mkdtempSync(join(tmpdir(), 'social-sync-fixtures-'));
+
+try {
+  // 1 s, 320×180 test pattern with a stereo 48 kHz AAC tone.
+  const landscape = join(outDir, 'landscape.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=1'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1'],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30'],
+    ...['-c:a', 'aac', '-ac', '2', '-b:a', '64k'],
+    ...['-shortest', '-movflags', '+faststart', landscape],
+  ]);
+
+  // 1 s, coded 320×180, left half red and right half blue, no audio. Displayed upright
+  // (rotated 90° clockwise) the red half is on top and the blue half at the bottom.
+  const unrotated = join(scratch, 'unrotated.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=1'],
+    ...['-vf', 'drawbox=x=160:y=0:w=160:h=180:color=blue:t=fill'],
+    ...['-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30', unrotated],
+  ]);
+  // ffmpeg's -display_rotation is counter-clockwise, so -90 means 90° clockwise, the
+  // metadata a phone writes for portrait footage. Stream copy keeps the coded frames as they are.
+  const rotated = join(outDir, 'rotated.mp4');
+  ffmpeg([
+    '-display_rotation',
+    '-90',
+    '-i',
+    unrotated,
+    '-c',
+    'copy',
+    '-movflags',
+    '+faststart',
+    rotated,
+  ]);
+
+  // 1 s, 320×180, no audio: red left quarter, green middle half, blue right quarter. Cover-cropped
+  // to 9:16 only the green middle survives; stretched, red and blue would show at the sides.
+  const bands = join(outDir, 'bands.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=1'],
+    ...[
+      '-vf',
+      'drawbox=x=80:y=0:w=160:h=180:color=lime:t=fill,drawbox=x=240:y=0:w=80:h=180:color=blue:t=fill',
+    ],
+    ...['-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30'],
+    ...['-movflags', '+faststart', bands],
+  ]);
+
+  // 320×180 still image.
+  const card = join(outDir, 'card.png');
+  ffmpeg(['-f', 'lavfi', '-i', 'smptebars=size=320x180', '-frames:v', '1', card]);
+
+  // 2 s, 440 Hz mono sine at 22.05 kHz (small, and exercises resampling and upmixing).
+  const tone = join(outDir, 'tone.wav');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=22050:duration=2'],
+    ...['-ac', '1', '-c:a', 'pcm_s16le', tone],
+  ]);
+
+  const rotatedVideo = probe(rotated, 'v:0', 'stream=width,height:stream_side_data=rotation');
+  check(
+    rotatedVideo.split(/\r?\n/).join(' ') === 'width=320 height=180 rotation=-90',
+    `rotated.mp4 must be coded 320×180 with rotation -90 (90° clockwise), got: ${rotatedVideo}`,
+  );
+  check(probe(rotated, 'a', 'stream=codec_name') === '', 'rotated.mp4 must have no audio track');
+  check(
+    probe(landscape, 'a', 'stream=codec_name') === 'codec_name=aac',
+    'landscape.mp4 must have an AAC audio track',
+  );
+
+  for (const file of [landscape, rotated, bands, card, tone]) {
+    const { size } = statSync(file);
+    check(
+      size < maxBytes,
+      `${file} is ${String(size)} bytes, over the ${String(maxBytes)}-byte limit`,
+    );
+    process.stdout.write(`${file}: ${String(size)} bytes\n`);
+  }
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}

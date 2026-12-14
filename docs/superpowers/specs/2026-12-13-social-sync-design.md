@@ -13,9 +13,8 @@ The target look is the commentary-short style in the reference screenshot:
 the speaker at the bottom, a clip or image above their head, a bold title
 banner, and burned-in word captions.
 
-The repository `d:\Files\Repositories\social-sync` is empty and not yet a git
-repository. It will be open source, so documentation and code standards are
-part of the work from the first commit.
+The repository is empty and not yet a git repository. It will be open source,
+so documentation and code standards are part of the work from the first commit.
 
 ## Decisions made by the maintainer
 

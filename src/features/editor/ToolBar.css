@@ -1,0 +1,71 @@
+/* The mockup's tool bar (.tools), the rail on the desktop */
+.tools {
+  flex: none;
+  display: flex;
+  overflow-x: auto;
+  gap: 2px;
+  padding: 6px calc(6px + var(--sar)) calc(6px + var(--sab)) calc(6px + var(--sal));
+  background: var(--c-bg);
+  border-top: 1px solid var(--c-line);
+  grid-area: tools;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.tools::-webkit-scrollbar {
+  display: none;
+}
+.tool {
+  flex: none;
+  width: 58px;
+  min-height: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: var(--r-md);
+  font-size: var(--t-xs);
+  color: var(--c-text-2);
+  scroll-snap-align: start;
+}
+.tool:hover,
+.tool:active {
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+.tool[aria-pressed='true'] {
+  color: var(--c-accent);
+  background: var(--c-accent-soft);
+}
+.tool[disabled] {
+  opacity: 0.38;
+  cursor: default;
+  background: none;
+  color: var(--c-text-2);
+}
+.tool.danger:not([disabled]) {
+  color: var(--c-danger);
+}
+@container app (min-width: 900px) {
+  .tools {
+    flex-direction: column;
+    overflow: visible;
+    border-top: 0;
+    border-right: 1px solid var(--c-line);
+    padding: 10px 8px;
+    gap: 4px;
+  }
+  .tool {
+    width: 100%;
+    min-height: 48px;
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 0 10px;
+    gap: 10px;
+    font-size: var(--t-sm);
+  }
+  .tool svg.ic {
+    width: 20px;
+    height: 20px;
+  }
+}

@@ -12,8 +12,15 @@ social-sync/
 ├─ src/                      TypeScript + React interface
 │  ├─ project/               project schema (zod), timeline model, layout maths
 │  ├─ engine/                canvas compositor, preview clock, MP4 export
-│  ├─ features/              editor, overlays, captions, music, images, export
-│  └─ platform/              thin wrappers over Tauri commands, the Storage interface
+│  ├─ features/
+│  │  ├─ home/               the projects home: list, new short, rename, delete
+│  │  ├─ editor/             the editor shell, preview, timeline, sheets, autosave
+│  │  ├─ export/             the export sheet
+│  │  ├─ proof/              the developer export proof
+│  │  ├─ dev/                developer screens: storage check, diagnostics
+│  │  └─ common/             icons and formatting shared by the screens
+│  ├─ styles/                design tokens and base styles, from the approved mockup
+│  └─ platform/              thin wrappers over Tauri commands, the Storage interface, error log
 ├─ src-tauri/                Rust core and app shells (Windows, iOS, Android)
 │  └─ src/
 │     ├─ storage/            project files, media files and grants, over one root folder

@@ -1,24 +1,57 @@
-import { useEffect, useState } from 'react';
+import { type JSX, useEffect, useState } from 'react';
+import { DiagnosticsScreen } from './features/dev/DiagnosticsScreen';
 import { StorageCheckScreen } from './features/dev/StorageCheckScreen';
+import { EditorScreen } from './features/editor/EditorScreen';
+import { ProjectsHome } from './features/home/ProjectsHome';
 import { ProofScreen } from './features/proof/ProofScreen';
-import { getAppInfo, type AppInfo } from './platform/appInfo';
+import { getAppInfo } from './platform/appInfo';
+import type { Storage } from './platform/storage';
+import { createTauriStorage } from './platform/tauriStorage';
+
+/** The pattern of the editor's route: `#/project/<id>`. */
+const PROJECT_ROUTE = /^#\/project\/([A-Za-z0-9-]{1,64})$/;
+
+/** The app's storage once the platform is known, or why there is none. */
+type StorageState =
+  | { status: 'loading' }
+  | { status: 'ready'; storage: Storage; platform: string }
+  | { status: 'none' };
 
 /**
- * The root screen: the home view, the developer proof screen at `#proof`, or the developer storage
- * check at `#storage`.
+ * Shows a developer screen in a scrolling frame, with the browser's own controls.
+ *
+ * @param props - The screen.
+ * @returns The framed screen.
  */
-export default function App() {
-  const [info, setInfo] = useState<AppInfo | null | 'unavailable'>(null);
+function DevView({ children }: { children: JSX.Element }): JSX.Element {
+  return <div className="dev-view">{children}</div>;
+}
+
+/**
+ * The root: routes by the URL hash. `#/` (or no hash) is the projects home and
+ * `#/project/<id>` the editor; `#proof`, `#storage` and `#diagnostics` are developer screens,
+ * linked from the foot of the projects home.
+ *
+ * @returns The screen for the current route.
+ */
+export default function App(): JSX.Element {
   const [hash, setHash] = useState(window.location.hash);
+  const [store, setStore] = useState<StorageState>({ status: 'loading' });
 
   useEffect(() => {
     let active = true;
     getAppInfo().then(
-      (value) => {
-        if (active) setInfo(value);
+      (info) => {
+        if (active) {
+          setStore({
+            status: 'ready',
+            storage: createTauriStorage(info.platform),
+            platform: info.platform,
+          });
+        }
       },
       () => {
-        if (active) setInfo('unavailable');
+        if (active) setStore({ status: 'none' });
       },
     );
     return () => {
@@ -27,7 +60,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => {
+    const onHashChange = (): void => {
       setHash(window.location.hash);
     };
     window.addEventListener('hashchange', onHashChange);
@@ -37,26 +70,52 @@ export default function App() {
   }, []);
 
   if (hash === '#proof') {
-    return <ProofScreen />;
+    return (
+      <DevView>
+        <ProofScreen />
+      </DevView>
+    );
   }
   if (hash === '#storage') {
-    return <StorageCheckScreen />;
+    return (
+      <DevView>
+        <StorageCheckScreen />
+      </DevView>
+    );
   }
-
-  return (
-    <main>
-      <h1>Social Sync</h1>
-      {info === 'unavailable' && <p>version unavailable</p>}
-      {info !== null && info !== 'unavailable' && (
-        <p>
-          v{info.version} · {info.platform}
-        </p>
-      )}
-      <footer>
-        <a href="#proof">Developer: export proof</a>
-        <br />
-        <a href="#storage">Developer: storage check</a>
-      </footer>
-    </main>
-  );
+  if (hash === '#diagnostics') {
+    return (
+      <DevView>
+        <DiagnosticsScreen />
+      </DevView>
+    );
+  }
+  if (store.status === 'loading') {
+    return <div className="view" aria-busy="true" />;
+  }
+  if (store.status === 'none') {
+    return (
+      <DevView>
+        <main className="diag">
+          <h1>Social Sync</h1>
+          <p>Projects are kept by the app. Open Social Sync itself, not this page in a browser.</p>
+          <p>
+            <a href="#proof">Developer: export proof</a>
+          </p>
+        </main>
+      </DevView>
+    );
+  }
+  const project = PROJECT_ROUTE.exec(hash)?.[1];
+  if (project !== undefined) {
+    return (
+      <EditorScreen
+        key={project}
+        projectId={project}
+        storage={store.storage}
+        platform={store.platform}
+      />
+    );
+  }
+  return <ProjectsHome storage={store.storage} />;
 }

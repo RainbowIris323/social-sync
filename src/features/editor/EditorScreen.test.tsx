@@ -179,7 +179,10 @@ describe('EditorScreen', () => {
     await openEditor();
     await screen.findByRole('group', { name: 'Timeline' });
     const player = thePlayer();
-    expect(player.setProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }));
+    // The player is given the project in an effect, which may run just after the timeline shows.
+    await vi.waitFor(() => {
+      expect(player.setProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }));
+    });
     await vi.waitFor(() => {
       const last = player.setSources.mock.calls.at(-1)?.[0];
       expect(last?.get('m1')).toEqual({ kind: 'video', url: 'blob:talk.mp4' });

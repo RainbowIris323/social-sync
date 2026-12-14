@@ -103,14 +103,19 @@ describe('Add video', () => {
     expect(vi.mocked(importMedia)).toHaveBeenCalledWith(
       expect.objectContaining({ role: 'base', accept: 'video', projectId: 'p1' }),
     );
-    expect(current().media.map((m) => m.id)).toContain('m5');
+    // The player is given the project in an effect, which may run just after the clip shows.
+    await waitFor(() => {
+      expect(current().media.map((m) => m.id)).toContain('m5');
+    });
     await waitFor(() => {
       expect(thePlayer().setSources.mock.calls.at(-1)?.[0].has('m5')).toBe(true);
     });
     const toast = defined(screen.getByText('Added b-roll.mp4').parentElement);
     fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
-    expect(current().segments).toHaveLength(2);
-    expect(current().media.map((m) => m.id)).not.toContain('m5');
+    await waitFor(() => {
+      expect(current().segments).toHaveLength(2);
+      expect(current().media.map((m) => m.id)).not.toContain('m5');
+    });
   });
 
   it('adds it after the selected clip and moves later items by its length', async () => {
@@ -209,13 +214,17 @@ describe('Add video', () => {
     expect(screen.queryByText('Added b-roll.mp4')).not.toBeInTheDocument();
     fireEvent.pointerUp(handle, { pointerId: 1, clientX: 60, clientY: 20 });
     expect(await screen.findByText('Added b-roll.mp4')).toBeInTheDocument();
-    expect(current().segments).toHaveLength(3);
+    await waitFor(() => {
+      expect(current().segments).toHaveLength(3);
+    });
     const toast = defined(screen.getByText('Added b-roll.mp4').parentElement);
     fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
     // Only the clip and its media go; the trim is its own step.
-    expect(current().segments).toHaveLength(2);
-    expect(current().media.map((m) => m.id)).not.toContain('m5');
-    expect(defined(current().segments[0]).sourceEnd).toBeLessThan(5);
+    await waitFor(() => {
+      expect(current().segments).toHaveLength(2);
+      expect(current().media.map((m) => m.id)).not.toContain('m5');
+      expect(defined(current().segments[0]).sourceEnd).toBeLessThan(5);
+    });
   });
 
   it('holds an import that finishes while a gesture sheet is open until it closes', async () => {
@@ -232,7 +241,9 @@ describe('Add video', () => {
     expect(current().segments).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Reframe' }));
     expect(await screen.findByText('Added b-roll.mp4')).toBeInTheDocument();
-    expect(current().segments).toHaveLength(3);
+    await waitFor(() => {
+      expect(current().segments).toHaveLength(3);
+    });
   });
 
   it('stops an import in progress when the editor closes, and adds nothing', async () => {

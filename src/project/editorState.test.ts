@@ -1,0 +1,439 @@
+import { describe, expect, it } from 'vitest';
+import { defined } from './testHelpers';
+import {
+  applyEdit,
+  editorReducer,
+  HISTORY_LIMIT,
+  initialEditorState,
+  type EditAction,
+  type EditorAction,
+  type EditorState,
+} from './editorState';
+import { ABOVE_HEAD_SLOT } from './layout';
+import { sampleProject } from './sampleProject';
+import { defaultReframe } from './reframe';
+import type { MediaEntry, OverlayItem, Project, Segment } from './schema';
+
+const reframe = defaultReframe({ width: 1920, height: 1080 });
+const o1 = defined(sampleProject().overlays[0]);
+
+/** A second overlay of m3. */
+function overlay(id: string, layer: number, start: number, end: number): OverlayItem {
+  return { ...o1, id, mediaId: 'm3', layer, start, end, sourceStart: 0 };
+}
+
+/** A copy of the sample project with extra overlays. */
+function withOverlays(...extra: OverlayItem[]): Project {
+  const project = sampleProject();
+  return { ...project, overlays: [...project.overlays, ...extra] };
+}
+
+/** The `[sourceStart, sourceEnd]` pairs of a project's segments. */
+function ranges(project: Project): [string, number, number][] {
+  return project.segments.map((s) => [s.mediaId, s.sourceStart, s.sourceEnd]);
+}
+
+/** Looks an overlay up by id. */
+function overlayOf(project: Project, id: string): OverlayItem {
+  return defined(project.overlays.find((o) => o.id === id));
+}
+
+const m2Clip: Segment = { id: 's3', mediaId: 'm2', sourceStart: 0, sourceEnd: 2, reframe };
+
+describe('applyEdit: Video row', () => {
+  it('trims a clip and ripples the removed range', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'trim',
+      index: 0,
+      edge: 'end',
+      sourceTime: 4,
+    });
+    expect(ranges(result)).toEqual([
+      ['m1', 2, 4],
+      ['m1', 8, 10],
+    ]);
+    expect(result.overlays[0]).toMatchObject({ start: 1, end: 2 });
+    expect(result.texts[0]).toMatchObject({ start: 0, end: 4 });
+  });
+
+  it('inserts time when a trim lengthens a clip', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'trim',
+      index: 0,
+      edge: 'start',
+      sourceTime: 1,
+    });
+    expect(result.overlays[0]).toMatchObject({ start: 2, end: 4 });
+  });
+
+  it('deletes a clip, rippling its range', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'delete',
+      target: { track: 'video', index: 0 },
+    });
+    expect(ranges(result)).toEqual([['m1', 8, 10]]);
+    expect(result.overlays).toEqual([]);
+    expect(result.texts[0]).toMatchObject({ start: 0, end: 2 });
+  });
+
+  it('splits without moving overlays, and ignores a split near an edge', () => {
+    const project = sampleProject();
+    const split = applyEdit(project, {
+      type: 'split',
+      target: { track: 'video', index: 0 },
+      time: 1,
+      newId: 's9',
+    });
+    expect(split.segments).toHaveLength(3);
+    expect(split.overlays).toEqual(project.overlays);
+    const near = applyEdit(project, {
+      type: 'split',
+      target: { track: 'video', index: 0 },
+      time: 0.1,
+      newId: 's9',
+    });
+    expect(near).toBe(project);
+  });
+
+  it('sets the reframe of one clip only, and a later split keeps it', () => {
+    const fit = { mode: 'fit', background: 'blur' } as const;
+    const project = applyEdit(sampleProject(), { type: 'setReframe', index: 1, reframe: fit });
+    expect(defined(project.segments[1]).reframe).toEqual(fit);
+    expect(defined(project.segments[0]).reframe).toEqual(reframe);
+    const split = applyEdit(project, {
+      type: 'split',
+      target: { track: 'video', index: 1 },
+      time: 4,
+      newId: 's9',
+    });
+    expect(split.segments.slice(1).map((s) => s.reframe)).toEqual([fit, fit]);
+  });
+
+  it('adds a clip at the front, rippling items', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'addClip',
+      segment: m2Clip,
+      media: defined(sampleProject().media[1]),
+      index: 0,
+    });
+    expect(ranges(result)).toEqual([
+      ['m2', 0, 2],
+      ['m1', 2, 5],
+      ['m1', 8, 10],
+    ]);
+    expect(result.overlays[0]).toMatchObject({ start: 3, end: 5 });
+    expect(result.texts[0]).toMatchObject({ start: 2, end: 7 });
+  });
+
+  it('adds a clip at the end without moving items, and adds new media', () => {
+    const m5: MediaEntry = { ...defined(sampleProject().media[1]), id: 'm5', name: 'new.mp4' };
+    const result = applyEdit(sampleProject(), {
+      type: 'addClip',
+      segment: { ...m2Clip, mediaId: 'm5' },
+      media: m5,
+      index: 2,
+    });
+    expect(result.segments).toHaveLength(3);
+    expect(result.overlays).toEqual(sampleProject().overlays);
+    expect(result.texts[0]).toMatchObject({ start: 0, end: 5 });
+    expect(result.media.map((m) => m.id)).toContain('m5');
+  });
+
+  it('moves a clip without moving items', () => {
+    const project = sampleProject();
+    const result = applyEdit(project, { type: 'moveClip', index: 1, direction: -1 });
+    expect(ranges(result)).toEqual([
+      ['m1', 8, 10],
+      ['m1', 2, 5],
+    ]);
+    expect(result.overlays).toEqual(project.overlays);
+    expect(result.texts).toEqual(project.texts);
+    expect(applyEdit(project, { type: 'moveClip', index: 0, direction: -1 })).toBe(project);
+  });
+
+  it('removes media with its clips and overlays, but never the last clip', () => {
+    const project = sampleProject();
+    const without = applyEdit(project, { type: 'removeMedia', mediaId: 'm2' });
+    expect(without.overlays).toEqual([]);
+    expect(without.media.some((m) => m.id === 'm2')).toBe(false);
+    expect(applyEdit(project, { type: 'removeMedia', mediaId: 'm1' })).toBe(project);
+
+    const added = applyEdit(project, {
+      type: 'addClip',
+      segment: m2Clip,
+      media: defined(project.media[1]),
+      index: 2,
+    });
+    const removed = applyEdit(added, { type: 'removeMedia', mediaId: 'm2' });
+    expect(ranges(removed)).toEqual([
+      ['m1', 2, 5],
+      ['m1', 8, 10],
+    ]);
+    expect(removed.overlays).toEqual([]);
+  });
+});
+
+describe('applyEdit: items', () => {
+  it('splits an overlay, advancing the source start of the copy', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'split',
+      target: { track: 'overlay', id: 'o1' },
+      time: 2,
+      newId: 'o9',
+    });
+    expect(overlayOf(result, 'o1')).toMatchObject({ start: 1, end: 2, sourceStart: 4 });
+    expect(overlayOf(result, 'o9')).toMatchObject({
+      start: 2,
+      end: 3,
+      sourceStart: 5,
+      layer: 0,
+      credit: 'Channel A',
+    });
+  });
+
+  it('trims an overlay start, moving the source start with it', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'trimItem',
+      target: { track: 'overlay', id: 'o1' },
+      edge: 'start',
+      time: 2,
+    });
+    expect(overlayOf(result, 'o1')).toMatchObject({ start: 2, end: 3, sourceStart: 5 });
+  });
+
+  it('keeps a trimmed end inside the timeline', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'trimItem',
+      target: { track: 'overlay', id: 'o1' },
+      edge: 'end',
+      time: 9,
+    });
+    expect(overlayOf(result, 'o1').end).toBe(5);
+  });
+
+  it('keeps the length when moving and stops at both ends', () => {
+    const move = (start: number) =>
+      overlayOf(
+        applyEdit(sampleProject(), {
+          type: 'moveItem',
+          target: { track: 'overlay', id: 'o1' },
+          start,
+        }),
+        'o1',
+      );
+    expect(move(2.5)).toMatchObject({ start: 2.5, end: 4.5, sourceStart: 4 });
+    expect(move(4)).toMatchObject({ start: 3, end: 5 });
+    expect(move(-1)).toMatchObject({ start: 0, end: 2 });
+  });
+
+  it('stops an overlay at its neighbour on the same layer', () => {
+    const project = withOverlays(overlay('o2', 0, 3.5, 4.5));
+    const trimmed = applyEdit(project, {
+      type: 'trimItem',
+      target: { track: 'overlay', id: 'o1' },
+      edge: 'end',
+      time: 4,
+    });
+    expect(overlayOf(trimmed, 'o1').end).toBe(3.5);
+    const moved = applyEdit(project, {
+      type: 'moveItem',
+      target: { track: 'overlay', id: 'o1' },
+      start: 2,
+    });
+    expect(overlayOf(moved, 'o1')).toMatchObject({ start: 1.5, end: 3.5 });
+  });
+
+  it('ignores neighbours on other layers', () => {
+    const project = withOverlays(overlay('o2', 1, 3.5, 4.5));
+    const trimmed = applyEdit(project, {
+      type: 'trimItem',
+      target: { track: 'overlay', id: 'o1' },
+      edge: 'end',
+      time: 4,
+    });
+    expect(overlayOf(trimmed, 'o1').end).toBe(4);
+  });
+
+  it('keeps a video overlay no longer than its source', () => {
+    const result = applyEdit(sampleProject(), {
+      type: 'trimItem',
+      target: { track: 'overlay', id: 'o1' },
+      edge: 'end',
+      time: 5,
+    });
+    // m2 is 8 s long and o1 starts its source at 4 s, so it can run for 4 s at most.
+    expect(overlayOf(result, 'o1').end).toBe(5);
+    const longer = applyEdit(
+      { ...sampleProject(), overlays: [{ ...o1, sourceStart: 6 }] },
+      { type: 'trimItem', target: { track: 'overlay', id: 'o1' }, edge: 'end', time: 5 },
+    );
+    expect(overlayOf(longer, 'o1').end).toBe(3);
+  });
+
+  it('adds an overlay unless it overlaps another on its layer', () => {
+    const project = sampleProject();
+    const m3 = defined(project.media[2]);
+    expect(
+      applyEdit(project, { type: 'addOverlay', overlay: overlay('o2', 0, 2, 4), media: m3 }),
+    ).toBe(project);
+    const added = applyEdit(project, {
+      type: 'addOverlay',
+      overlay: overlay('o2', 1, 2, 4),
+      media: m3,
+    });
+    expect(added.overlays).toHaveLength(2);
+  });
+
+  it('adds missing media with an overlay', () => {
+    const project = sampleProject();
+    const m6: MediaEntry = { ...defined(project.media[2]), id: 'm6', name: 'x.png' };
+    const added = applyEdit(project, {
+      type: 'addOverlay',
+      overlay: { ...overlay('o2', 1, 2, 4), mediaId: 'm6' },
+      media: m6,
+    });
+    expect(added.media.map((m) => m.id)).toContain('m6');
+  });
+
+  it('updates an overlay and a text, and deletes a text', () => {
+    const project = sampleProject();
+    const frame = { ...ABOVE_HEAD_SLOT, x: 100 };
+    const updated = applyEdit(project, {
+      type: 'updateOverlay',
+      id: 'o1',
+      patch: { frame, credit: 'B' },
+    });
+    expect(overlayOf(updated, 'o1')).toMatchObject({ frame, credit: 'B' });
+    const text = applyEdit(project, { type: 'updateText', id: 't1', patch: { text: 'NEWS' } });
+    expect(defined(text.texts[0]).text).toBe('NEWS');
+    const added = applyEdit(project, {
+      type: 'addText',
+      text: { ...defined(project.texts[0]), id: 't2' },
+    });
+    expect(added.texts).toHaveLength(2);
+    expect(
+      applyEdit(project, { type: 'delete', target: { track: 'text', id: 't1' } }).texts,
+    ).toEqual([]);
+  });
+
+  it('swaps layers', () => {
+    const project = withOverlays(overlay('o2', 1, 2, 4));
+    const result = applyEdit(project, { type: 'setOverlayLayer', id: 'o1', direction: 1 });
+    expect(overlayOf(result, 'o1').layer).toBe(1);
+    expect(overlayOf(result, 'o2').layer).toBe(0);
+    expect(applyEdit(project, { type: 'setOverlayLayer', id: 'o1', direction: -1 })).toBe(project);
+  });
+
+  it('renames the project', () => {
+    expect(applyEdit(sampleProject(), { type: 'rename', name: 'Other' }).name).toBe('Other');
+  });
+});
+
+describe('editorReducer', () => {
+  const edit = (action: EditAction): EditorAction => ({ type: 'edit', action });
+  const rename = (name: string) => edit({ type: 'rename', name });
+
+  /** Runs a list of actions from a fresh state. */
+  function run(project: Project, ...actions: EditorAction[]): EditorState {
+    return actions.reduce(editorReducer, initialEditorState(project));
+  }
+
+  it('undoes and redoes an edit', () => {
+    const project = sampleProject();
+    const done = run(project, rename('A'));
+    expect(done.past).toHaveLength(1);
+    const undone = editorReducer(done, { type: 'undo' });
+    expect(undone.present).toBe(project);
+    expect(undone.future).toHaveLength(1);
+    expect(editorReducer(undone, { type: 'redo' }).present.name).toBe('A');
+  });
+
+  it('clears the redo list on a new edit', () => {
+    const state = run(sampleProject(), rename('A'), { type: 'undo' }, rename('B'));
+    expect(state.future).toEqual([]);
+  });
+
+  it('records a gesture as one step', () => {
+    const state = run(
+      sampleProject(),
+      { type: 'gestureStart' },
+      edit({ type: 'updateOverlay', id: 'o1', patch: { credit: 'a' } }),
+      edit({ type: 'updateOverlay', id: 'o1', patch: { credit: 'ab' } }),
+      edit({ type: 'updateOverlay', id: 'o1', patch: { credit: 'abc' } }),
+      { type: 'gestureEnd' },
+    );
+    expect(state.past).toHaveLength(1);
+    expect(defined(state.present.overlays[0]).credit).toBe('abc');
+    expect(state.gesture).toBeNull();
+  });
+
+  it('restores the snapshot when a gesture is cancelled', () => {
+    const project = sampleProject();
+    const state = run(project, { type: 'gestureStart' }, rename('A'), { type: 'gestureCancel' });
+    expect(state.present).toBe(project);
+    expect(state.past).toEqual([]);
+  });
+
+  it('ignores undo, redo and a second start during a gesture', () => {
+    const started = run(sampleProject(), rename('A'), { type: 'gestureStart' });
+    expect(editorReducer(started, { type: 'undo' })).toBe(started);
+    expect(editorReducer(started, { type: 'redo' })).toBe(started);
+    expect(editorReducer(started, { type: 'gestureStart' })).toBe(started);
+  });
+
+  it('ignores gestureEnd and gestureCancel when none is open', () => {
+    const state = run(sampleProject(), rename('A'));
+    expect(editorReducer(state, { type: 'gestureEnd' })).toBe(state);
+    expect(editorReducer(state, { type: 'gestureCancel' })).toBe(state);
+  });
+
+  it('adds no step for an unchanged gesture or a no-op edit', () => {
+    const idle = run(sampleProject(), { type: 'gestureStart' }, { type: 'gestureEnd' });
+    expect(idle.past).toEqual([]);
+    const noop = run(sampleProject(), edit({ type: 'moveClip', index: 0, direction: -1 }));
+    expect(noop.past).toEqual([]);
+  });
+
+  it('records a layer swap as one step that undo reverses', () => {
+    const project = withOverlays(overlay('o2', 1, 2, 4));
+    const swapped = run(project, edit({ type: 'setOverlayLayer', id: 'o1', direction: 1 }));
+    expect(swapped.past).toHaveLength(1);
+    const back = editorReducer(swapped, { type: 'undo' }).present;
+    expect(overlayOf(back, 'o1').layer).toBe(0);
+    expect(overlayOf(back, 'o2').layer).toBe(1);
+  });
+
+  it('caps the history', () => {
+    const actions = Array.from({ length: HISTORY_LIMIT + 1 }, (_, i) => rename(`n${String(i)}`));
+    expect(run(sampleProject(), ...actions).past).toHaveLength(HISTORY_LIMIT);
+  });
+
+  it('loads a project with empty history', () => {
+    const state = run(sampleProject(), rename('A'), { type: 'load', project: sampleProject() });
+    expect(state.past).toEqual([]);
+    expect(state.future).toEqual([]);
+  });
+
+  it('relinks media everywhere without adding a step', () => {
+    const replacement: MediaEntry = {
+      ...defined(sampleProject().media[0]),
+      id: 'other',
+      name: 'other.mp4',
+      durationSeconds: 12,
+      storage: { kind: 'stored', file: 'x.mp4' },
+    };
+    const state = run(sampleProject(), rename('A'), rename('B'), {
+      type: 'relink',
+      mediaId: 'm1',
+      replacement,
+    });
+    const all = [...state.past, state.present, ...state.future];
+    for (const project of all) {
+      const m1 = defined(project.media.find((m) => m.id === 'm1'));
+      expect(m1.storage).toEqual({ kind: 'stored', file: 'x.mp4' });
+      expect(m1.durationSeconds).toBe(12);
+      expect(m1.name).toBe('talk.mp4');
+    }
+    expect(state.past).toHaveLength(2);
+  });
+});

@@ -4,6 +4,8 @@ mod commands;
 mod fetch;
 mod net;
 mod sources;
+// Public so the engine is linked into the app before the speech commands call it.
+pub mod speech;
 mod storage;
 
 use tauri::Manager;
@@ -11,6 +13,9 @@ use tauri::Manager;
 /// Starts the Tauri application. Also the mobile entry point.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // whisper.cpp prints as it loads and listens; nobody should see that.
+    speech::silence_engine_logs();
+
     let builder = tauri::Builder::default();
 
     // Opening ncs.io in the system browser and showing a saved export in its folder need the

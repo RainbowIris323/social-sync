@@ -45,6 +45,18 @@ jobs:
       # Microsoft Edge (Playwright's `msedge` channel), which has the H.264 and
       # AAC encoders that Playwright's own Chromium lacks.
       - run: npm run test:export
+      # The speech engine (whisper.cpp, built by whisper-rs-sys) needs CMake,
+      # and libclang for bindgen, which writes its Rust bindings; the crate's
+      # ready-made bindings are for Linux and do not compile with MSVC. The
+      # Windows image ships both, LLVM in C:\Program Files\LLVM, where bindgen
+      # looks. This step fails early and clearly if an image ever drops them.
+      - name: Check CMake and libclang
+        shell: bash
+        run: |
+          cmake --version
+          libclang="/c/Program Files/LLVM/bin/libclang.dll"
+          test -f "$libclang" || { echo "::error::libclang not found at $libclang"; exit 1; }
+          echo "libclang: $libclang"
       - run: npm run tauri build
 
       - uses: actions/upload-artifact@v7
@@ -66,8 +78,20 @@ jobs:
       # universal APK about 450 MB. Stripping it (symbols stay, so panics still
       # name their functions) keeps the APK a practical download.
       CARGO_PROFILE_DEV_STRIP: debuginfo
+      # whisper-rs-sys passes CMAKE_* variables to whisper.cpp's CMake build.
+      # The Android API level to compile it for: the app's minSdkVersion
+      # (Tauri's default, 24), so it calls nothing newer phones alone have.
+      CMAKE_SYSTEM_VERSION: 24
     steps:
       - uses: actions/checkout@v7
+
+      # CMake builds whisper.cpp; bindgen needs libclang to write the Rust
+      # bindings for each Android target (the crate's ready-made ones are for
+      # 64-bit Linux only).
+      - name: Install CMake and libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev
 
       - uses: actions/setup-java@v6
         with:
@@ -78,11 +102,18 @@ jobs:
         with:
           packages: platform-tools ndk;${{ env.NDK_VERSION }}
 
-      - name: Point Tauri at the NDK
+      # bindgen parses whisper.cpp's headers with the runner's libclang for
+      # each Android target; it needs the NDK's sysroot for the C headers.
+      - name: Point Tauri and bindgen at the NDK
         run: |
           ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
           test -d "$ndk" || { echo "::error::NDK not found at $ndk"; exit 1; }
           echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          sysroot="$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          test -d "$sysroot" || { echo "::error::NDK sysroot not found at $sysroot"; exit 1; }
+          for target in aarch64_linux_android armv7_linux_androideabi i686_linux_android x86_64_linux_android; do
+            echo "BINDGEN_EXTRA_CLANG_ARGS_$target=--sysroot=$sysroot" >> "$GITHUB_ENV"
+          done
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -99,6 +130,23 @@ jobs:
 
       - run: npm ci
       - run: npm run tauri android init
+      - name: Check that init left the cargo settings alone
+        run: git diff --exit-code -- src-tauri/.cargo/config.toml
+      # whisper-rs-sys links the C++ library as libc++_shared.so, which Android
+      # does not provide; each ABI's copy from the NDK goes into the APK beside
+      # the app's own library. Done after init, which generates this project.
+      - name: Package libc++_shared.so from the NDK
+        run: |
+          set -euo pipefail
+          lib="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          jni="src-tauri/gen/android/app/src/main/jniLibs"
+          for pair in aarch64-linux-android:arm64-v8a arm-linux-androideabi:armeabi-v7a i686-linux-android:x86 x86_64-linux-android:x86_64; do
+            triple="${pair%%:*}"
+            abi="${pair##*:}"
+            mkdir -p "$jni/$abi"
+            cp "$lib/$triple/libc++_shared.so" "$jni/$abi/"
+          done
+          find "$jni" -name 'libc++_shared.so' -print
       # Without --split-per-abi Tauri builds one universal APK for all four ABIs.
       # A debug build is signed with the Android debug key, so it installs
       # without a release keystore.
@@ -124,6 +172,15 @@ jobs:
           echo "Package name OK: $package"
 
           "$build_tools/apksigner" verify --print-certs "$apk"
+
+          # Each ABI needs the app's library and the C++ library it loads.
+          unzip -l "$apk" 'lib/*' | tee "$RUNNER_TEMP/libs.txt"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            for so in libsocial_sync_lib.so libc++_shared.so; do
+              grep -q " lib/$abi/$so\$" "$RUNNER_TEMP/libs.txt" ||
+                { echo "::error::APK is missing lib/$abi/$so"; exit 1; }
+            done
+          done
 
           mkdir -p out
           cp "$apk" out/social-sync-debug.apk
@@ -157,16 +214,22 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Show Xcode and SDK versions
+      # CMake builds the speech engine (whisper.cpp); bindgen uses Xcode's
+      # libclang. src-tauri/.cargo/config.toml sets IPHONEOS_DEPLOYMENT_TARGET
+      # for the cargo build inside Xcode.
+      - name: Show Xcode, SDK and CMake versions
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          cmake --version
 
       - run: npm ci
 
       # `tauri ios init` generates the Xcode project with XcodeGen.
       - run: brew install xcodegen
       - run: npm run tauri ios init
+      - name: Check that init left the cargo settings alone
+        run: git diff --exit-code -- src-tauri/.cargo/config.toml
 
       # Why not plain `xcodebuild ... CODE_SIGNING_ALLOWED=NO`: the generated
       # project's "Build Rust Code" phase runs `tauri ios xcode-script`, which

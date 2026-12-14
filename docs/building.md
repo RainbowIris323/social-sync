@@ -11,10 +11,21 @@ authority; this is the short version for this project.
 
 - **All platforms:** Node.js 24 (LTS) and npm, and a stable Rust toolchain with
   `rustfmt` and `clippy`.
+- **All platforms, for the speech engine:** CMake and libclang (LLVM). The Rust
+  core builds whisper.cpp, a C++ library, from source through the `whisper-rs`
+  crate; it is the core's only C or C++ dependency, so a plain `cargo build`
+  now needs CMake and a C++ compiler. bindgen (through `whisper-rs-sys`) needs
+  libclang to write the Rust bindings; the crate's ready-made bindings are for
+  64-bit Linux and do not compile on Windows.
 - **Windows:** Microsoft C++ Build Tools ("Desktop development with C++") and
-  WebView2 (preinstalled on Windows 10 and 11).
-- **Linux:** the WebKitGTK 4.1 packages listed on the Tauri prerequisites page.
-  Linux is not a shipped platform; CI only needs them to compile the Rust crate.
+  WebView2 (preinstalled on Windows 10 and 11). CMake must be on the `PATH`, or
+  the `CMAKE` variable must name `cmake.exe` (the Build Tools' own copy lives
+  under `Common7\IDE\CommonExtensions\Microsoft\CMake`). For libclang, install
+  LLVM into `C:\Program Files\LLVM` or the Build Tools component "C++ Clang
+  Compiler for Windows"; bindgen looks in both, or set `LIBCLANG_PATH`.
+- **Linux:** the WebKitGTK 4.1 packages listed on the Tauri prerequisites page,
+  and `cmake` and `libclang-dev`. Linux is not a shipped platform; CI only needs
+  them to compile the Rust crate.
 - **Android:** JDK 17, the Android SDK (platform, platform-tools, build-tools,
   command-line tools) and the NDK, with `JAVA_HOME`, `ANDROID_HOME` and
   `NDK_HOME` set, and the Rust targets `aarch64-linux-android`,
@@ -201,6 +212,33 @@ The Android and iOS projects (`src-tauri/gen/android`, `src-tauri/gen/apple`)
 are git-ignored and generated fresh in every run with `tauri android init` and
 `tauri ios init`.
 
+### The speech engine's build settings
+
+whisper.cpp is compiled for every target (`cfg(speech_engine)` in
+`src-tauri/build.rs` and the `whisper-rs` dependency's target in `Cargo.toml`
+name them; narrowing both leaves the engine out of a target, and the app then
+says captions are not available). `whisper-rs-sys` passes every `GGML_*`,
+`WHISPER_*` and `CMAKE_*` variable to whisper.cpp's CMake build.
+`src-tauri/.cargo/config.toml` holds the settings every build needs:
+
+- `GGML_NATIVE=OFF`, so ggml is not tuned to the building machine's processor.
+  x86 builds then require AVX2, FMA and F16C, which nearly every Windows 11
+  computer has.
+- On Windows, a static C runtime (`+crt-static`), so whisper.cpp's C++ library
+  is linked in and the app does not need the Visual C++ Redistributable
+  (`MSVCP140.dll`).
+- `IPHONEOS_DEPLOYMENT_TARGET=17.0` for the cargo build inside Xcode, equal to
+  `bundle.iOS.minimumSystemVersion` in `tauri.conf.json`. The minimum iOS
+  version is 17.0 from Milestone 4 on.
+
+The CI jobs install or check CMake and libclang. The Android job also gives
+bindgen the NDK's sysroot for each target (`BINDGEN_EXTRA_CLANG_ARGS_<target>`),
+builds whisper.cpp for API level 24 (`CMAKE_SYSTEM_VERSION`, the app's
+`minSdkVersion`), and copies each ABI's `libc++_shared.so` from the NDK into the
+generated project's `jniLibs` after `tauri android init`, because whisper.cpp
+links the shared C++ library and Android does not provide it. A local Android
+build needs the same.
+
 ### Android
 
 The job installs JDK 17, uses the Android SDK and the NDK pinned in
@@ -217,7 +255,8 @@ and it installs without a release keystore. The job sets
 `CARGO_PROFILE_DEV_STRIP=debuginfo`: with the Rust debug info left in, the
 universal APK came to about 450 MB. The job prints `aapt2 dump badging`
 for the APK, fails unless the package name is `io.github.rainbowiris323.socialsync`,
-and checks the signature with `apksigner verify`.
+checks the signature with `apksigner verify`, and fails unless each of the
+four ABIs has the app's library and `libc++_shared.so`.
 
 To install it, copy the `.apk` to the device and open it (Android asks you to
 allow installs from that source), or run `adb install social-sync-debug.apk`.
@@ -263,8 +302,8 @@ This route works. It was proven on the `macos-26` runner (Xcode 26.6, iOS SDK
 certificate or development team is set. The CLI writes
 `src-tauri/gen/apple/build/arm64/Social Sync.ipa`. It holds an unsigned
 `Payload/Social Sync.app` whose main executable is a thin arm64 binary for the
-iOS platform (minimum iOS 15.0), and the usage strings below are present in its
-`Info.plist`. Running it on a real device through SideStore is checked
+iOS platform (minimum iOS 15.0 then; 17.0 since Milestone 4), and the usage
+strings below are present in its `Info.plist`. Running it on a real device through SideStore is checked
 separately, in the milestone's device proof.
 
 ### iOS usage strings

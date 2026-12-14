@@ -77,7 +77,8 @@ export interface PreviewPlayer {
    * sound has started (or could not), and only then runs the videos, all muted.
    *
    * @returns A promise that settles once the sound and the clip's video have started, or once
-   * the player has paused or could not start; it never rejects.
+   * the player has paused or could not start; it never rejects. Called while already playing, it
+   * starts nothing and settles once the sound still starting (if any) and the clip's video have.
    */
   play(): Promise<void>;
   /** Pauses, keeping the playhead. */
@@ -182,7 +183,9 @@ function failed(stream: Stream | undefined): boolean {
  * @param options - `audio`: the preview's mixed sound. With it every `<video>` stays muted; from
  *   Play (or a seek while playing) until the sound's `start` settles, the preview waits (clock
  *   still, elements paused, `waiting` true); then, while playing and not waiting, the clock is the
- *   time the sound tells, never moving back (the wall clock while it tells none). Without it (no
+ *   time the sound tells, never moving back (the wall clock while it tells none). Once the sound
+ *   has started, it is held (`hold`) while the current clip's video cannot play on, and released
+ *   when it can; a sound still starting is never held. Without it (no
  *   Web Audio or no `AudioDecoder`), the current clip's `<video>` is heard and the clock is the wall
  *   clock, as in Milestone 1.
  * @returns The player.
@@ -191,8 +194,11 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
   const audio = options.audio ?? null;
   /** Whether the sound is held because the picture waits. */
   let audioHeld = false;
-  /** The sound start the preview waits for, as a token; `null` when it waits for none. */
-  let soundStart: object | null = null;
+  /**
+   * The sound start the preview waits for, as a token holding the promise `startSound` gave;
+   * `null` when it waits for none.
+   */
+  let soundStart: { started: Promise<void> } | null = null;
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
   let project: Project | null = null;
@@ -234,9 +240,9 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
    * @returns A promise settled once the wait is over or was cancelled; it never rejects.
    */
   function startSound(sound: PreviewAudio): Promise<void> {
-    const token = {};
+    const token = { started: Promise.resolve() };
     soundStart = token;
-    return sound.start(time).then(() => {
+    token.started = sound.start(time).then(() => {
       if (soundStart !== token || disposed) {
         return;
       }
@@ -245,6 +251,7 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
       lastNow = performance.now();
       refresh();
     });
+    return token.started;
   }
 
   const frames: FrameProvider = {
@@ -488,10 +495,12 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
     }
     const clipKey = active.find((t) => isBaseKey(t.key))?.key;
     const base = clipKey === undefined ? undefined : streams.get(clipKey);
-    const clipWaits = base !== undefined && !failed(base) && clipWaiting(base.video, playing);
+    // Until the sound has started, the elements stand still: the clip is judged as paused.
+    const running = playing && soundStart === null;
+    const clipWaits = base !== undefined && !failed(base) && clipWaiting(base.video, running);
     waiting = soundStart !== null || clipWaits;
-    // The sound holds while the picture waits for its clip.
-    if (audio && playing && clipWaits !== audioHeld) {
+    // The sound holds while the picture waits for its clip; a sound still starting is not held.
+    if (audio && running && clipWaits !== audioHeld) {
       audioHeld = clipWaits;
       if (clipWaits) {
         audio.hold();
@@ -589,8 +598,14 @@ export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {
         const base = clipKey === undefined ? undefined : streams.get(clipKey);
         return base?.started ?? Promise.resolve();
       };
-      // The sound starts now, inside the caller's tap; a player already playing keeps its own.
-      const sound = audio && !playing ? startSound(audio) : null;
+      // The sound starts now, inside the caller's tap; a player already playing keeps its own,
+      // and the promise waits for it if it is still starting.
+      let sound: Promise<void> | null = null;
+      if (audio && !playing) {
+        sound = startSound(audio);
+      } else if (playing) {
+        sound = soundStart?.started ?? null;
+      }
       playing = true;
       lastNow = performance.now();
       // Runs `sync`, which calls the current clip's `play()` now, inside the caller's tap, or

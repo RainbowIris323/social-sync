@@ -60,11 +60,16 @@ export interface PreviewAudio {
    *   is never below `time` while this start runs.
    */
   start(time: number): Promise<void>;
-  /** Stops the sound: clears what is scheduled and ends the decoding. */
+  /** Stops the sound: clears what is scheduled, ends the decoding and ends any hold. */
   stop(): void;
-  /** Holds the sound while the picture waits: the output's clock stops. */
+  /**
+   * Holds the sound while the picture waits: the output's clock stops. During a start, before the
+   * device has started, the hold is kept and the clock is stopped only once the device has
+   * started: a web view such as Chromium leaves a start pending for ever when it is stopped
+   * straight after being asked to start. Nothing happens when no sound runs.
+   */
   hold(): void;
-  /** Releases a hold: the output's clock runs on. */
+  /** Releases a hold: the output's clock runs on. A hold not yet applied is dropped. */
   release(): void;
   /**
    * Tells the timeline time being heard now.
@@ -258,6 +263,10 @@ interface Run {
   /** Whether the output started; shared by the runs a rebuild makes from one start. */
   resumed: Promise<boolean>;
   /**
+   * How `resumed` settled: `null` while pending, then whether the output started. Shared with it.
+   */
+  device: { started: boolean | null };
+  /**
    * Settles the promise `start` returned: once sound is scheduled, or the sound has ended or
    * stopped. Shared by the runs a rebuild makes from one start, so a rebuild before the first
    * block does not settle it early. Safe to call more than once.
@@ -299,8 +308,29 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
   let access: ReadonlyMap<string, MediaAccess> = new Map();
   /** The run now playing; any other run is stale, and nothing it mixes is scheduled. */
   let current: Run | null = null;
+  /** Whether the caller holds the sound. */
   let held = false;
+  /** Whether the output's clock was stopped for the hold. */
+  let suspended = false;
   let disposed = false;
+
+  /**
+   * Brings the output in line with the hold: stops its clock for a hold, or runs it again once
+   * the hold is released. Nothing is done until the device has started the current run, so that
+   * a start is never stopped while it is pending.
+   */
+  const applyHold = (): void => {
+    if (current?.device.started !== true) {
+      return;
+    }
+    if (held && !suspended) {
+      suspended = true;
+      void output.suspend();
+    } else if (!held && suspended) {
+      suspended = false;
+      void output.resume();
+    }
+  };
 
   /**
    * Tells the clock time at which a frame of the timeline is heard.
@@ -332,7 +362,9 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
   const stop = (): void => {
     const run = current;
     current = null;
+    // The output's clock may stay stopped: the next start runs it again.
     held = false;
+    suspended = false;
     if (run) {
       retire(run);
       output.clear();
@@ -469,6 +501,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       startClock,
       fromFrame,
       resumed: run.resumed,
+      device: run.device,
       settle: run.settle,
       mixed: null,
       mixedKey: null,
@@ -533,13 +566,16 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         clearTimeout(timer);
         resolveStarted();
       };
+      // Called now, inside the caller's tap.
+      const resumed = resumeWithin(output);
+      const device: Run['device'] = { started: null };
       const run: Run = {
         startTime: time,
         startFrame,
         startClock: null,
         fromFrame: startFrame,
-        // Called now, inside the caller's tap.
-        resumed: resumeWithin(output),
+        resumed,
+        device,
         settle,
         mixed: null,
         mixedKey: null,
@@ -549,6 +585,11 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         timer: null,
       };
       current = run;
+      // Registered before `begin` waits on it, so a hold made meanwhile applies first.
+      void resumed.then((ok) => {
+        device.started = ok;
+        applyHold();
+      });
       void begin(run);
       return started;
     },
@@ -558,14 +599,14 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
     hold() {
       if (current !== null && !held) {
         held = true;
-        void output.suspend();
+        applyHold();
       }
     },
 
     release() {
       if (held) {
         held = false;
-        void output.resume();
+        applyHold();
       }
     },
 

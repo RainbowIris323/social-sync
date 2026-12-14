@@ -342,6 +342,8 @@ interface FakeAudio extends PreviewAudio {
   start: Mock<PreviewAudio['start']>;
   stop: Mock<PreviewAudio['stop']>;
   setAccess: Mock<PreviewAudio['setAccess']>;
+  hold: Mock<PreviewAudio['hold']>;
+  release: Mock<PreviewAudio['release']>;
   /** The last time `position` told, or `null`. */
   told: number | null;
 }
@@ -558,5 +560,207 @@ describe('the preview player with mixed sound', () => {
     await waitUntil(() => !p.getSnapshot().waiting, 'the frame');
     expect(isRed(pixel(540, 960)) || isBlue(pixel(540, 960))).toBe(true);
     expect(isPlaceholder(pixel(540, 900))).toBe(false);
+  });
+});
+
+/** `HTMLMediaElement.HAVE_CURRENT_DATA`: a frame to show, but nothing to play on with. */
+const HAVE_CURRENT_DATA = 2;
+
+/** `HTMLMediaElement.HAVE_ENOUGH_DATA`. */
+const HAVE_ENOUGH_DATA = 4;
+
+/**
+ * Makes every `<video>` tell a ready state the test sets, as a web view that buffers no further
+ * than the current frame while paused, or a clip that stops buffering, would.
+ *
+ * @param initial - The ready state told at first.
+ * @returns `set`, which changes it, and `restore`, which removes the stub.
+ */
+function stubReadyState(initial: number): { set: (state: number) => void; restore: () => void } {
+  let state = initial;
+  const spy = vi
+    .spyOn(HTMLMediaElement.prototype, 'readyState', 'get')
+    .mockImplementation(() => state);
+  return {
+    set: (next) => {
+      state = next;
+    },
+    restore: () => {
+      spy.mockRestore();
+    },
+  };
+}
+
+describe('the preview player, holding the sound while its clip waits', () => {
+  /** The stub, restored after each test. */
+  let ready: { set: (state: number) => void; restore: () => void } | null = null;
+
+  afterEach(() => {
+    ready?.restore();
+    ready = null;
+  });
+
+  /**
+   * Makes a player with a fake audio whose start takes 300 ms, its clip settled at 0.5 s, and
+   * every element then telling `HAVE_CURRENT_DATA`: a frame, but nothing to play on with.
+   *
+   * @returns The player and the audio.
+   */
+  async function heldAtPlay(): Promise<{ p: PreviewPlayer; audio: FakeAudio }> {
+    const audio = fakeAudio(1, { startDelayMs: 300 });
+    const p = playerFor(projectOf([{ media: LONG, start: 1, end: 10 }]), audio);
+    p.seek(0.5);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    ready = stubReadyState(HAVE_CURRENT_DATA);
+    return { p, audio };
+  }
+
+  it('starts the sound before holding it for a clip that cannot play on at Play', async () => {
+    const { p, audio } = await heldAtPlay();
+    let settled = false;
+    const started = p.play().then(() => {
+      settled = true;
+    });
+    await sleep(150);
+    // The sound is starting: it is not held, and the picture waits for it.
+    expect(settled).toBe(false);
+    expect(audio.hold).not.toHaveBeenCalled();
+    expect(p.getSnapshot()).toMatchObject({ playing: true, waiting: true, time: 0.5 });
+    await waitUntil(() => audio.hold.mock.calls.length > 0, 'the hold');
+    expect(audio.start).toHaveBeenCalledTimes(1);
+    expect(audio.hold).toHaveBeenCalledTimes(1);
+    expect(p.getSnapshot()).toMatchObject({ playing: true, waiting: true, time: 0.5 });
+    defined(ready).set(HAVE_ENOUGH_DATA);
+    await waitUntil(() => audio.release.mock.calls.length > 0, 'the release');
+    await started;
+    await waitUntil(() => p.getSnapshot().time > 0.6, 'the playhead to move on');
+    expect(p.getSnapshot()).toMatchObject({ playing: true, waiting: false });
+    expect(audio.hold).toHaveBeenCalledTimes(1);
+    p.pause();
+  });
+
+  it('holds and releases the sound for a clip that stops being able to play on', async () => {
+    const { p, audio } = await heldAtPlay();
+    defined(ready).set(HAVE_ENOUGH_DATA);
+    await p.play();
+    await sleep(100);
+    expect(audio.hold).not.toHaveBeenCalled();
+    defined(ready).set(HAVE_CURRENT_DATA);
+    await waitUntil(() => audio.hold.mock.calls.length > 0, 'the hold');
+    expect(p.getSnapshot().waiting).toBe(true);
+    defined(ready).set(HAVE_ENOUGH_DATA);
+    await waitUntil(() => audio.release.mock.calls.length > 0, 'the release');
+    expect(p.getSnapshot().waiting).toBe(false);
+    p.pause();
+  });
+
+  it('starts the sound again on a seek during a hold, and holds it only once started', async () => {
+    const { p, audio } = await heldAtPlay();
+    void p.play();
+    await waitUntil(() => audio.hold.mock.calls.length > 0, 'the hold');
+    const published: number[] = [];
+    const unsubscribe = p.subscribe(() => {
+      published.push(p.getSnapshot().time);
+    });
+    p.seek(3);
+    expect(audio.stop).toHaveBeenCalledTimes(1);
+    expect(audio.start).toHaveBeenLastCalledWith(3);
+    await sleep(150);
+    // The new start is pending: no second hold yet, and nothing released.
+    expect(audio.hold).toHaveBeenCalledTimes(1);
+    expect(audio.release).not.toHaveBeenCalled();
+    await waitUntil(() => audio.hold.mock.calls.length > 1, 'the second hold');
+    defined(ready).set(HAVE_ENOUGH_DATA);
+    await waitUntil(() => audio.release.mock.calls.length > 0, 'the release');
+    await waitUntil(() => p.getSnapshot().time > 3.1, 'the playhead to move on');
+    p.pause();
+    unsubscribe();
+    published.forEach((time, i) => {
+      expect(time).toBeGreaterThanOrEqual(i === 0 ? 3 : (published[i - 1] ?? 0));
+    });
+  });
+
+  it('ends a hold on Pause, and holds a later start only once it has started', async () => {
+    const { p, audio } = await heldAtPlay();
+    void p.play();
+    await waitUntil(() => audio.hold.mock.calls.length > 0, 'the hold');
+    p.pause();
+    expect(audio.stop).toHaveBeenCalledTimes(1);
+    await sleep(100);
+    // The sound was stopped, which ends its hold: nothing is released.
+    expect(audio.release).not.toHaveBeenCalled();
+    void p.play();
+    await sleep(150);
+    expect(audio.start).toHaveBeenCalledTimes(2);
+    expect(audio.hold).toHaveBeenCalledTimes(1);
+    await waitUntil(() => audio.hold.mock.calls.length > 1, 'the second hold');
+    p.pause();
+    expect(audio.release).not.toHaveBeenCalled();
+  });
+
+  it('ends a hold when the page is hidden, and on dispose', async () => {
+    try {
+      const { p, audio } = await heldAtPlay();
+      void p.play();
+      await waitUntil(() => audio.hold.mock.calls.length > 0, 'the hold');
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(p.getSnapshot().playing).toBe(false);
+      expect(audio.stop).toHaveBeenCalledTimes(1);
+      Reflect.deleteProperty(document, 'visibilityState');
+      void p.play();
+      await waitUntil(() => audio.hold.mock.calls.length > 1, 'the second hold');
+      p.dispose();
+      player = null;
+      expect(audio.stop).toHaveBeenCalledTimes(2);
+      defined(ready).set(HAVE_ENOUGH_DATA);
+      await sleep(100);
+      expect(audio.release).not.toHaveBeenCalled();
+      expect(audio.hold).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState');
+    }
+  });
+
+  it('lets a newer Play beat a stale start, holding only once the newer one has started', async () => {
+    const { p, audio } = await heldAtPlay();
+    void p.play();
+    await sleep(100);
+    p.pause();
+    void p.play();
+    // The first start settles at about 300 ms, stale; the second at about 400 ms.
+    await sleep(250);
+    expect(audio.start).toHaveBeenCalledTimes(2);
+    expect(audio.hold).not.toHaveBeenCalled();
+    expect(p.getSnapshot()).toMatchObject({ playing: true, waiting: true, time: 0.5 });
+    expect([...document.querySelectorAll('video')].every((video) => video.paused)).toBe(true);
+    await waitUntil(() => audio.hold.mock.calls.length > 0, 'the hold');
+    defined(ready).set(HAVE_ENOUGH_DATA);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the clip');
+    p.pause();
+  });
+
+  it('settles a second Play, made while the sound starts, only once it has started', async () => {
+    const { p, audio } = await heldAtPlay();
+    defined(ready).set(HAVE_ENOUGH_DATA);
+    let firstSettled = false;
+    let secondSettled = false;
+    const first = p.play().then(() => {
+      firstSettled = true;
+    });
+    await sleep(50);
+    const second = p.play().then(() => {
+      secondSettled = true;
+    });
+    await sleep(100);
+    expect(audio.start).toHaveBeenCalledTimes(1);
+    expect(secondSettled).toBe(false);
+    await Promise.all([first, second]);
+    expect(firstSettled).toBe(true);
+    expect(p.getSnapshot()).toMatchObject({ playing: true, waiting: false });
+    p.pause();
   });
 });

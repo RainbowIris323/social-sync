@@ -445,6 +445,158 @@ describe('createPreviewAudio, on an edit while running', () => {
   });
 });
 
+/** A fake output that answers `resume` and `suspend` as Chromium does. */
+interface ChromiumOutput extends FakeOutput {
+  /** Whether the output runs: a `resume` has landed and no `suspend` came after it. */
+  running(): boolean;
+}
+
+/** How long, in milliseconds, the fake device takes to start after `resume`. */
+const DEVICE_START_MS = 5;
+
+/**
+ * Makes a fake output whose `resume` settles a moment after it is called, as a device starts.
+ * A `suspend` before that moment leaves the resume pending until a later `resume` lands, as
+ * Chromium does (seen in headless Edge, the WebView2 engine).
+ *
+ * @returns The output, suspended.
+ */
+function chromiumOutput(): ChromiumOutput {
+  const fake = fakeOutput();
+  let running = false;
+  const pending: ((started: boolean) => void)[] = [];
+  let landing: ReturnType<typeof setTimeout> | null = null;
+  fake.resume.mockImplementation(
+    () =>
+      new Promise<boolean>((resolve) => {
+        pending.push(resolve);
+        if (landing !== null) {
+          clearTimeout(landing);
+        }
+        landing = setTimeout(() => {
+          landing = null;
+          running = true;
+          for (const settle of pending.splice(0)) {
+            settle(true);
+          }
+        }, DEVICE_START_MS);
+      }),
+  );
+  fake.suspend.mockImplementation(() => {
+    if (landing !== null) {
+      // The resume under way is dropped: its promise stays pending.
+      clearTimeout(landing);
+      landing = null;
+    }
+    running = false;
+    return Promise.resolve();
+  });
+  return { ...fake, running: () => running };
+}
+
+describe('createPreviewAudio, held while it starts', () => {
+  let chromium: ChromiumOutput;
+
+  beforeEach(() => {
+    audio.dispose();
+    chromium = chromiumOutput();
+    output = chromium;
+    audio = createPreviewAudio(output, openMix);
+    audio.setProject(project);
+  });
+
+  it('starts the sound when held during its start, and suspends only once it has started', async () => {
+    let settled = false;
+    void audio.start(2).then(() => {
+      settled = true;
+    });
+    // As the picture holds when its clip waits at Play.
+    audio.hold();
+    expect(output.suspend).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    expect(settled).toBe(true);
+    expect(audio.position()).toBe(2);
+    expect(output.schedule).toHaveBeenCalled();
+    // The hold took effect once the device had started.
+    expect(output.suspend).toHaveBeenCalledTimes(1);
+    expect(chromium.running()).toBe(false);
+    audio.release();
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    expect(chromium.running()).toBe(true);
+    expect(output.resume).toHaveBeenCalledTimes(2);
+  });
+
+  it('never suspends for a hold released before the device has started', async () => {
+    const started = audio.start(2);
+    audio.hold();
+    audio.release();
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    await started;
+    expect(output.suspend).not.toHaveBeenCalled();
+    expect(output.resume).toHaveBeenCalledTimes(1);
+    expect(chromium.running()).toBe(true);
+    expect(audio.position()).toBe(2);
+  });
+
+  it('suspends nothing for a hold when the device refuses the start', async () => {
+    output.resume.mockResolvedValue(false);
+    const started = audio.start(2);
+    audio.hold();
+    await started;
+    expect(output.suspend).not.toHaveBeenCalled();
+    expect(audio.position()).toBeNull();
+  });
+
+  it('suspends nothing for a hold whose start is stopped before the device has started', async () => {
+    const started = audio.start(2);
+    audio.hold();
+    audio.stop();
+    await started;
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    expect(output.suspend).not.toHaveBeenCalled();
+    expect(audio.position()).toBeNull();
+  });
+
+  it('keeps a hold made during its start through a rebuild, and starts the rebuilt mix', async () => {
+    let open: (mixer: Mixer) => void = () => undefined;
+    openMix.mockReturnValueOnce(
+      new Promise<Mixer>((resolve) => {
+        open = resolve;
+      }),
+    );
+    let settled = false;
+    void audio.start(2).then(() => {
+      settled = true;
+    });
+    audio.hold();
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    expect(output.suspend).toHaveBeenCalledTimes(1);
+    // A sound edit while the first mix still opens.
+    audio.setProject(unmuted(project));
+    open(fakeMixer(2 * RATE));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(audio.position()).toBe(2);
+    expect(output.suspend).toHaveBeenCalledTimes(1);
+    audio.release();
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    expect(chromium.running()).toBe(true);
+  });
+
+  it('holds a running sound at once', async () => {
+    const started = audio.start(2);
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    await started;
+    audio.hold();
+    expect(output.suspend).toHaveBeenCalledTimes(1);
+    expect(chromium.running()).toBe(false);
+    audio.release();
+    await vi.advanceTimersByTimeAsync(DEVICE_START_MS * 2);
+    expect(chromium.running()).toBe(true);
+  });
+});
+
 describe('createPreviewAudio, when the sound is slow to start', () => {
   it('gives up after a while when the mix never opens, and tries again at the next start', async () => {
     const before = getErrors().length;

@@ -2,7 +2,14 @@ import { CANVAS } from '../project/layout';
 import type { Project } from '../project/schema';
 import { EPSILON, totalDuration } from '../project/timeline';
 import { drawScene, type FrameProvider } from './paint';
-import { type PlaybackTarget, playbackTargets, SYNC_TOLERANCE_SECONDS } from './previewSync';
+import {
+  baseKey,
+  clipWaiting,
+  isBaseKey,
+  type PlaybackTarget,
+  playbackTargets,
+  SYNC_TOLERANCE_SECONDS,
+} from './previewSync';
 import { buildScene } from './scene';
 
 /** Where the preview gets a media's picture: a video by URL, or an image already loaded. */
@@ -28,6 +35,9 @@ export interface PreviewSnapshot {
 export interface PreviewPlayer {
   /**
    * Sets the canvas to paint on. The scene is scaled from 1080 by 1920 to the canvas's size.
+   * The player does not size the canvas, and a paused, settled player does not repaint on its
+   * own: after resizing or replacing the canvas, call `attach` again (or
+   * `seek(getSnapshot().time)`).
    *
    * @param canvas - The canvas.
    */
@@ -74,15 +84,12 @@ export interface PreviewPlayer {
    * @returns A function that removes the listener.
    */
   subscribe(listener: () => void): () => void;
-  /** Stops playback and releases every `<video>`, the animation frame and the listeners. */
+  /**
+   * Stops playback and releases every `<video>`, the animation frame, the listeners and the
+   * player's own `visibilitychange` listener (it pauses while the page is hidden).
+   */
   dispose(): void;
 }
-
-/** `HTMLMediaElement.HAVE_CURRENT_DATA`: the frame at the current time can be drawn. */
-const HAVE_CURRENT_DATA = 2;
-
-/** `HTMLMediaElement.HAVE_FUTURE_DATA`: playback can go on from the current time. */
-const HAVE_FUTURE_DATA = 3;
 
 /** How close, in seconds, a paused video must be to its target to count as there. */
 const SEEK_PRECISION = 0.001;
@@ -106,16 +113,18 @@ interface Stream {
   seekTarget: number | null;
   /** The last `play()` call, settled once the video has started or failed to. */
   started: Promise<void> | null;
+  /** Whether the browser refused to play it for a reason other than the autoplay policy. */
+  broken: boolean;
 }
 
 /**
- * Tells whether a video has failed to load or decode.
+ * Tells whether a video has failed to load, decode or play; it is then painted as missing.
  *
  * @param stream - The stream, or `undefined` when there is none.
- * @returns `true` when its element has an error.
+ * @returns `true` when its element has an error or refused to play.
  */
 function failed(stream: Stream | undefined): boolean {
-  return stream?.video.error != null;
+  return stream !== undefined && (stream.broken || stream.video.error !== null);
 }
 
 /**
@@ -149,7 +158,7 @@ export function createPreviewPlayer(): PreviewPlayer {
       if (source.kind === 'image') {
         return source.image;
       }
-      const stream = streams.get(op.role === 'base' ? `base:${op.mediaId}` : op.key);
+      const stream = streams.get(op.role === 'base' ? baseKey(op.mediaId) : op.key);
       return !stream || failed(stream) ? null : stream.video;
     },
   };
@@ -214,7 +223,7 @@ export function createPreviewPlayer(): PreviewPlayer {
     video.style.cssText = HIDDEN_STYLE;
     video.src = url;
     document.body.append(video);
-    streams.set(key, { video, mediaId, url, seekTarget: null, started: null });
+    streams.set(key, { video, mediaId, url, seekTarget: null, started: null, broken: false });
   }
 
   /**
@@ -239,20 +248,28 @@ export function createPreviewPlayer(): PreviewPlayer {
   }
 
   /**
-   * Starts a video playing. A start the browser refuses pauses the player, rather than running
-   * on without that picture or sound; a start cut short by a pause or a release is ignored.
+   * Starts a video playing. If the autoplay policy refuses the audible clip, the player pauses
+   * rather than running on without its picture and sound. Any other refusal, such as a file that
+   * failed to load, marks the video as missing: it is painted as a placeholder and the clock runs
+   * on. A start cut short by a pause or a release is ignored.
    *
-   * @param key - The playback target key.
+   * @param target - The playback target.
    * @param stream - The stream.
    */
-  function start(key: string, stream: Stream): void {
+  function start(target: PlaybackTarget, stream: Stream): void {
     stream.started = stream.video.play().catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === 'AbortError') {
+      const name = error instanceof DOMException ? error.name : '';
+      if (name === 'AbortError' || disposed || streams.get(target.key) !== stream) {
         return;
       }
-      if (playing && streams.get(key) === stream) {
-        pause();
+      if (name === 'NotAllowedError' && target.audible && stream.video.error === null) {
+        if (playing) {
+          pause();
+        }
+        return;
       }
+      stream.broken = true;
+      refresh();
     });
   }
 
@@ -283,7 +300,7 @@ export function createPreviewPlayer(): PreviewPlayer {
     if (run) {
       // An ended video would restart from 0; it holds its last frame instead.
       if (video.paused && !video.ended) {
-        start(target.key, stream);
+        start(target, stream);
       }
     } else if (!video.paused) {
       video.pause();
@@ -297,11 +314,7 @@ export function createPreviewPlayer(): PreviewPlayer {
    * @returns `true` while it is seeking or has no current frame.
    */
   function unsettled(stream: Stream | undefined): boolean {
-    return (
-      stream !== undefined &&
-      !failed(stream) &&
-      (stream.video.seeking || stream.video.readyState < HAVE_CURRENT_DATA)
-    );
+    return stream !== undefined && !failed(stream) && clipWaiting(stream.video, false);
   }
 
   /** Paints the scene at the playhead. */
@@ -343,12 +356,9 @@ export function createPreviewPlayer(): PreviewPlayer {
     for (const target of upcoming) {
       sync(target, false);
     }
-    const baseKey = active.find((t) => t.key.startsWith('base:'))?.key;
-    const base = baseKey === undefined ? undefined : streams.get(baseKey);
-    waiting =
-      base !== undefined &&
-      !failed(base) &&
-      (base.video.seeking || (base.video.readyState < HAVE_FUTURE_DATA && !base.video.ended));
+    const clipKey = active.find((t) => isBaseKey(t.key))?.key;
+    const base = clipKey === undefined ? undefined : streams.get(clipKey);
+    waiting = base !== undefined && !failed(base) && clipWaiting(base.video, playing);
     if (!unsettled(base)) {
       paint();
     }
@@ -390,6 +400,14 @@ export function createPreviewPlayer(): PreviewPlayer {
     refresh();
   }
 
+  /** Pauses when the app or window is hidden, so no sound runs on unseen; it does not resume. */
+  function onVisibilityChange(): void {
+    if (document.visibilityState === 'hidden' && playing) {
+      pause();
+    }
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
   return {
     attach(next) {
       canvas = next;
@@ -416,10 +434,8 @@ export function createPreviewPlayer(): PreviewPlayer {
       lastNow = performance.now();
       // Runs `sync`, which calls the current clip's `play()` now, inside the caller's tap.
       refresh();
-      const baseKey = playbackTargets(project, time).active.find((t) =>
-        t.key.startsWith('base:'),
-      )?.key;
-      const base = baseKey === undefined ? undefined : streams.get(baseKey);
+      const clipKey = playbackTargets(project, time).active.find((t) => isBaseKey(t.key))?.key;
+      const base = clipKey === undefined ? undefined : streams.get(clipKey);
       return base?.started ?? Promise.resolve();
     },
     pause,
@@ -443,6 +459,7 @@ export function createPreviewPlayer(): PreviewPlayer {
         cancelAnimationFrame(frameRequest);
         frameRequest = null;
       }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       for (const key of [...streams.keys()]) {
         release(key);
       }

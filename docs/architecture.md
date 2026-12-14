@@ -95,7 +95,10 @@ project + time ──buildScene──▶ draw ops ──drawScene──▶ canva
   seeks or buffers; each animation frame it seeks any video that drifted more
   than `SYNC_TOLERANCE_SECONDS`, plays or pauses it, and paints. Only the
   current clip is heard. `play()` starts the clip's video inside the tap that
-  called it.
+  called it; if the autoplay policy refuses it, the preview pauses. A video
+  that fails to load or play is painted as missing while the clock runs on.
+  The preview pauses when the app or window is hidden and does not resume on
+  its own.
 
 ## Maintainability rules
 

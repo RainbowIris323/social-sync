@@ -8,9 +8,67 @@ export const SYNC_TOLERANCE_SECONDS = 0.12;
 /** How long, in seconds, before it starts a video is loaded and sought to its first frame. */
 export const PREROLL_SECONDS = 2;
 
+/** The prefix of a Video-row playback key, before the media id. */
+const BASE_PREFIX = 'base:';
+
 /**
- * A video that should be loaded, and where in it. `key` is `'base:'` plus the media id for the
- * Video row, so clips of one media share an element, or the overlay id for an overlay.
+ * Names the decode stream of a media on the Video row: every clip of one media shares it.
+ *
+ * @param mediaId - The media.
+ * @returns `'base:'` followed by the media id.
+ */
+export function baseKey(mediaId: string): string {
+  return `${BASE_PREFIX}${mediaId}`;
+}
+
+/**
+ * Tells a Video-row playback key from an overlay's, which is the overlay id.
+ *
+ * @param key - A playback target key.
+ * @returns `true` for a key made by `baseKey`.
+ */
+export function isBaseKey(key: string): boolean {
+  return key.startsWith(BASE_PREFIX);
+}
+
+/** The parts of a `<video>` element's state that tell whether it can show or play its frame. */
+export interface MediaReadiness {
+  /** Whether a seek is under way. */
+  seeking: boolean;
+  /** `HTMLMediaElement.readyState`, from 0 (nothing) to 4 (enough data). */
+  readyState: number;
+  /** Whether playback reached the end of the file. */
+  ended: boolean;
+}
+
+/** `HTMLMediaElement.HAVE_CURRENT_DATA`: the frame at the current time can be drawn. */
+const HAVE_CURRENT_DATA = 2;
+
+/** `HTMLMediaElement.HAVE_FUTURE_DATA`: playback can go on from the current time. */
+const HAVE_FUTURE_DATA = 3;
+
+/**
+ * Tells whether the preview clock must hold for the current clip's video. A playing clip waits
+ * while it seeks or cannot play on (unless it has ended); a paused one only while it seeks or has
+ * no current frame, since a web view may buffer no further than that while paused.
+ *
+ * @param video - The clip's element state.
+ * @param playing - Whether the preview is playing.
+ * @returns `true` while the clock should hold.
+ */
+export function clipWaiting(video: MediaReadiness, playing: boolean): boolean {
+  if (video.seeking) {
+    return true;
+  }
+  return playing
+    ? video.readyState < HAVE_FUTURE_DATA && !video.ended
+    : video.readyState < HAVE_CURRENT_DATA;
+}
+
+/**
+ * A video that should be loaded, and where in it. `key` is `baseKey(mediaId)` (`'base:'` plus the
+ * media id) for the Video row, so clips of one media share an element, or the overlay id for an
+ * overlay.
  */
 export interface PlaybackTarget {
   /** Which `<video>` element plays it. */
@@ -45,7 +103,7 @@ export function playbackTargets(
   const current = timelineToSource(project.segments, at);
   if (current) {
     active.push({
-      key: `base:${current.mediaId}`,
+      key: baseKey(current.mediaId),
       mediaId: current.mediaId,
       sourceTime: current.sourceTime,
       audible: true,
@@ -74,7 +132,7 @@ export function playbackTargets(
       segmentStart(project.segments, nextIndex) - at <= PREROLL_SECONDS
     ) {
       upcoming.push({
-        key: `base:${next.mediaId}`,
+        key: baseKey(next.mediaId),
         mediaId: next.mediaId,
         sourceTime: next.sourceStart,
         audible: false,

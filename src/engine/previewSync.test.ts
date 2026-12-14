@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Project } from '../project/schema';
 import { sampleProject } from '../project/sampleProject';
 import { defined } from '../project/testHelpers';
-import { playbackTargets } from './previewSync';
+import { baseKey, clipWaiting, isBaseKey, playbackTargets } from './previewSync';
 
 /**
  * Appends a clip s3 of m2, 0 to 2 s, to the sample project: it plays from 5 to 7 s.
@@ -89,5 +89,34 @@ describe('playbackTargets', () => {
     expect(active).toHaveLength(1);
     expect(active[0]?.key).toBe('base:m1');
     expect(active[0]?.sourceTime).toBeCloseTo(10 - 1 / 30, 9);
+  });
+});
+
+describe('baseKey and isBaseKey', () => {
+  it('name the Video row element of a media, and tell it from an overlay id', () => {
+    expect(baseKey('m1')).toBe('base:m1');
+    expect(isBaseKey(baseKey('m1'))).toBe(true);
+    expect(isBaseKey('o1')).toBe(false);
+  });
+});
+
+describe('clipWaiting', () => {
+  const at = (readyState: number, seeking = false, ended = false) => ({
+    readyState,
+    seeking,
+    ended,
+  });
+
+  it('holds a playing clip until it can play on', () => {
+    expect(clipWaiting(at(2), true)).toBe(true);
+    expect(clipWaiting(at(3), true)).toBe(false);
+    expect(clipWaiting(at(4, true), true)).toBe(true);
+    expect(clipWaiting(at(2, false, true), true)).toBe(false);
+  });
+
+  it('settles a paused clip once its current frame is there', () => {
+    expect(clipWaiting(at(2), false)).toBe(false);
+    expect(clipWaiting(at(1), false)).toBe(true);
+    expect(clipWaiting(at(4, true), false)).toBe(true);
   });
 });

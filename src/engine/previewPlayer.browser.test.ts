@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { displaySize } from '../project/geometry';
+import { ABOVE_HEAD_SLOT } from '../project/layout';
 import { defaultReframe } from '../project/reframe';
 import type { MediaEntry, Project } from '../project/schema';
 import { defined } from '../project/testHelpers';
@@ -246,5 +247,67 @@ describe('the preview player', () => {
     expect(p.getSnapshot().waiting).toBe(false);
     await expect(p.play()).resolves.toBeUndefined();
     p.pause();
+  });
+
+  it('keeps playing past an overlay whose file fails to load', async () => {
+    const project = projectOf([{ media: LONG, start: 1, end: 3 }]);
+    // Served from /asset-sim/gone.mp4, which answers 404.
+    const gone = fixture('gone.mp4', 5);
+    project.media.push(gone);
+    project.overlays.push({
+      id: 'o1',
+      mediaId: gone.id,
+      layer: 0,
+      start: 0,
+      end: 2,
+      sourceStart: 0,
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      frame: { ...ABOVE_HEAD_SLOT },
+      credit: '',
+      muted: true,
+    });
+    const p = playerFor(project);
+    // At once, so the overlay's play() is refused before its load has failed.
+    const started = p.play();
+    await waitUntil(() => p.getSnapshot().time >= 0.6, 'the time to pass 0.6 s', 5_000);
+    expect(p.getSnapshot().playing).toBe(true);
+    await started;
+    // The overlay is shown as missing; its label is centred lower in the slot.
+    expect(isPlaceholder(pixel(540, 200))).toBe(true);
+  });
+
+  it('pauses when the page is hidden, and stops listening once disposed', async () => {
+    const added = vi.spyOn(document, 'addEventListener');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    try {
+      const p = playerFor(projectOf([{ media: LONG, start: 1, end: 3 }]));
+      const handler = added.mock.calls.find(([type]) => type === 'visibilitychange')?.[1];
+      p.seek(0);
+      await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+      await p.play();
+      await waitUntil(() => p.getSnapshot().time >= 0.2, 'the time to pass 0.2 s');
+
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(p.getSnapshot().playing).toBe(false);
+      const videos = [...document.querySelectorAll('video')];
+      expect(videos.length).toBeGreaterThan(0);
+      expect(videos.every((video) => video.paused)).toBe(true);
+
+      p.dispose();
+      player = null;
+      expect(handler).toBeDefined();
+      expect(removed).toHaveBeenCalledWith('visibilitychange', handler);
+      const after = p.getSnapshot();
+      expect(() => document.dispatchEvent(new Event('visibilitychange'))).not.toThrow();
+      expect(p.getSnapshot()).toBe(after);
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState');
+      added.mockRestore();
+      removed.mockRestore();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { type CSSProperties, type JSX, type ReactNode, useEffect, useRef } from 'react';
+import { type CSSProperties, type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 import { grabFrame } from '../../engine/grabFrame';
 import { recordError } from '../../platform/errorLog';
 import { mediaDisplaySize, type NormRect } from '../../project/schema';
@@ -31,11 +31,17 @@ function WindowBox(props: {
   window: SourceWindow;
   frame: { current: HTMLDivElement | null };
   onDrag: (id: string, dx: number, dy: number) => void;
+  onDragStart: ((id: string) => void) | undefined;
   onDragEnd: ((id: string, cancelled: boolean) => void) | undefined;
+  activeRef: { current: string | null };
   tone: 'a' | 'b';
 }): JSX.Element {
-  const { window: win, frame, onDrag, onDragEnd, tone } = props;
+  const { window: win, frame, onDrag, onDragStart, onDragEnd, activeRef, tone } = props;
   const { onPointerDown } = usePointerDrag({
+    onStart: () => {
+      activeRef.current = win.id;
+      onDragStart?.(win.id);
+    },
     onMove: (dx, dy) => {
       const box = frame.current?.getBoundingClientRect();
       if (box && box.width > 0 && box.height > 0) {
@@ -43,12 +49,13 @@ function WindowBox(props: {
       }
     },
     onEnd: (cancelled) => {
+      activeRef.current = null;
       onDragEnd?.(win.id, cancelled);
     },
   });
   return (
     <div
-      role="button"
+      role="group"
       aria-label={`${win.tag} frame`}
       className={tone === 'b' ? 'win b' : 'win'}
       style={{
@@ -57,7 +64,12 @@ function WindowBox(props: {
         width: `${String(win.rect.width * 100)}%`,
         height: `${String(win.rect.height * 100)}%`,
       }}
-      onPointerDown={onPointerDown}
+      onPointerDown={(event) => {
+        // One drag at a time across the frame's windows: a second pointer is ignored.
+        if (activeRef.current === null) {
+          onPointerDown(event);
+        }
+      }}
     >
       <span className="tag">{win.tag}</span>
     </div>
@@ -66,13 +78,14 @@ function WindowBox(props: {
 
 /**
  * The mockup's `.src16`: one frame of a source with draggable windows over it. The frame is
- * grabbed once for each source time given, never on its own; when the media cannot be read it
- * shows the painter's grey placeholder, and the windows still work. The frame has the source's
+ * grabbed once for each source time given, never on its own; while the media is still being
+ * found it is plain black, and when the media cannot be read (or a frame cannot be decoded) it
+ * shows the painter's grey placeholder. The windows work either way, one drag at a time. The frame has the source's
  * shape, so a window's fractions land on the same part of the picture.
  *
  * @param props - The media, the time in it, the windows, what a drag does (`dx` and `dy` are
  *   fractions of the source, from the start of the drag), optionally what happens when a drag
- *   ends (cancelled when the system took the pointer), and extra content over the frame.
+ *   starts and when it ends (cancelled when the system took the pointer), and extra content over the frame.
  * @returns The frame.
  */
 export function SourceFrame(props: {
@@ -80,10 +93,11 @@ export function SourceFrame(props: {
   sourceTime: number;
   windows: readonly SourceWindow[];
   onDrag: (id: string, dx: number, dy: number) => void;
+  onDragStart?: (id: string) => void;
   onDragEnd?: (id: string, cancelled: boolean) => void;
   children?: ReactNode;
 }): JSX.Element {
-  const { mediaId, sourceTime, windows, onDrag, onDragEnd, children } = props;
+  const { mediaId, sourceTime, windows, onDrag, onDragStart, onDragEnd, children } = props;
   const { project, media } = useEditorContext();
   const entry = project.media.find((m) => m.id === mediaId);
   const status = media.get(mediaId);
@@ -91,6 +105,11 @@ export function SourceFrame(props: {
   const kind = entry?.kind ?? 'video';
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** The window being dragged, if any. */
+  const active = useRef<string | null>(null);
+  /** The media and time whose frame could not be grabbed, if the last grab failed. */
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const key = `${mediaId}@${String(sourceTime)}`;
   const size = entry ? mediaDisplaySize(entry) : { width: 16, height: 9 };
 
   useEffect(() => {
@@ -111,6 +130,7 @@ export function SourceFrame(props: {
       },
       (error: unknown) => {
         if (current) {
+          setFailedKey(key);
           recordError(`Showing a frame of the source failed: ${messageOf(error)}`);
         }
       },
@@ -118,14 +138,13 @@ export function SourceFrame(props: {
     return () => {
       current = false;
     };
-  }, [access, kind, sourceTime]);
+  }, [access, kind, sourceTime, key]);
 
   const style = { '--ar': String(size.width / size.height) } as CSSProperties;
   return (
     <div className="src16" ref={frame} style={style} data-testid="source-frame">
-      {access ? (
-        <canvas ref={canvas} aria-hidden="true" />
-      ) : (
+      {access && failedKey !== key && <canvas ref={canvas} aria-hidden="true" />}
+      {status !== undefined && (!access || failedKey === key) && (
         <div className="src-missing">Missing media</div>
       )}
       {windows.map((win, i) => (
@@ -134,7 +153,9 @@ export function SourceFrame(props: {
           window={win}
           frame={frame}
           onDrag={onDrag}
+          onDragStart={onDragStart}
           onDragEnd={onDragEnd}
+          activeRef={active}
           tone={i === 0 ? 'a' : 'b'}
         />
       ))}

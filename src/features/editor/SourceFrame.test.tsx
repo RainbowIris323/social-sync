@@ -37,13 +37,13 @@ afterEach(() => {
 
 /** Renders a frame inside a stand-in editor whose media m1 has the given status. */
 function renderFrame(
-  status: MediaStatus,
+  status: MediaStatus | undefined,
   onDrag: (id: string, dx: number, dy: number) => void = vi.fn(),
   onDragEnd?: (id: string, cancelled: boolean) => void,
 ): void {
   const editor = {
     project: sampleProject(),
-    media: new Map([['m1', status]]),
+    media: new Map(status ? [['m1', status]] : []),
   } as unknown as EditorHandle;
   const props = {
     mediaId: 'm1',
@@ -64,7 +64,7 @@ describe('SourceFrame', () => {
     renderFrame({ state: 'ready', access, source: { kind: 'video', url: 'blob:m1' } }, onDrag);
     const frame = screen.getByTestId('source-frame');
     vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 180));
-    const win = screen.getByRole('button', { name: '9:16 frame' });
+    const win = screen.getByRole('group', { name: '9:16 frame' });
     expect(win.style.left).toBe('25%');
     expect(win.style.width).toBe('50%');
     fireEvent.pointerDown(win, { pointerId: 1, clientX: 100, clientY: 50 });
@@ -76,10 +76,23 @@ describe('SourceFrame', () => {
     });
   });
 
+  it('is plain black while the media is still being found', () => {
+    renderFrame(undefined);
+    expect(grabFrame).not.toHaveBeenCalled();
+    expect(screen.queryByText('Missing media')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '9:16 frame' })).toBeInTheDocument();
+  });
+
+  it('shows the placeholder when a frame cannot be grabbed', async () => {
+    vi.mocked(grabFrame).mockRejectedValue(new Error('no frame'));
+    renderFrame({ state: 'ready', access, source: { kind: 'video', url: 'blob:m1' } });
+    expect(await screen.findByText('Missing media')).toBeInTheDocument();
+  });
+
   it('shows a placeholder, and keeps the windows, when the media is not ready', () => {
     renderFrame({ state: 'missing' });
     expect(grabFrame).not.toHaveBeenCalled();
     expect(screen.getByText('Missing media')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '9:16 frame' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '9:16 frame' })).toBeInTheDocument();
   });
 });

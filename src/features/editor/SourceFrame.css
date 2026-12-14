@@ -45,21 +45,3 @@
   color: #fff;
   text-shadow: 0 1px 3px #000;
 }
-.src16.stack .win {
-  box-shadow: none;
-  background: rgba(63, 208, 180, 0.08);
-}
-.src16.stack .win.b {
-  background: rgba(255, 255, 255, 0.07);
-}
-.fitnote {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-size: var(--t-sm);
-  font-weight: 600;
-  text-shadow: 0 1px 4px #000;
-  pointer-events: none;
-}

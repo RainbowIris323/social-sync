@@ -22,7 +22,7 @@ vi.mock('../../../engine/mediaSource', () => ({
   readMediaBlob: vi.fn(),
 }));
 vi.mock('../../../engine/grabFrame', () => ({ grabFrame: vi.fn() }));
-// The real Reframe sheet, and a stub Overlay sheet that holds a gesture as the real one will.
+// The real Reframe sheet, and a stub Overlay sheet that renders nothing, to switch to.
 vi.mock('../sheets', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../sheets')>();
   return { SHEETS: { ...actual.SHEETS, overlay: () => null } };
@@ -83,6 +83,16 @@ async function openSheet(strict = false): Promise<HTMLElement> {
   return screen.getByRole('dialog', { name: 'Reframe' });
 }
 
+/** Moves the playhead, then opens the Reframe sheet and returns it. */
+async function openSheetAt(time: number): Promise<HTMLElement> {
+  await openEditor();
+  act(() => {
+    thePlayer().seek(time);
+  });
+  fireEvent.click(tool('Reframe'));
+  return screen.getByRole('dialog', { name: 'Reframe' });
+}
+
 /** Sets the frame's size as the browser would measure it. */
 function sizeFrame(): void {
   vi.spyOn(screen.getByTestId('source-frame'), 'getBoundingClientRect').mockReturnValue(
@@ -110,10 +120,7 @@ describe('ReframeSheet', () => {
   });
 
   it('changes the clip under the playhead and then the selected clip', async () => {
-    const sheet = await openSheet();
-    act(() => {
-      thePlayer().seek(1);
-    });
+    const sheet = await openSheetAt(1);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Fit with blur' }));
     expect(reframeOf(0)).toEqual({ mode: 'fit', background: 'blur' });
     expect(reframeOf(1)).toEqual(FILL);
@@ -133,13 +140,65 @@ describe('ReframeSheet', () => {
     expect(reframeOf(0)).toEqual(FILL);
     expect(reframeOf(1)).toEqual({ mode: 'fit', background: 'dark' });
     // The playhead (1) is outside Take 2, so its frame is the clip's first.
-    expect(grabFrame).toHaveBeenCalledWith(expect.anything(), 'video', 8, expect.any(Number));
+    expect(grabFrame).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'blob:talk.mp4' }),
+      'video',
+      8,
+      expect.any(Number),
+    );
+  });
+
+  it('shows the frame at the playhead when it is inside the clip', async () => {
+    await openSheetAt(1);
+    // Take 1 starts at 2 s in m1, so the playhead at 1 s is 3 s into the source.
+    expect(grabFrame).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'blob:talk.mp4' }),
+      'video',
+      3,
+      expect.any(Number),
+    );
+  });
+
+  it('drags one stacked window at a time, ignoring a second finger', async () => {
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Stacked' }));
+    sizeFrame();
+    const start = reframeFor('stacked', { width: 1920, height: 1080 });
+    if (start.mode !== 'stacked' || !start.bottom) {
+      throw new Error('expected a stacked reframe with two windows');
+    }
+    const top = within(sheet).getByRole('group', { name: 'Top frame' });
+    const bottom = within(sheet).getByRole('group', { name: 'Bottom frame' });
+    fireEvent.pointerDown(top, { pointerId: 1, clientX: 100, clientY: 50 });
+    fireEvent.pointerMove(top, { pointerId: 1, clientX: 132, clientY: 50 });
+    fireEvent.pointerDown(bottom, { pointerId: 2, clientX: 200, clientY: 50 });
+    fireEvent.pointerMove(bottom, { pointerId: 2, clientX: 240, clientY: 50 });
+    fireEvent.pointerMove(top, { pointerId: 1, clientX: 164, clientY: 50 });
+    fireEvent.pointerUp(top, { pointerId: 1, clientX: 164, clientY: 50 });
+    fireEvent.pointerMove(bottom, { pointerId: 2, clientX: 260, clientY: 50 });
+    fireEvent.pointerUp(bottom, { pointerId: 2, clientX: 260, clientY: 50 });
+    const end = reframeOf(0);
+    expect(end.mode === 'stacked' && end.top.x).toBeCloseTo(start.top.x + 0.2, 9);
+    expect(end.mode === 'stacked' && end.top.y).toBe(start.top.y);
+    expect(end.mode === 'stacked' && end.bottom).toEqual(start.bottom);
+  });
+
+  it('puts back only the dragged stacked window when its pointer is cancelled', async () => {
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Stacked' }));
+    sizeFrame();
+    const start = reframeFor('stacked', { width: 1920, height: 1080 });
+    const top = within(sheet).getByRole('group', { name: 'Top frame' });
+    fireEvent.pointerDown(top, { pointerId: 1, clientX: 100, clientY: 50 });
+    fireEvent.pointerMove(top, { pointerId: 1, clientX: 132, clientY: 50 });
+    fireEvent.pointerCancel(top, { pointerId: 1 });
+    expect(reframeOf(0)).toEqual(start);
   });
 
   it('moves the crop window, zooms, and applies as one undo step', async () => {
     const sheet = await openSheet();
     sizeFrame();
-    const win = within(sheet).getByRole('button', { name: '9:16 frame' });
+    const win = within(sheet).getByRole('group', { name: '9:16 frame' });
     const x = defined(FILL?.mode === 'fill' ? FILL.crop.x : undefined);
     expect(x).toBe(0.341796875);
     fireEvent.pointerDown(win, { pointerId: 1, clientX: 100, clientY: 50 });
@@ -164,7 +223,7 @@ describe('ReframeSheet', () => {
   it('puts the crop back when the window drag is cancelled, and keeps the sheet open', async () => {
     const sheet = await openSheet();
     sizeFrame();
-    const win = within(sheet).getByRole('button', { name: '9:16 frame' });
+    const win = within(sheet).getByRole('group', { name: '9:16 frame' });
     fireEvent.pointerDown(win, { pointerId: 1, clientX: 100, clientY: 50 });
     fireEvent.pointerMove(win, { pointerId: 1, clientX: 132, clientY: 50 });
     fireEvent.pointerCancel(win, { pointerId: 1 });
@@ -180,14 +239,14 @@ describe('ReframeSheet', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Stacked' }));
     const stacked = reframeFor('stacked', { width: 1920, height: 1080 });
     expect(reframeOf(0)).toEqual(stacked);
-    expect(within(sheet).getByRole('button', { name: 'Top frame' })).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Bottom frame' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('group', { name: 'Top frame' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('group', { name: 'Bottom frame' })).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Blurred copy' }));
     expect(reframeOf(0)).toMatchObject({ mode: 'stacked', bottom: null });
-    expect(within(sheet).queryByRole('button', { name: 'Bottom frame' })).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('group', { name: 'Bottom frame' })).not.toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Second part' }));
     expect(reframeOf(0)).toEqual(stacked);
-    expect(within(sheet).getByRole('button', { name: 'Bottom frame' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('group', { name: 'Bottom frame' })).toBeInTheDocument();
   });
 
   it('restores the reframe when another sheet replaces it', async () => {

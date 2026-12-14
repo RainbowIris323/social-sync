@@ -1,4 +1,4 @@
-/* The mockup's Reframe sheet: .modes, .mode, the zoom row and .chips. */
+/* The mockup's Reframe sheet: .modes, .mode, and the zoom row (the chips and the slider are in base.css). */
 .rf-clip {
   margin: 0 0 12px;
   color: var(--c-text-2);
@@ -56,64 +56,18 @@
   margin: 0;
   width: 48px;
 }
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.grp .chips {
   margin-top: 12px;
 }
-/* The mockup's chip is 36 px high; its touch area is --tap. */
-.chip {
-  min-height: var(--tap);
-  padding: 0 14px;
-  border-radius: 22px;
-  border: 1px solid var(--c-line-strong);
+/* Fit mode's note over the frame. */
+.fitnote {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
   font-size: var(--t-sm);
-  color: var(--c-text-2);
-}
-.chip[aria-pressed='true'] {
-  background: var(--c-accent-soft);
-  border-color: var(--c-accent);
-  color: var(--c-text);
-}
-.rf-row input[type='range'] {
-  -webkit-appearance: none;
-  appearance: none;
-  flex: 1;
-  min-width: 0;
-  height: var(--tap);
-  background: transparent;
-  touch-action: pan-y;
-}
-.rf-row input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background:
-    linear-gradient(var(--c-accent), var(--c-accent)) 0 / var(--p, 50%) 100% no-repeat,
-    var(--c-line-strong);
-}
-.rf-row input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #fff;
-  margin-top: -9px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
-}
-.rf-row input[type='range']::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--c-line-strong);
-}
-.rf-row input[type='range']::-moz-range-progress {
-  height: 4px;
-  background: var(--c-accent);
-}
-.rf-row input[type='range']::-moz-range-thumb {
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 50%;
-  background: #fff;
+  font-weight: 600;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
 }

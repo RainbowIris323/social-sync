@@ -1,7 +1,7 @@
 import { type CSSProperties, type JSX, useEffect, useRef, useState } from 'react';
 import { CANVAS } from '../../../project/layout';
 import { moveCrop, reframeFor, REFRAME_MAX_ZOOM, zoomCrop, zoomOf } from '../../../project/reframe';
-import { mediaDisplaySize, type Reframe } from '../../../project/schema';
+import { mediaDisplaySize, type NormRect, type Reframe } from '../../../project/schema';
 import { timelineToSource } from '../../../project/timeline';
 import { clipRange } from '../clipActions';
 import { useEditorContext } from '../EditorContext';
@@ -16,6 +16,9 @@ const FILL_ASPECT = CANVAS.width / CANVAS.height;
 /** The slider's smallest value, in percent: no zoom. */
 const SLIDER_MIN = 100;
 
+/** The slider's largest value, in percent. */
+const SLIDER_MAX = REFRAME_MAX_ZOOM * 100;
+
 /** What the label above the frame says, per mode (the mockup's three sentences). */
 function labelFor(reframe: Reframe): string {
   if (reframe.mode === 'fill') {
@@ -27,6 +30,27 @@ function labelFor(reframe: Reframe): string {
       : 'The whole recording shows, with a dark background behind';
   }
   return 'Drag each part: top goes above, bottom goes below';
+}
+
+/**
+ * Replaces one window of a reframe, leaving the rest as it is.
+ *
+ * @param reframe - The reframe.
+ * @param id - The window: `crop`, `top` or `bottom`.
+ * @param rect - Its new place.
+ * @returns The reframe with that window moved.
+ */
+function withWindow(reframe: Reframe, id: string, rect: NormRect): Reframe {
+  if (reframe.mode === 'fill' && id === 'crop') {
+    return { mode: 'fill', crop: rect };
+  }
+  if (reframe.mode === 'stacked' && id === 'top') {
+    return { ...reframe, top: rect };
+  }
+  if (reframe.mode === 'stacked' && id === 'bottom' && reframe.bottom) {
+    return { ...reframe, bottom: rect };
+  }
+  return reframe;
 }
 
 /** A chip: a pill that toggles one choice. */
@@ -68,8 +92,8 @@ export function ReframeSheet(): JSX.Element | null {
   const editor = useEditorContext();
   const { project, dispatch, openSheet, toast, preview } = editor;
   const index = useClipIndex();
-  /** The reframe a window drag began from, while one is going. */
-  const origin = useRef<Reframe | null>(null);
+  /** The window being dragged and where it began, while a drag is going. */
+  const origin = useRef<{ id: string; rect: NormRect } | null>(null);
 
   // The gesture opens here, in the mount effect, so that an unmounting timeline drag has already
   // cancelled its own. The cleanup cancels what is still open: closing, Escape and switching to
@@ -119,33 +143,35 @@ export function ReframeSheet(): JSX.Element | null {
           ]
         : [];
 
+  const onDragStart = (id: string): void => {
+    const rect = windows.find((w) => w.id === id)?.rect;
+    origin.current = rect ? { id, rect } : null;
+  };
   const onDrag = (id: string, dx: number, dy: number): void => {
-    origin.current ??= reframe;
-    const from = origin.current;
-    if (from.mode === 'fill' && id === 'crop') {
-      set({ mode: 'fill', crop: moveCrop(from.crop, dx, dy) });
-    } else if (from.mode === 'stacked' && id === 'top') {
-      set({ ...from, top: moveCrop(from.top, dx, dy) });
-    } else if (from.mode === 'stacked' && id === 'bottom' && from.bottom) {
-      set({ ...from, bottom: moveCrop(from.bottom, dx, dy) });
+    if (origin.current?.id === id) {
+      set(withWindow(reframe, id, moveCrop(origin.current.rect, dx, dy)));
     }
   };
-  const onDragEnd = (_id: string, cancelled: boolean): void => {
-    // A cancelled pointer puts the window back where the drag started; the sheet stays open.
-    if (cancelled && origin.current) {
-      set(origin.current);
+  const onDragEnd = (id: string, cancelled: boolean): void => {
+    // A cancelled pointer puts only the dragged window back; the sheet stays open.
+    if (cancelled && origin.current?.id === id) {
+      set(withWindow(reframe, id, origin.current.rect));
     }
-    origin.current = null;
+    if (origin.current?.id === id) {
+      origin.current = null;
+    }
   };
 
   const zoom =
     reframe.mode === 'fill'
       ? Math.min(
-          REFRAME_MAX_ZOOM * 100,
+          SLIDER_MAX,
           Math.max(SLIDER_MIN, Math.round(zoomOf(display, FILL_ASPECT, reframe.crop) * 100)),
         )
       : SLIDER_MIN;
-  const sliderStyle = { '--p': `${String(zoom - SLIDER_MIN)}%` } as CSSProperties;
+  const sliderStyle = {
+    '--p': `${String(((zoom - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN)) * 100)}%`,
+  } as CSSProperties;
 
   return (
     <Sheet
@@ -180,6 +206,7 @@ export function ReframeSheet(): JSX.Element | null {
             sourceTime={sourceTime}
             windows={windows}
             onDrag={onDrag}
+            onDragStart={onDragStart}
             onDragEnd={onDragEnd}
           >
             {reframe.mode === 'fit' && <div className="fitnote">Everything in frame</div>}
@@ -194,7 +221,7 @@ export function ReframeSheet(): JSX.Element | null {
               type="range"
               aria-label="Reframe zoom"
               min={SLIDER_MIN}
-              max={REFRAME_MAX_ZOOM * 100}
+              max={SLIDER_MAX}
               step={1}
               value={zoom}
               style={sliderStyle}
@@ -236,11 +263,10 @@ export function ReframeSheet(): JSX.Element | null {
               label="Second part"
               on={reframe.bottom !== null}
               onPress={() => {
-                const { bottom } = reframeFor('stacked', display) as Extract<
-                  Reframe,
-                  { mode: 'stacked' }
-                >;
-                set({ ...reframe, bottom: reframe.bottom ?? bottom });
+                const fresh = reframeFor('stacked', display);
+                if (fresh.mode === 'stacked') {
+                  set({ ...reframe, bottom: reframe.bottom ?? fresh.bottom });
+                }
               }}
             />
             <Chip

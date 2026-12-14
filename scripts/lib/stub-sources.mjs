@@ -134,7 +134,10 @@ export async function startStubSources(options = {}) {
     } else if (url.pathname === '/openverse/v1/images/') {
       send('application/json', openverseAnswer(fixtures.openverse, card));
       return;
-    } else if (url.pathname === '/commons/w/api.php' && url.searchParams.has('generator')) {
+    } else if (
+      url.pathname === '/commons/w/api.php' &&
+      url.searchParams.get('generator') === 'search'
+    ) {
       send('application/json', commonsAnswer(fixtures.commonsSearch, card));
       return;
     } else if (url.pathname === '/commons/w/api.php' && url.searchParams.has('titles')) {

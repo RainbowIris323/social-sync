@@ -46,8 +46,8 @@
 //  4. the first result makes a draft credited with that result's credit; Add to slot; one overlay;
 //  5. From link → `<origin>/files/clip.mp4`: a draft with its part to use, credited `127.0.0.1`;
 //  6. From link → `<origin>/files/page.html`: the web-page sentence, no draft, no new file;
-//  7. From link → `<origin>/files/slow.mp4`, Cancel once bytes have arrived: the progress goes
-//     within 2 s, no draft, no `.part` file;
+//  7. From link → `<origin>/files/slow.mp4`, Cancel once bytes have arrived and the status row
+//     shows: the progress goes within 2 s, no draft, no `.part` file;
 //  8. From link → `http://example.com/a.mp4`: the https sentence, and the stub saw no request;
 //  9. a pasted PNG opens the overlay sheet with a draft, which is added;
 // 10. a dropped PNG does the same; a dropped text file shows the toast that refuses it;
@@ -464,8 +464,10 @@ async function launch(page, step, inputs, out) {
     run.search.thumbnailWidths = widths;
     run.search.thumbnailSeconds = (Date.now() - started) / 1000;
     expect(
-      widths.length === count && widths.every((width) => width > 0),
-      `2. within ${String(THUMBNAILS_MS / 1000)} s every thumbnail is a picture with a natural width above 0 (${widths.join(', ')})`,
+      widths.length === count &&
+        widths.every((width) => width > 0) &&
+        run.search.thumbnailSeconds <= THUMBNAILS_MS / 1000,
+      `2. within ${String(THUMBNAILS_MS / 1000)} s every thumbnail is a picture with a natural width above 0 (${widths.join(', ')}; ${String(run.search.thumbnailSeconds)} s)`,
     );
     expect(
       await sheet.getByText(IMAGES_LINE).isVisible(),
@@ -594,6 +596,8 @@ async function launch(page, step, inputs, out) {
     );
     await shot(page, out, `link-fetching-${String(DESKTOP.width)}.png`);
     const status = sheet.getByText('Fetching the file', { exact: true });
+    // Without the row on screen first, its going would prove nothing.
+    expect((await status.count()) > 0, '7. before Cancel the status row says "Fetching the file"');
     const pressed = Date.now();
     await sheet.locator('.gen').getByRole('button', { name: 'Cancel', exact: true }).click();
     const gone = await waitUntil(

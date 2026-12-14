@@ -195,9 +195,9 @@ function failed(stream: Stream | undefined): boolean {
  *   still, elements paused, `waiting` true); then, while playing and not waiting, the clock is the
  *   time the sound tells, never moving back (the wall clock while it tells none). Once the sound
  *   has started, it is held (`hold`) while the current clip's video cannot play on, and released
- *   when it can; a sound still starting is never held. Without it (no
- *   Web Audio or no `AudioDecoder`), the current clip's `<video>` is heard and the clock is the wall
- *   clock, as in Milestone 1.
+ *   when it can; a sound still starting is never held. Without it (no Web Audio or no
+ *   `AudioDecoder`), the current clip's `<video>` is heard and the clock is the wall clock, as in
+ *   Milestone 1.
  * @returns The player.
  */
 export function createPreviewPlayer(options: { audio?: PreviewAudio | null } = {}): PreviewPlayer {

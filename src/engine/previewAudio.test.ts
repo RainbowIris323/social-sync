@@ -502,6 +502,15 @@ describe('createPreviewAudio, on edits of the sound in quick succession', () => 
     expect(openMix.mock.calls[1]?.[0].mix).toEqual(mix);
   });
 
+  it('does not put a waiting rebuild off for an edit that changes only what is seen', async () => {
+    const moved = musicMoved(base, 0.5);
+    audio.setProject(moved);
+    await advance(0.1);
+    audio.setProject({ ...moved, texts: moved.texts.map((t) => ({ ...t, text: 'OTHER' })) });
+    await advance(0.07);
+    expect(openMix).toHaveBeenCalledTimes(2);
+  });
+
   it('rebuilds nothing when an edit brings back the sound being played', async () => {
     audio.setProject(musicMoved(base, 0.5));
     await advance(0.05);

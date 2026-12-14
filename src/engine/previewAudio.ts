@@ -354,6 +354,8 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
   let suspended = false;
   /** The rebuild waiting for the edits to settle, or `null`. */
   let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The {@link soundKey} the waiting rebuild is for; `null` with it. */
+  let rebuildKey: string | null = null;
   let disposed = false;
 
   /** Drops a rebuild that waits for the edits to settle. */
@@ -362,6 +364,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       clearTimeout(rebuildTimer);
       rebuildTimer = null;
     }
+    rebuildKey = null;
   };
 
   /**
@@ -582,7 +585,8 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         // The volumes change at once, even while a rebuild waits.
         run.mixer?.setSettings(next.mix);
       }
-      if (soundKey(next) === run.mixedKey) {
+      const key = soundKey(next);
+      if (key === run.mixedKey) {
         // Sounds as the mix does: any rebuild waiting is no longer needed.
         cancelRebuild();
         run.mixed = next;
@@ -590,16 +594,23 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
         // Nothing is heard yet: the start waits for the rebuilt mix.
         rebuild(run);
       } else {
-        // The mix keeps its project, as its key does, with the volumes now applied.
-        run.mixed = { ...run.mixed, mix: next.mix };
-        cancelRebuild();
-        rebuildTimer = setTimeout(() => {
-          rebuildTimer = null;
-          const playing = current;
-          if (playing?.mixed && project && soundKey(project) !== playing.mixedKey) {
-            rebuild(playing);
-          }
-        }, REBUILD_SETTLE_SECONDS * 1000);
+        if (run.mixed.mix !== next.mix) {
+          // The mix keeps its project, as its key does, with the volumes now applied.
+          run.mixed = { ...run.mixed, mix: next.mix };
+        }
+        if (key !== rebuildKey) {
+          // What is heard changed again: the mix plays on, and the rebuild waits from now.
+          cancelRebuild();
+          rebuildKey = key;
+          rebuildTimer = setTimeout(() => {
+            rebuildTimer = null;
+            rebuildKey = null;
+            const playing = current;
+            if (playing?.mixed && project && soundKey(project) !== playing.mixedKey) {
+              rebuild(playing);
+            }
+          }, REBUILD_SETTLE_SECONDS * 1000);
+        }
       }
     },
 

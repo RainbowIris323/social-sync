@@ -76,7 +76,7 @@ four ABIs. It is a debug build, so Gradle signs it with the Android debug key
 and it installs without a release keystore. The job sets
 `CARGO_PROFILE_DEV_STRIP=debuginfo`: with the Rust debug info left in, the
 universal APK came to about 450 MB. The job prints `aapt2 dump badging`
-for the APK, fails unless the package name is `io.github.socialsync.editor`,
+for the APK, fails unless the package name is `io.github.rainbowiris323.socialsync`,
 and checks the signature with `apksigner verify`.
 
 To install it, copy the `.apk` to the device and open it (Android asks you to
@@ -110,7 +110,7 @@ otherwise.
 The job then unzips the `.ipa` and fails unless it holds exactly one
 `Payload/*.app` whose main executable is arm64 only and built for the iOS
 device platform (`lipo`, `vtool`), and whose `Info.plist` has
-`CFBundleIdentifier` `io.github.socialsync.editor` and the usage strings below
+`CFBundleIdentifier` `io.github.rainbowiris323.socialsync` and the usage strings below
 (`PlistBuddy`).
 
 This route works. It was proven on the `macos-26` runner (Xcode 26.6, iOS SDK

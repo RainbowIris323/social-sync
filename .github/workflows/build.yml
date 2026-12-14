@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_IDENTIFIER: io.github.socialsync.editor
+  APP_IDENTIFIER: io.github.rainbowiris323.socialsync
 
 jobs:
   windows:

@@ -118,6 +118,18 @@ through `media_read`; a linked path outside the grants was refused with
 `not-granted`, and the ids `../grants` and `..\..\grants.json` with
 `invalid-id`.
 
-**iOS:** to be recorded after Task 4.
+**Windows, Milestone 1 editor proof, 2026-12-14** (a later release build,
+driven the same way through the whole editor; see the
+[Milestone 1 proof](../proofs/2026-12-milestone-1-editor.md)). Three videos
+were linked in place: a 150 s 1920×1080 base, a 15 s upright video added to
+the Video row, and a 20 s clip used for two overlays. The project was saved
+("Saved on this device") and the app stopped and started again. The project
+was then listed and reopened with every clip in place, and no media was
+reported missing. Its 155 s export read all three linked files.
+
+**iOS:** not yet recorded. The evidence is awaited from the iPhone checklist in
+the [Milestone 1 proof](../proofs/2026-12-milestone-1-editor.md#ios--not-yet-run):
+a phone video's copy with progress, the reopen after closing the app, and the
+"Developer: storage check" results.
 
 **Android:** not proven on real hardware.

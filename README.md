@@ -15,6 +15,9 @@ Pre-release. Milestone 1 is built: the editor turns local videos into a 1080×19
 short with a reframe per clip, overlays with credits, a title and text, saved
 projects and an MP4 export, with a ready-to-copy description. Captions, music
 and clips from links come in later milestones. There is nothing to install yet.
+On Windows a script has driven the built app through the editor from end to end
+([Milestone 1 proof](docs/proofs/2026-12-milestone-1-editor.md)). iOS and
+Android build in CI and are not yet proven on real hardware for this milestone.
 [Using the editor](docs/using-the-editor.md) explains how it works.
 
 ## Platforms

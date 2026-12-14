@@ -69,3 +69,14 @@ The options are:
 and `AudioDecoder` present and exported with the native AAC encoder (see the
 [export proof](../proofs/2026-12-milestone-0-export.md)). The question is
 therefore about versions older than 18.7, which nobody has tested.
+
+**Evidence, Milestone 1, 2026-12-14.** On Windows (WebView2 158), the editor
+decoded the AAC sound of the two videos on the Video row and exported a 155 s
+project with AAC-LC stereo 48 kHz sound throughout, in 19.3 s (see the
+[Milestone 1 proof](../proofs/2026-12-milestone-1-editor.md)). What the editor
+does with sound on iOS has not been tested in Milestone 1. That evidence is
+awaited from the iPhone checklist in the same proof (the play and export rows).
+The decision above stays open. Until the maintainer decides, a video whose
+sound the device cannot decode is imported with the `audio-undecodable`
+warning ("This device cannot read this video's sound. The export will be
+silent.") and exports without sound.

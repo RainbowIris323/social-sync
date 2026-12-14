@@ -78,7 +78,7 @@ export function OverlaySelection(props: {
         onTap(event.clientX, event.clientY);
       }}
     >
-      {selected && width > 0 && <OverlayBox id={selected.id} width={width} />}
+      {selected && width > 0 && <OverlayBox key={selected.id} id={selected.id} width={width} />}
     </div>
   );
 }

@@ -1,4 +1,10 @@
-import { type JSX, type PointerEvent as ReactPointerEvent, useRef } from 'react';
+import {
+  type CSSProperties,
+  type JSX,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useRef,
+} from 'react';
 import type { Rect } from '../../project/geometry';
 import { DRAG_THRESHOLD, HANDLE_THRESHOLD } from './dragThresholds';
 import { usePointerDrag } from './usePointerDrag';
@@ -23,19 +29,21 @@ export type BoxGesturePhase = 'start' | 'end' | 'cancel';
  * tap: nothing is reported. The gesture opens on the first move past the threshold and closes on
  * release, on `pointercancel` and on unmount.
  *
- * @param args - How far a press must go, how far it has gone (from the press), what a move does
- *   and what the gesture reports.
+ * @param args - A flag shared by the box's drags, set while one is open so that a second pointer is
+ *   ignored; how far a press must go; what a move does; and what the gesture reports.
  * @returns The `onPointerDown` handler.
  */
 function useThresholdDrag(args: {
+  busyRef: RefObject<boolean>;
   passed: (dx: number, dy: number) => boolean;
   onMove: (dx: number, dy: number) => void;
   onGesture: (phase: BoxGesturePhase) => void;
 }): (event: ReactPointerEvent) => void {
   const opened = useRef(false);
-  const { passed, onMove, onGesture } = args;
-  return usePointerDrag({
+  const { busyRef, passed, onMove, onGesture } = args;
+  const { onPointerDown } = usePointerDrag({
     onStart: () => {
+      busyRef.current = true;
       opened.current = false;
     },
     onMove: (dx, dy) => {
@@ -49,39 +57,74 @@ function useThresholdDrag(args: {
       onMove(dx, dy);
     },
     onEnd: (cancelled) => {
+      busyRef.current = false;
       if (opened.current) {
         opened.current = false;
         onGesture(cancelled ? 'cancel' : 'end');
       }
     },
-  }).onPointerDown;
+  });
+  return (event) => {
+    if (!busyRef.current) {
+      onPointerDown(event);
+    }
+  };
+}
+
+/** The side of a corner handle's touch area, in CSS pixels (`--tap`). */
+const HANDLE_SIZE = 44;
+
+/**
+ * How far a corner handle's touch area reaches into the box, on each axis, in CSS pixels: at most
+ * half its own size, and at most a quarter of the box, so that the middle half of the body in each
+ * direction is always free for moving. The rest of the area lies outside the box.
+ *
+ * @param width - The box's width, in CSS pixels.
+ * @param height - The box's height, in CSS pixels.
+ * @returns The reach into the box.
+ */
+export function handleInset(width: number, height: number): number {
+  return Math.min(HANDLE_SIZE / 2, width / 4, height / 4);
 }
 
 /**
- * One corner handle: a 44 px touch area centred on the corner, drawn as a small square.
+ * One corner handle: a 44 px touch area that reaches `inset` px into the box and the rest outside
+ * it, with the knob drawn centred on the corner.
  *
- * @param props - The corner and what its drag does, in CSS pixels.
+ * @param props - The corner, the reach into the box and what its drag does, in CSS pixels.
  * @returns The handle.
  */
 function CornerHandle(props: {
   corner: Corner;
   name: string;
   scale: number;
+  inset: number;
+  busyRef: RefObject<boolean>;
   onResize: (corner: Corner, dx: number) => void;
   onGesture: (phase: BoxGesturePhase) => void;
 }): JSX.Element {
-  const { corner, name, scale, onResize, onGesture } = props;
+  const { corner, name, scale, inset, busyRef, onResize, onGesture } = props;
   const onPointerDown = useThresholdDrag({
+    busyRef,
     passed: (dx) => Math.abs(dx) >= HANDLE_THRESHOLD,
     onMove: (dx) => {
       onResize(corner, dx * scale);
     },
     onGesture,
   });
+  const out = HANDLE_SIZE - inset;
+  const style: CSSProperties & Record<'--out', string> = {
+    width: HANDLE_SIZE,
+    height: HANDLE_SIZE,
+    [corner.includes('w') ? 'left' : 'right']: -out,
+    [corner.includes('n') ? 'top' : 'bottom']: -out,
+    '--out': `${String(out)}px`,
+  };
   return (
     <button
       type="button"
       className={`sbox-h ${corner}`}
+      style={style}
       aria-label={`Resize selection, ${name}`}
       onPointerDown={onPointerDown}
     />
@@ -108,7 +151,10 @@ export function SelectionBox(props: {
   onGesture: (phase: BoxGesturePhase) => void;
 }): JSX.Element {
   const { frame, scale, corners, onMove, onResize, onGesture } = props;
+  const busyRef = useRef(false);
+  const inset = handleInset(frame.width / scale, frame.height / scale);
   const onPointerDown = useThresholdDrag({
+    busyRef,
     passed: (dx, dy) => Math.hypot(dx, dy) >= DRAG_THRESHOLD,
     onMove: (dx, dy) => {
       onMove(dx * scale, dy * scale);
@@ -145,6 +191,8 @@ export function SelectionBox(props: {
             corner={corner}
             name={name}
             scale={scale}
+            inset={inset}
+            busyRef={busyRef}
             onResize={onResize}
             onGesture={onGesture}
           />

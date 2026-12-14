@@ -77,11 +77,11 @@ afterEach(() => {
 });
 
 /** Opens the sample project in the editor. */
-async function openEditor(): Promise<void> {
+async function openEditor(project = sampleProject()): Promise<void> {
   const storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}` });
   storage.files.set('m1.mp4', new File(['v'], 'talk.mp4'));
   storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
-  await storage.saveProject('p1', sampleProject());
+  await storage.saveProject('p1', project);
   render(<EditorScreen projectId="p1" storage={storage} platform="windows" />);
   await screen.findByRole('group', { name: 'Timeline' });
 }
@@ -91,9 +91,10 @@ function thePlayer(): FakePlayer {
   return defined(vi.mocked(createPreviewPlayer).mock.results.at(-1)?.value as FakePlayer);
 }
 
-/** The first overlay's frame in the project the player last got. */
-function frame() {
-  return defined(thePlayer().setProject.mock.calls.at(-1)?.[0].overlays[0]).frame;
+/** An overlay's frame in the project the player last got; the first overlay's by default. */
+function frame(id = 'o1') {
+  const overlays = defined(thePlayer().setProject.mock.calls.at(-1)?.[0]).overlays;
+  return defined(overlays.find((o) => o.id === id)).frame;
 }
 
 /** The layer that takes taps on the preview. */
@@ -312,5 +313,69 @@ describe('Preview selection', () => {
       expect(frame().x).toBe(90);
       expect(undo()).toBeDisabled();
     });
+  });
+
+  it('keeps the selection when a handle is clicked outside the frame', async () => {
+    await withSelection();
+    drag(screen.getByRole('button', { name: 'Resize selection, bottom right' }), -160, 0);
+    // The handle reaches outside the frame; a click there is not a tap on the preview behind it.
+    const handle = screen.getByRole('button', { name: 'Resize selection, bottom right' });
+    fireEvent.click(handle, { clientX: 100, clientY: 400 });
+    expect(screen.getByRole('group', { name: 'Selection' })).toBeInTheDocument();
+  });
+
+  it('draws the box outside the canvas element that clips', async () => {
+    await withSelection();
+    const box = screen.getByRole('group', { name: 'Selection' });
+    expect(box.closest('.canvas')).toBeNull();
+    expect(box.closest('.cvwrap')).not.toBeNull();
+  });
+
+  it('cancels a drag when another overlay is selected, and does not carry it over', async () => {
+    const project = sampleProject();
+    const o1 = defined(project.overlays[0]);
+    project.overlays.push({
+      ...o1,
+      id: 'o2',
+      layer: 1,
+      credit: 'Channel B',
+      frame: { x: 540, y: 1000, width: 480, height: 270 },
+    });
+    await openEditor(project);
+    act(() => {
+      thePlayer().seek(2);
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Overlay 1: Channel A clip, / }));
+    fireEvent.pointerDown(move(), { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(move(), { pointerId: 1, clientX: 110, clientY: 100 });
+    expect(frame('o1').x).toBe(90);
+    fireEvent.click(screen.getByRole('button', { name: /^Overlay 2: Channel B clip, / }));
+    expect(frame('o1')).toEqual(ABOVE_HEAD_SLOT);
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 200, clientY: 100 });
+    expect(frame('o1')).toEqual(ABOVE_HEAD_SLOT);
+    expect(frame('o2')).toEqual({ x: 540, y: 1000, width: 480, height: 270 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 200, clientY: 100 });
+    expect(undo()).toBeDisabled();
+  });
+
+  it('follows only the first pointer while two are down, as one undo step', async () => {
+    await withSelection();
+    fireEvent.pointerDown(move(), { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 110, clientY: 100 });
+    expect(frame().x).toBe(90);
+    const corner = screen.getByRole('button', { name: 'Resize selection, bottom right' });
+    fireEvent.pointerDown(corner, { pointerId: 2, clientX: 300, clientY: 300 });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 200, clientY: 300 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 200, clientY: 300 });
+    expect(frame()).toEqual({ x: 90, y: 120, width: 960, height: 540 });
+    // The drag flag is still set: Delete is ignored while the first finger is down.
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(thePlayer().setProject.mock.calls.at(-1)?.[0].overlays).toHaveLength(1);
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 120, clientY: 100 });
+    expect(frame().x).toBe(120);
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 120, clientY: 100 });
+    fireEvent.click(undo());
+    expect(frame()).toEqual(ABOVE_HEAD_SLOT);
+    expect(undo()).toBeDisabled();
   });
 });

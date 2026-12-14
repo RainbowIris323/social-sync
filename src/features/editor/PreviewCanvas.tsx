@@ -6,7 +6,7 @@ import './PreviewCanvas.css';
 /**
  * The live preview: a 9:16 canvas the player paints on. Its pixel size follows its size on screen
  * and the device's pixel ratio, and the player is attached again after each change, as its
- * contract asks. Over it sits the selection layer (`OverlaySelection`).
+ * contract asks. Over it sits the selection layer (`OverlaySelection`), beside the clipped canvas and not inside it, so that the handles of a box at the edge are not cut off.
  *
  * @returns The preview.
  */
@@ -42,8 +42,10 @@ export function PreviewCanvas(): JSX.Element {
   }, [player]);
 
   return (
-    <div className="canvas">
-      <canvas ref={canvasRef} role="img" aria-label="Preview, 1080 by 1920" />
+    <div className="cvwrap">
+      <div className="canvas">
+        <canvas ref={canvasRef} role="img" aria-label="Preview, 1080 by 1920" />
+      </div>
       <OverlaySelection canvasRef={canvasRef} />
     </div>
   );

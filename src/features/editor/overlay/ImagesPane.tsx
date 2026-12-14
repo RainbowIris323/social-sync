@@ -23,6 +23,32 @@ interface Shown {
   problems: readonly string[];
 }
 
+/**
+ * The most pixels an Openverse pick may have. Openverse hands over the original file, and a JPEG
+ * within the byte cap can still hold 80 to 200 million pixels: decoded whole on the page, that is
+ * hundreds of megabytes, enough to end a phone's web view. A Commons pick is a rendering at most
+ * 1920 pixels wide, so its result's size (the original's) is not judged.
+ */
+export const MAX_PICK_PIXELS = 50_000_000;
+
+/** What the pane says when an Openverse pick has more than {@link MAX_PICK_PIXELS}. */
+const TOO_LARGE = 'This image is too large to use. Pick a smaller one.';
+
+/**
+ * Tells whether a result is an Openverse image too large to pick. A size of 0 or a missing one is
+ * unknown, and allowed.
+ *
+ * @param result - The result pressed.
+ * @returns Whether it is refused.
+ */
+function tooLarge(result: ImageResult): boolean {
+  const { width, height } = result;
+  if (result.source !== 'openverse' || !(width > 0) || !(height > 0)) {
+    return false;
+  }
+  return width * height > MAX_PICK_PIXELS;
+}
+
 /** No results yet, the same array each render. */
 const NONE: readonly ImageResult[] = [];
 
@@ -56,7 +82,8 @@ function Thumbnail(props: { src: string | null; alt: string }): JSX.Element {
  * The "Images" pane: a search of Openverse and Wikimedia Commons through the core, made only when
  * Search (or Enter in the field) or More results is pressed, and the results as a grid of
  * buttons with their thumbnails and credits. Pressing one fetches the image, and the finished
- * media is handed over with the result's credit. A new search replaces the results when it
+ * media is handed over with the result's credit; an Openverse image of more than
+ * {@link MAX_PICK_PIXELS} is refused instead, without a fetch. A new search replaces the results when it
  * answers, and clears a refused pick; one that fails keeps them, with its sentence shown as a
  * refusal; an answer to an older search is dropped.
  *
@@ -143,6 +170,11 @@ export function ImagesPane(props: {
   };
 
   const pick = (result: ImageResult): void => {
+    if (tooLarge(result)) {
+      fetcher.dismiss();
+      setFailure(TOO_LARGE);
+      return;
+    }
     setFailure(null);
     fetcher.start(
       result.pick,

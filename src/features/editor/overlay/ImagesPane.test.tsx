@@ -9,7 +9,7 @@ import type { MediaEntry } from '../../../project/schema';
 import { EditorContext } from '../EditorContext';
 import type { EditorHandle } from '../useEditor';
 import type { MediaFetch } from '../useMediaFetch';
-import { ImagesPane } from './ImagesPane';
+import { ImagesPane, MAX_PICK_PIXELS } from './ImagesPane';
 
 /** A result from Wikimedia Commons. */
 const LAKE: ImageResult = {
@@ -263,6 +263,62 @@ describe('ImagesPane', () => {
     );
     fetch.start.mock.calls[0]?.[2]?.(PHOTO);
     expect(onFetched).toHaveBeenCalledExactlyOnceWith(PHOTO, 'Ann Lee · CC BY 2.0');
+  });
+
+  describe('a very large Openverse image', () => {
+    const TOO_LARGE = 'This image is too large to use. Pick a smaller one.';
+    /** An Openverse result of a given size. */
+    const sized = (id: string, width: number, height: number): ImageResult => ({
+      ...PIER,
+      id,
+      title: `Pier ${id}`,
+      width,
+      height,
+    });
+
+    it('is refused without being fetched, until another tile is pressed', async () => {
+      expect(MAX_PICK_PIXELS).toBe(50_000_000);
+      const huge = sized('big', 10_001, 5_000);
+      const fetch = fetcher();
+      renderPane(createMemorySources({ pages: [page([huge, LAKE])] }), fetch);
+      search('pier');
+      fireEvent.click(await screen.findByRole('button', { name: /^Pier big/ }));
+      expect(screen.getByRole('alert')).toHaveTextContent(TOO_LARGE);
+      expect(fetch.start).not.toHaveBeenCalled();
+      fireEvent.click(tile(LAKE));
+      expect(screen.queryByText(TOO_LARGE)).not.toBeInTheDocument();
+      expect(fetch.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('is refused until a new search is made', async () => {
+      const huge = sized('big', 20_000, 20_000);
+      const held = heldSources();
+      renderPane(held.sources);
+      search('pier');
+      await held.answer(page([huge]));
+      fireEvent.click(tile(huge));
+      expect(screen.getByRole('alert')).toHaveTextContent(TOO_LARGE);
+      search('lake');
+      await held.answer(page([LAKE]));
+      expect(tile(LAKE)).toBeInTheDocument();
+      expect(screen.queryByText(TOO_LARGE)).not.toBeInTheDocument();
+    });
+
+    it.each<[string, ImageResult]>([
+      ['at exactly the cap', sized('cap', 10_000, 5_000)],
+      ['of unknown width', sized('w0', 0, 900_000)],
+      ['of unknown height', sized('h0', 900_000, 0)],
+      ['from Commons, whose rendering is smaller', { ...LAKE, width: 40_000, height: 30_000 }],
+    ])('is fetched when %s', async (_, result) => {
+      const fetch = fetcher();
+      renderPane(createMemorySources({ pages: [page([result])] }), fetch);
+      search('pier');
+      fireEvent.click(
+        await screen.findByRole('button', { name: `${result.title}, ${result.credit}` }),
+      );
+      expect(fetch.start).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(TOO_LARGE)).not.toBeInTheDocument();
+    });
   });
 
   it('shows the fetch with Cancel and disables the grid, Search and More meanwhile', async () => {

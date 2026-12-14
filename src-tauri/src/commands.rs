@@ -5,6 +5,7 @@
 //! checked by the storage functions, and the only outside paths ever read are the ones in the
 //! grants registry, which only [`media_pick`] adds to.
 
+use crate::sources::{SearchPage, Sources};
 use crate::storage::media::{self, FinishedImport, Location, MediaStorage};
 use crate::storage::projects::{self, ProjectSummary};
 use crate::storage::{ErrorCode, StorageError};
@@ -386,6 +387,26 @@ pub async fn media_sweep(
     keep: Vec<String>,
 ) -> Result<(), StorageError> {
     media::sweep(state.root(), &project_id, &keep)
+}
+
+/// Searches Openverse and Wikimedia Commons for images: one page of results, `page` counting
+/// from 1. A service that could not answer is named in the page's `problems`.
+#[tauri::command]
+pub async fn image_search(
+    sources: State<'_, Sources>,
+    query: String,
+    page: u32,
+) -> Result<SearchPage, StorageError> {
+    sources.search(&query, page).await
+}
+
+/// Fetches a search result's thumbnail from the image services' hosts, as raw bytes.
+#[tauri::command]
+pub async fn image_thumbnail(
+    sources: State<'_, Sources>,
+    url: String,
+) -> Result<Response, StorageError> {
+    sources.thumbnail(&url).await.map(Response::new)
 }
 
 #[cfg(test)]

@@ -1,9 +1,12 @@
 //! Social Sync core: the Rust side of the Tauri app.
 
 mod commands;
-// Used by the image search and fetch commands, which the next tasks add.
+// The streaming download (`download`, `Sink`, `Cancel`, `Accept`, `Limits`), `FETCH_USER_AGENT`,
+// the image and video caps and `FileKind::extension` are used by the media fetch command, which
+// the next task adds.
 #[allow(dead_code)]
 mod net;
+mod sources;
 mod storage;
 
 use tauri::Manager;
@@ -29,6 +32,9 @@ pub fn run() {
             let root = app.path().app_data_dir()?;
             let picks = std::env::var(commands::AUTOMATION_PICKS_VAR).ok();
             app.manage(commands::StorageState::new(root, picks.as_deref()));
+            let origin = std::env::var(net::AUTOMATION_ORIGIN_VAR).ok();
+            let config = net::NetConfig::new(origin.as_deref());
+            app.manage(sources::Sources::new(config)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -47,6 +53,8 @@ pub fn run() {
             commands::media_locate,
             commands::media_read,
             commands::media_sweep,
+            commands::image_search,
+            commands::image_thumbnail,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

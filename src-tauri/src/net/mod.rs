@@ -12,6 +12,8 @@
 pub mod address;
 pub mod download;
 pub mod sniff;
+#[cfg(test)]
+pub(crate) mod testing;
 
 use crate::storage::{ErrorCode, Result, StorageError};
 use address::{PublicResolver, is_public};

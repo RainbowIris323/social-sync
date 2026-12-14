@@ -303,8 +303,8 @@ export function ProjectsHome({ storage }: { storage: Storage }): JSX.Element {
             <EmptyArt />
             <h2>Make your first short</h2>
             <p>
-              Start with a clip of you talking or a screen recording. Clips, titles, captions and
-              music come after.
+              Start with a clip of you talking or a screen recording. Clips, titles and text come
+              after.
             </p>
             <div className="acts">
               <button

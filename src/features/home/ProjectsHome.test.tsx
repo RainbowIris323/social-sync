@@ -131,6 +131,12 @@ describe('ProjectsHome', () => {
   it('shows "Make your first short" with both buttons when there are no projects', async () => {
     render(<ProjectsHome storage={createMemoryStorage({ urlFor })} />);
     expect(await screen.findByText('Make your first short')).toBeInTheDocument();
+    // Only what this version can add: captions and music come in a later milestone.
+    expect(
+      screen.getByText(
+        'Start with a clip of you talking or a screen recording. Clips, titles and text come after.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New short from a video' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Use a screen recording' })).toBeEnabled();
     expect(screen.queryByRole('list', { name: 'Projects' })).not.toBeInTheDocument();

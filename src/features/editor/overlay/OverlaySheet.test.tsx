@@ -458,6 +458,20 @@ describe('OverlaySheet: adding', () => {
     expect(poster.overlays.map((o) => o.id)).toEqual(['o1']);
   });
 
+  it('says that a video overlay plays without its sound', async () => {
+    const sheet = await openSheet(3);
+    fireEvent.click(within(sheet).getByRole('button', { name: /clip\.mp4/ }));
+    expect(
+      await within(sheet).findByText('Overlay clips play without their sound.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of sound for an image', async () => {
+    const sheet = await openSheet(3);
+    await choose(sheet);
+    expect(within(sheet).queryByText(/without their sound/)).not.toBeInTheDocument();
+  });
+
   it('has no part to use for an image', async () => {
     const sheet = await openSheet(3);
     await choose(sheet);

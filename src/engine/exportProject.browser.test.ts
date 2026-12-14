@@ -57,6 +57,14 @@ const FIXTURES: Readonly<Record<string, Omit<MediaEntry, 'id' | 'storage'>>> = {
     rotation: 0,
     hasAudio: true,
   },
+  'music-long.mp3': {
+    kind: 'audio',
+    name: 'music-long.mp3',
+    durationSeconds: 200,
+    codedSize: { width: 1, height: 1 },
+    rotation: 0,
+    hasAudio: true,
+  },
   'card.png': {
     kind: 'image',
     name: 'card.png',
@@ -789,6 +797,24 @@ describe('exportProject', () => {
     // Without the music, there is no 880 Hz.
     const alone = await run(project([clip('long.mp4', 1, 3)]));
     expect(await toneLevel(alone.file, 0.5, 1.5, 880)).toBeLessThan(0.003);
+  });
+
+  it('takes music from 150 s into a 200 s MP3', async () => {
+    // music-long.mp3's pitch is 100 Hz higher every 10 s: 1700 Hz from 150 s to 160 s.
+    const music: MusicItem = {
+      id: 'u1',
+      mediaId: 'music-long.mp3',
+      start: 0,
+      end: 1,
+      sourceStart: 150,
+      credit: '',
+      fadeIn: 0,
+      fadeOut: 0,
+    };
+    const p = project([clip('bands.mp4', 0, 1)], [], [], [music]);
+    const result = await run({ ...p, mix: { ...p.mix, music: 1, duck: false } });
+    expect(await audioPeak(result.file, 0.1, 0.9)).toBeGreaterThan(0.15);
+    expect(Math.abs((await toneHz(result.file, 0.1, 0.9)) - 1700)).toBeLessThan(30);
   });
 
   it("mixes an unmuted video overlay's sound, and not a muted one's", async () => {

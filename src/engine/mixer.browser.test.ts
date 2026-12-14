@@ -6,6 +6,7 @@ import type { MixSettings } from '../project/schema';
 import { defined } from '../project/testHelpers';
 import { openMediaInput } from './mediaSource';
 import { createMixer, MIX_BLOCK_FRAMES, type Mixer } from './mixer';
+import { START_TIMEOUT_SECONDS } from './previewAudio';
 import { probeAudio } from './probe';
 
 /** The mix's sample rate. */
@@ -296,6 +297,58 @@ describe('createMixer', () => {
     expect(first.findIndex((value, i) => value !== second[i])).toBe(-1);
   });
 
+  it('starts 150 s into a 200 s MP3 in time, with the samples a mix from 0 has there', async () => {
+    // music-long.mp3: 200 s, its pitch 100 Hz higher every 10 s, with an ID3 tag and cover art.
+    const parts = [part('music', 'music', 0, 200)];
+    const from = 150 * RATE;
+    const opened = performance.now();
+    const late = createMixer({
+      parts,
+      tracks: new Map([['music', await fixtureTrack('music-long.mp3')]]),
+      settings: FLAT,
+      totalFrames: 200 * RATE,
+      fromFrame: from,
+    });
+    const first = defined(await late.next());
+    const firstBlockMs = performance.now() - opened;
+    // As the preview's start must schedule its first block within START_TIMEOUT_SECONDS.
+    expect(firstBlockMs).toBeLessThan(START_TIMEOUT_SECONDS * 1000);
+    const lateLeft: number[] = [...first[0]];
+    while (lateLeft.length < RATE / 2) {
+      lateLeft.push(...defined(await late.next())[0]);
+    }
+    await late.close();
+
+    const whole = createMixer({
+      parts,
+      tracks: new Map([['music', await fixtureTrack('music-long.mp3')]]),
+      settings: FLAT,
+      totalFrames: 200 * RATE,
+    });
+    const wholeLeft: number[] = [];
+    try {
+      while (whole.position < from + lateLeft.length) {
+        const at = whole.position;
+        const [left] = defined(await whole.next());
+        left.forEach((value, i) => {
+          if (at + i >= from) {
+            wholeLeft.push(value);
+          }
+        });
+      }
+    } finally {
+      await whole.close();
+    }
+    let worst = 0;
+    for (let i = 1024; i < lateLeft.length; i++) {
+      worst = Math.max(worst, Math.abs((lateLeft[i] ?? 0) - (wholeLeft[i] ?? 0)));
+    }
+    expect(worst).toBeLessThanOrEqual(1e-4);
+    // 1700 Hz from 150 s: 1700 rising and 1700 falling crossings a second.
+    const half = Float32Array.from(lateLeft.slice(0, RATE / 2));
+    expect(Math.abs(zeroCrossings(half) - 1700)).toBeLessThanOrEqual(6);
+  });
+
   it('mixes a media without a track as silence', async () => {
     const [left] = await drain(
       createMixer({
@@ -324,6 +377,14 @@ describe('probeAudio', () => {
       audioDecodable: true,
     });
     expect(Math.abs(probe.durationSeconds - 2)).toBeLessThanOrEqual(0.1);
+  });
+
+  it('reads the length of a 200 s MP3 with an ID3 tag and cover art', async () => {
+    const input = openMediaInput(await simAccess('music-long.mp3'));
+    inputs.push(input);
+    const probe = await probeAudio(input);
+    expect(probe).toMatchObject({ kind: 'audio', hasAudio: true, audioCodec: 'mp3' });
+    expect(Math.abs(probe.durationSeconds - 200)).toBeLessThanOrEqual(0.1);
   });
 
   it('says a file without a sound track has no sound', async () => {

@@ -5,6 +5,8 @@
 //! checked by the storage functions, and the only outside paths ever read are the ones in the
 //! grants registry, which only [`media_pick`] adds to.
 
+use crate::fetch::{self, FetchProgress, FetchState, FetchedMedia};
+use crate::sources::{FetchFrom, SearchPage, Sources};
 use crate::storage::media::{self, FinishedImport, Location, MediaStorage};
 use crate::storage::projects::{self, ProjectSummary};
 use crate::storage::{ErrorCode, StorageError};
@@ -13,7 +15,7 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, Runtime, State};
 
 /// Static facts about the running app, shown on the main screen.
@@ -388,9 +390,97 @@ pub async fn media_sweep(
     media::sweep(state.root(), &project_id, &keep)
 }
 
+/// Searches Openverse and Wikimedia Commons for images: one page of results, `page` counting
+/// from 1. A service that could not answer is named in the page's `problems`.
+#[tauri::command]
+pub async fn image_search(
+    sources: State<'_, Sources>,
+    query: String,
+    page: u32,
+) -> Result<SearchPage, StorageError> {
+    sources.search(&query, page).await
+}
+
+/// Fetches a search result's thumbnail from the image services' hosts, as raw bytes.
+#[tauri::command]
+pub async fn image_thumbnail(
+    sources: State<'_, Sources>,
+    url: String,
+) -> Result<Response, StorageError> {
+    sources.thumbnail(&url).await.map(Response::new)
+}
+
+/// The automation origin the core accepted at start, as `http://127.0.0.1:<port>` with nothing
+/// after it, or `None` in ordinary use. It lets the link pane take a link to the local stand-in
+/// server that a script driving the built app starts; the core still checks every link itself.
+#[tauri::command]
+pub fn automation_origin(sources: State<'_, Sources>) -> Option<String> {
+    origin_of(&sources)
+}
+
+/// The automation origin in `sources`' configuration, as [`automation_origin`] reports it.
+fn origin_of(sources: &Sources) -> Option<String> {
+    sources
+        .config()
+        .automation_origin
+        .as_ref()
+        .map(|origin| origin.origin().ascii_serialization())
+}
+
+/// Fetches a file from a link, an Openverse result or a Wikimedia Commons file into the project's
+/// media folder as `<mediaId>.<ext>` (see [`fetch::run`]), sending progress to `on_progress`.
+#[tauri::command]
+pub async fn media_fetch(
+    state: State<'_, StorageState>,
+    sources: State<'_, Sources>,
+    fetches: State<'_, FetchState>,
+    project_id: String,
+    media_id: String,
+    from: FetchFrom,
+    on_progress: Channel<FetchProgress>,
+) -> Result<FetchedMedia, StorageError> {
+    // The page may have gone; the fetch goes on and ends as it would.
+    let report = |progress: FetchProgress| {
+        let _ = on_progress.send(progress);
+    };
+    fetch::run(
+        state.root(),
+        &sources,
+        &fetches,
+        &project_id,
+        &media_id,
+        &from,
+        &report,
+    )
+    .await
+}
+
+/// Cancels a fetch in progress, which then removes its partial file. Cancelling a fetch that is
+/// not running is not an error.
+#[tauri::command]
+pub async fn media_fetch_cancel(
+    fetches: State<'_, FetchState>,
+    project_id: String,
+    media_id: String,
+) -> Result<(), StorageError> {
+    fetches.cancel(&project_id, &media_id)
+}
+
+/// Removes one stored file, `<mediaId>.<ext>`, from the project's media folder. Removing a file
+/// that is not there is not an error.
+#[tauri::command]
+pub async fn media_discard(
+    state: State<'_, StorageState>,
+    project_id: String,
+    file: String,
+) -> Result<(), StorageError> {
+    media::discard(state.root(), &project_id, &file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::NetConfig;
 
     #[test]
     fn app_info_reports_package_version() {
@@ -424,5 +514,18 @@ mod tests {
         assert_eq!(state.next_automation_pick(), Some(None));
         let manual = StorageState::new(PathBuf::from("root"), None);
         assert_eq!(manual.next_automation_pick(), None);
+    }
+
+    #[test]
+    fn the_automation_origin_is_reported_only_when_it_was_accepted() {
+        let sources = |value: Option<&str>| Sources::new(NetConfig::new(value)).unwrap();
+        assert_eq!(
+            origin_of(&sources(Some("http://127.0.0.1:8123"))),
+            Some("http://127.0.0.1:8123".to_string())
+        );
+        assert_eq!(origin_of(&sources(None)), None);
+        // A value the core did not accept is not reported either.
+        assert_eq!(origin_of(&sources(Some("http://localhost:8123"))), None);
+        assert_eq!(origin_of(&sources(Some("http://127.0.0.1:8123/x"))), None);
     }
 }

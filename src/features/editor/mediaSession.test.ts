@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { loadImageLayer } from '../../engine/probe';
+import { createMemorySources } from '../../platform/memorySources';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { sampleProject, sampleProjectWithMusic } from '../../project/sampleProject';
 import { defined } from '../../project/testHelpers';
@@ -68,7 +69,14 @@ describe('resolveMedia', () => {
     const storage = createMemoryStorage({ urlFor });
     storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
     await storage.saveProject('p1', sampleProject());
-    render(createElement(EditorScreen, { projectId: 'p1', storage, platform: 'windows' }));
+    render(
+      createElement(EditorScreen, {
+        projectId: 'p1',
+        storage,
+        sources: createMemorySources(),
+        platform: 'windows',
+      }),
+    );
     expect(await screen.findByText('Missing file: talk.mp4')).toBeInTheDocument();
     expect(screen.queryByText('Missing file: clip.mp4')).not.toBeInTheDocument();
   });
@@ -92,7 +100,14 @@ describe('resolveMedia', () => {
     // The image is used, so opening the project keeps it.
     project.overlays.push({ ...defined(project.overlays[0]), id: 'o2', mediaId: 'm3', layer: 1 });
     await storage.saveProject('p1', project);
-    render(createElement(EditorScreen, { projectId: 'p1', storage, platform: 'windows' }));
+    render(
+      createElement(EditorScreen, {
+        projectId: 'p1',
+        storage,
+        sources: createMemorySources(),
+        platform: 'windows',
+      }),
+    );
     expect(
       await screen.findByText("Can't read card.png: The image is damaged."),
     ).toBeInTheDocument();

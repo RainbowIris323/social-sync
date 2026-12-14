@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { createMemoryStorage } from '../../platform/memoryStorage';
+import { createMemorySources } from '../../platform/memorySources';
 import { sampleProject } from '../../project/sampleProject';
 import type { MediaEntry } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
@@ -70,7 +71,14 @@ async function openEditor(): Promise<void> {
     end: 5,
   });
   await storage.saveProject('p1', project);
-  render(<EditorScreen projectId="p1" storage={storage} platform="ios" />);
+  render(
+    <EditorScreen
+      projectId="p1"
+      storage={storage}
+      sources={createMemorySources()}
+      platform="ios"
+    />,
+  );
   await screen.findByRole('group', { name: 'Timeline' });
 }
 

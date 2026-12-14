@@ -7,7 +7,14 @@ import {
   probeImage,
   probeVideo,
 } from '../../engine/probe';
-import type { ImportedFile, PickAccept, Storage } from '../../platform/storage';
+import type { FetchFrom } from '../../platform/sources';
+import {
+  abortError,
+  type FetchedFile,
+  type ImportedFile,
+  type PickAccept,
+  type Storage,
+} from '../../platform/storage';
 import { type MediaEntry, newId } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 
@@ -56,7 +63,7 @@ function wrongKind(accept: PickAccept, kind: MediaProbe['kind']): string | null 
 }
 
 /**
- * Tells whether a failure is a cancelled copy.
+ * Tells whether a failure is a cancelled copy or fetch.
  *
  * @param error - The failure.
  * @returns `true` for a `DOMException` named `AbortError`.
@@ -66,15 +73,16 @@ function isAbort(error: unknown): boolean {
 }
 
 /**
- * Brings a video, an image or a music file into a project. In `copy` mode (phones) the chosen `File` is probed
- * first and checked with `checkImportable`, and only then copied in, so a refused file is never
- * copied. In `link` mode (desktop) the file is picked through storage, then probed where it is.
- * A file is an image when its MIME type starts with `image/` (copy mode) or its extension is
- * `png`, `jpg`, `jpeg` or `webp` (link mode); anything else is probed as a video. With `accept`
- * `audio` the file is probed as a sound file and judged as music.
+ * Brings a video, an image or a music file into a project. A given `File` (one chosen in copy mode,
+ * or pasted or dropped in either mode) is probed first and checked with `checkImportable`, and
+ * only then copied in, so a refused file is never copied. Without one, in `link` mode (desktop)
+ * the file is picked through storage, then probed where it is; in `copy` mode there is nothing
+ * to import. A file is an image when its MIME type starts with `image/` (a given file) or its
+ * extension is `png`, `jpg`, `jpeg` or `webp` (a picked file); anything else is probed as a
+ * video. With `accept` `audio` the file is probed as a sound file and judged as music.
  *
  * @param args - The storage, the project, the media's role (`base` for the Video row, `music` for the Music row), what to
- *   accept, the chosen file in copy mode, and copy progress and cancellation.
+ *   accept, the given file, and copy progress and cancellation.
  * @returns The media entry, with a new id and its warnings; the refusal or failure as a sentence;
  *   or `cancelled` when nothing was chosen or the copy was cancelled.
  */
@@ -104,10 +112,8 @@ export async function importMedia(args: {
     let probe: MediaProbe;
     let imported: ImportedFile;
     let verdict: ReturnType<typeof judge>;
-    if (storage.mode === 'copy') {
-      if (!file) {
-        return { ok: 'cancelled' };
-      }
+    if (file) {
+      // A given file is copied in whatever the mode: a pasted or dropped one has no path to link to.
       probe =
         accept !== 'audio' && file.type.startsWith('image/')
           ? await probeImage(file)
@@ -120,6 +126,8 @@ export async function importMedia(args: {
         ...(onProgress && { onProgress }),
         ...(signal && { signal }),
       });
+    } else if (storage.mode === 'copy') {
+      return { ok: 'cancelled' };
     } else {
       const picked = await storage.pickMedia(accept);
       if (!picked) {
@@ -157,6 +165,91 @@ export async function importMedia(args: {
   } catch (error) {
     return isAbort(error) ? { ok: 'cancelled' } : { ok: false, message: messageOf(error) };
   }
+}
+
+/**
+ * Brings a file fetched from another site into a project as an overlay: the Rust core fetches it
+ * into the media folder (and decides from its bytes whether it is an image or a video), then it is
+ * probed where it is and checked with `checkImportable`, as a picked file is. A refused file, one
+ * whose probe fails, and one whose fetch is cancelled after it was stored are discarded; a failure
+ * to discard is not reported over the refusal.
+ *
+ * @param args - The storage, the project, where to fetch from, the link and credit line to keep
+ *   on the entry, and fetch progress and cancellation.
+ * @returns The media entry, with a new id, the fetched name and its warnings; the refusal or
+ *   failure as a sentence; or `cancelled` when the signal aborted.
+ */
+export async function importFetched(args: {
+  storage: Storage;
+  projectId: string;
+  from: FetchFrom;
+  extra?: { sourceUrl?: string; attribution?: string };
+  onProgress?: (fraction: number | null) => void;
+  signal?: AbortSignal;
+}): Promise<ImportOutcome> {
+  const { storage, projectId, from, extra, onProgress, signal } = args;
+  const mediaId = newId();
+  let fetched: FetchedFile | null = null;
+  try {
+    fetched = await storage.fetchMedia(projectId, mediaId, from, {
+      ...(onProgress && { onProgress }),
+      ...(signal && { signal }),
+    });
+    const access = await storage.accessMedia(projectId, fetched.storage);
+    if (!access) {
+      await discardQuietly(storage, projectId, fetched);
+      return { ok: false, message: `The file ${fetched.name} cannot be opened.` };
+    }
+    const probe =
+      fetched.kind === 'image'
+        ? await probeImage(await readMediaBlob(access))
+        : await probeInput(openMediaInput(access), false);
+    if (signal?.aborted) {
+      throw abortError();
+    }
+    const verdict = checkImportable(probe, 'overlay');
+    if (!verdict.ok) {
+      await discardQuietly(storage, projectId, fetched);
+      return { ok: false, message: verdict.message };
+    }
+    return {
+      ok: true,
+      media: {
+        id: mediaId,
+        kind: probe.kind,
+        name: fetched.name,
+        durationSeconds: probe.durationSeconds,
+        codedSize: probe.codedSize,
+        rotation: probe.rotation,
+        hasAudio: probe.hasAudio,
+        storage: fetched.storage,
+        ...(extra?.sourceUrl !== undefined && { sourceUrl: extra.sourceUrl }),
+        ...(extra?.attribution !== undefined && { attribution: extra.attribution }),
+      },
+      warnings: verdict.warnings,
+    };
+  } catch (error) {
+    if (fetched) {
+      await discardQuietly(storage, projectId, fetched);
+    }
+    return isAbort(error) ? { ok: 'cancelled' } : { ok: false, message: messageOf(error) };
+  }
+}
+
+/**
+ * Removes a fetched file that will not be used. Its own failure is not reported: the person is
+ * told why the import failed, not about the tidy-up.
+ *
+ * @param storage - The storage.
+ * @param projectId - The project.
+ * @param fetched - The fetched file.
+ */
+async function discardQuietly(
+  storage: Storage,
+  projectId: string,
+  fetched: FetchedFile,
+): Promise<void> {
+  await storage.discardMedia(projectId, fetched.storage).catch(() => undefined);
 }
 
 /** Warnings from creating a project, kept until its editor first opens. */

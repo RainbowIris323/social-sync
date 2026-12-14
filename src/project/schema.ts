@@ -51,6 +51,8 @@ const mediaSchema = z.object({
   hasAudio: z.boolean(),
   storage: storageSchema,
   sourceUrl: z.string().optional(),
+  // The full credit line for the description, for an image from an image search.
+  attribution: z.string().optional(),
 });
 
 const reframeSchema = z.discriminatedUnion('mode', [
@@ -201,7 +203,8 @@ export type NormRect = z.infer<typeof normRectSchema>;
 export type MediaStorage = z.infer<typeof storageSchema>;
 /**
  * A video, image or audio file the project uses. `durationSeconds` is 0 for images; `sourceUrl` is
- * reserved for link-sourced media. An audio entry has `codedSize` 1 by 1, `rotation` 0 and `hasAudio` true.
+ * the link a fetched file came from, and `attribution` the full credit line of an image from an
+ * image search, which the description uses. An audio entry has `codedSize` 1 by 1, `rotation` 0 and `hasAudio` true.
  */
 export type MediaEntry = z.infer<typeof mediaSchema>;
 /** How a clip is fitted to the canvas. */

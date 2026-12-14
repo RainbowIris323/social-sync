@@ -42,6 +42,15 @@ pub enum ErrorCode {
     NoSpace,
     /// Any other file-system failure.
     Io,
+    /// A link or a fetched file the app will not take: not https, a private address, too many
+    /// redirects, not an image or video, or too large.
+    Refused,
+    /// The site could not be reached, or answered with an error.
+    Network,
+    /// The site asked the app to slow down.
+    Busy,
+    /// The person cancelled the fetch.
+    Cancelled,
 }
 
 /// A storage failure, serialised to the interface as `{ code, message }`.
@@ -51,6 +60,10 @@ pub struct StorageError {
     pub code: ErrorCode,
     /// A sentence a person can read.
     pub message: String,
+    /// For a `busy` site, the seconds it asked the app to wait, when it said; `None` for every
+    /// other error. Kept in the core, so the interface still sees only `{ code, message }`.
+    #[serde(skip)]
+    pub retry_after_seconds: Option<u64>,
 }
 
 impl StorageError {
@@ -59,6 +72,15 @@ impl StorageError {
         Self {
             code,
             message: message.into(),
+            retry_after_seconds: None,
+        }
+    }
+
+    /// Returns the error with the wait a busy site asked for.
+    pub fn with_retry_after(self, seconds: Option<u64>) -> Self {
+        Self {
+            retry_after_seconds: seconds,
+            ..self
         }
     }
 
@@ -241,5 +263,15 @@ mod tests {
         let error = StorageError::new(ErrorCode::BadOffset, "m");
         let json = serde_json::to_string(&error).unwrap();
         assert_eq!(json, r#"{"code":"bad-offset","message":"m"}"#);
+    }
+
+    #[test]
+    fn the_wait_a_busy_site_asked_for_stays_in_the_core() {
+        let error = StorageError::new(ErrorCode::Busy, "m");
+        assert_eq!(error.retry_after_seconds, None);
+        let error = error.with_retry_after(Some(120));
+        assert_eq!(error.retry_after_seconds, Some(120));
+        let json = serde_json::to_string(&error).unwrap();
+        assert_eq!(json, r#"{"code":"busy","message":"m"}"#);
     }
 }

@@ -17,6 +17,14 @@ export interface MediaImport {
   problem: string | null;
   /** Chooses a file and imports it; one press at a time. */
   start: () => void;
+  /**
+   * Imports a file the person pasted or dropped; ignored while another import runs (or a chooser
+   * is open), and after the component using the hook has gone.
+   *
+   * @param file - The file.
+   * @returns Whether the import started; `false` when it was ignored.
+   */
+  importFile: (file: File) => boolean;
   /** Stops the copy in progress. */
   cancel: () => void;
   /** Hides the refusal. */
@@ -25,10 +33,10 @@ export interface MediaImport {
 
 /**
  * The editor's import flow, shared by "Add video", the overlay sheet and the music sheet: choose a file (inside the
- * press, as iOS requires, in copy mode), import it into this project, and hand the finished media
- * over. A refusal is kept for the caller to show. Two quick presses open one chooser. When the
- * component using it goes away, a copy in progress is aborted and an answer that comes after
- * that adds nothing.
+ * press, as iOS requires, in copy mode), or take one pasted or dropped, import it into this
+ * project, and hand the finished media over. A refusal is kept for the caller to show. Two quick
+ * presses open one chooser. When the component using it goes away, a copy in progress is aborted
+ * and an answer that comes after that adds nothing.
  *
  * @param options - The media's role and what to accept, and what to do with a finished import
  *   (it is not called after the component has gone, or after Cancel).
@@ -70,7 +78,8 @@ export function useMediaImport(options: {
       setProblem(null);
       const what =
         file && accept !== 'audio' ? (file.type.startsWith('image/') ? 'image' : 'video') : 'file';
-      setImporting({ fraction: copying ? 0 : null, what });
+      // A given file is copied, whatever the mode; a link-mode pick is not.
+      setImporting({ fraction: file ? 0 : null, what });
       try {
         const outcome = await importMedia({
           storage,
@@ -102,7 +111,7 @@ export function useMediaImport(options: {
         setImporting(null);
       }
     },
-    [storage, projectId, copying, role, accept],
+    [storage, projectId, role, accept],
   );
 
   return useMemo<MediaImport>(
@@ -126,6 +135,14 @@ export function useMediaImport(options: {
         } else {
           void add();
         }
+      },
+      importFile: (file) => {
+        if (busy.current || gone.current) {
+          return false;
+        }
+        busy.current = true;
+        void add(file);
+        return true;
       },
       cancel: () => {
         abort.current?.abort();

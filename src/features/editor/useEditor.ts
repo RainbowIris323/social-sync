@@ -10,6 +10,7 @@ import {
   type PreviewSource,
 } from '../../engine/previewPlayer';
 import { recordError } from '../../platform/errorLog';
+import type { MediaSources } from '../../platform/sources';
 import type { Storage } from '../../platform/storage';
 import type { ClipRef } from '../../project/edits';
 import {
@@ -32,6 +33,7 @@ import {
 } from './mediaSession';
 import type { ToastMessage } from './Toast';
 import { type SaveState, useAutosave } from './useAutosave';
+import { CLOSE_FIRST, useHeldFile } from './useIncomingFiles';
 
 /** The editor's sheets: the tool sheets, the clip panel and the export sheet. */
 export type SheetId = 'reframe' | 'overlay' | 'text' | 'clip' | 'music' | 'volume' | 'export';
@@ -98,6 +100,24 @@ export interface EditorHandle {
    * @param undoable - Whether the toast offers Undo; `false` by default.
    */
   toast: (message: string, undoable?: boolean) => void;
+  /**
+   * Takes a pasted or dropped image or video: holds it as `incoming` and opens the overlay sheet
+   * to add it (clearing an overlay's selection first, so that the sheet does not open to edit
+   * it). While another sheet is open the file is not held, and the toast asks to close it first.
+   * The overlay sheet, when editing, refuses a file it takes in the same way.
+   *
+   * @param file - The file.
+   */
+  receiveFile: (file: File) => void;
+  /** A pasted or dropped file waiting for the overlay sheet, or `null`. */
+  incoming: File | null;
+  /**
+   * Hands the waiting file over once; it is dropped as well when a sheet other than the overlay
+   * sheet is opened or the sheet closes.
+   *
+   * @returns The file, or `null` when there is none (it was taken already).
+   */
+  takeIncoming: () => File | null;
   /** The toast's current message, for `EditorScreen` to show; `null` before the first. */
   toastMessage: ToastMessage | null;
   /** Hides the toast, keeping its text while it fades. */
@@ -106,6 +126,8 @@ export interface EditorHandle {
   saveState: SaveState;
   /** Where the project and its media are kept. */
   storage: Storage;
+  /** Where images are searched for. */
+  sources: MediaSources;
   /** The platform from `getAppInfo`, for example `windows` or `ios`. */
   platform: string;
 }
@@ -145,10 +167,12 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
  * in the diagnostics log), drops media nothing uses (not an undo step) and sweeps their stored files, finds each media file (again for media added later),
  * creates the preview player (with the mixed sound, where the web view has Web Audio and an
  * `AudioDecoder`) and keeps it in step, shows a problem with the preview's sound in the toast,
- * saves as it is edited, and renders the poster again when the editor closes.
+ * holds a pasted or dropped file for the overlay sheet, saves as it is edited, and renders the
+ * poster again when the editor closes.
  *
  * @param projectId - The project.
  * @param storage - Where it is kept.
+ * @param sources - Where images are searched for, handed to the editor's components.
  * @param platform - The platform from `getAppInfo`; `unknown` by default.
  * @returns `loading`, `failed` with a sentence (such as the newer-version message), or the
  *   editor handle.
@@ -156,6 +180,7 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
 export function useEditor(
   projectId: string,
   storage: Storage,
+  sources: MediaSources,
   platform = 'unknown',
 ):
   | { status: 'loading' }
@@ -285,7 +310,7 @@ export function useEditor(
       player.setProject(project);
     }
   }, [player, project]);
-  const sources = useMemo(() => {
+  const previewSources = useMemo(() => {
     const result = new Map<string, PreviewSource>();
     for (const [id, status] of media) {
       if (status.state === 'ready' && status.source !== null) {
@@ -299,7 +324,7 @@ export function useEditor(
     if (!player) {
       return;
     }
-    player.setSources(sources);
+    player.setSources(previewSources);
     player.setAccess(access);
     // Release the images the player no longer has.
     for (const [id, status] of shown.current) {
@@ -308,7 +333,7 @@ export function useEditor(
       }
     }
     shown.current = media;
-  }, [player, sources, access, media]);
+  }, [player, previewSources, access, media]);
 
   // When the editor closes: release the images and render the poster again.
   useEffect(() => {
@@ -372,6 +397,8 @@ export function useEditor(
     });
   }, [refreshAsked, storage]);
 
+  const { held: incoming, hold, take: takeIncoming } = useHeldFile();
+
   const openSheet = useCallback(
     (next: SheetId | null): void => {
       if (next !== null && next !== 'volume') {
@@ -380,9 +407,12 @@ export function useEditor(
       if (sheet !== null && sheet !== next) {
         dispatch({ type: 'gestureCancel' });
       }
+      if (next !== 'overlay') {
+        hold(null);
+      }
       setSheet(next);
     },
-    [player, sheet],
+    [player, sheet, hold],
   );
 
   const toast = useCallback((message: string, undoable = false): void => {
@@ -391,6 +421,22 @@ export function useEditor(
   const hideToast = useCallback((): void => {
     setToastMessage((previous) => previous && { ...previous, on: false });
   }, []);
+
+  const receiveFile = useCallback(
+    (file: File): void => {
+      if (sheet !== null && sheet !== 'overlay') {
+        toast(CLOSE_FIRST);
+        return;
+      }
+      hold(file);
+      if (sheet === null) {
+        // Opened to add: an overlay selected on the timeline would open it to edit.
+        setSelected((before) => (before?.track === 'overlay' ? null : before));
+        openSheet('overlay');
+      }
+    },
+    [sheet, toast, hold, openSheet],
+  );
 
   // A problem with the preview's sound is told in the toast (and kept in the diagnostics log).
   useEffect(() => {
@@ -426,10 +472,14 @@ export function useEditor(
     sheet,
     openSheet,
     toast,
+    receiveFile,
+    incoming,
+    takeIncoming,
     toastMessage,
     hideToast,
     saveState,
     storage,
+    sources,
     platform,
   };
 }

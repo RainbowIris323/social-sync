@@ -1,5 +1,6 @@
 import { type JSX, useCallback, useEffect, useRef } from 'react';
 import { IMPORT_WARNING_TEXT } from '../../engine/probe';
+import type { MediaSources } from '../../platform/sources';
 import type { Storage } from '../../platform/storage';
 import { Icon } from '../common/Icon';
 import { AddVideoProvider, AddVideoStatus } from './AddVideo';
@@ -15,6 +16,7 @@ import { Toast } from './Toast';
 import { ToolBar } from './ToolBar';
 import { Transport } from './Transport';
 import { useEditor } from './useEditor';
+import { useIncomingFiles } from './useIncomingFiles';
 import { useShortcuts } from './useShortcuts';
 import { useWideLayout } from './useWideLayout';
 import type { SaveState } from './useAutosave';
@@ -29,7 +31,8 @@ const SAVE_TEXT: Readonly<Record<SaveState, string>> = {
 
 /**
  * The editor once the project is open: the top bar, the preview, the transport, the timeline,
- * the tool bar (the rail from 900 px), the sheets and the toast.
+ * the tool bar (the rail from 900 px), the sheets and the toast. An image or video pasted or
+ * dropped anywhere on it starts an overlay.
  *
  * @returns The editor.
  */
@@ -37,6 +40,7 @@ function EditorView(): JSX.Element {
   const editor = useEditorContext();
   const { project, sheet, openSheet, dispatch, toast } = editor;
   useShortcuts();
+  useIncomingFiles(editor.receiveFile, toast);
   const { wide, measure } = useWideLayout();
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
   /** Whether a tap on the scrim closes the open sheet, as the sheet chose (see `ScrimChoice`). */
@@ -150,15 +154,17 @@ function EditorView(): JSX.Element {
  * The editor screen at `#/project/<id>`: it opens the project, and shows the editor, or why the
  * project cannot be opened with a way back to the projects.
  *
- * @param props - The project's id, the storage it is kept in, and the platform.
+ * @param props - The project's id, the storage it is kept in, where images are searched for, and
+ *   the platform.
  * @returns The screen.
  */
 export function EditorScreen(props: {
   projectId: string;
   storage: Storage;
+  sources: MediaSources;
   platform: string;
 }): JSX.Element {
-  const editor = useEditor(props.projectId, props.storage, props.platform);
+  const editor = useEditor(props.projectId, props.storage, props.sources, props.platform);
   if (editor.status === 'loading') {
     return <div className="view ed-msg" aria-busy="true" aria-label="Opening the project" />;
   }

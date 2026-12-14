@@ -37,7 +37,8 @@ export function EmptyArt(): JSX.Element {
  * with OK. Each uses the mockup's progress card (`.gen`).
  *
  * @param props - The import's progress (`fraction` is `null` when it is not known), what it
- *   copies (a video unless said), whether it copies, the refusal, and what Cancel and OK do.
+ *   copies (a video unless said), whether it copies, the card's words when they are not about
+ *   copying or opening, the refusal, and what Cancel and OK do.
  * @returns The cards, or nothing.
  */
 export function ImportStatus(props: {
@@ -45,11 +46,14 @@ export function ImportStatus(props: {
   /** What is being copied, for the card's words; `video` by default. */
   what?: 'video' | 'image' | 'file';
   copying: boolean;
+  /** The card's words, and the progress bar's name, in place of "Copying your video" and the like. */
+  doing?: string;
   problem: string | null;
   onCancel: () => void;
   onDismiss: () => void;
 }): JSX.Element {
-  const { importing, what = 'video', copying, problem, onCancel, onDismiss } = props;
+  const { importing, what = 'video', copying, doing, problem, onCancel, onDismiss } = props;
+  const words = doing ?? (copying ? `Copying your ${what}` : `Opening your ${what}`);
   return (
     <>
       {importing && (
@@ -58,14 +62,14 @@ export function ImportStatus(props: {
             <Icon name="cam" />
           </span>
           <span className="gt">
-            <b>{copying ? `Copying your ${what}` : `Opening your ${what}`}</b>
+            <b>{words}</b>
             {importing.fraction !== null && (
               <>
                 <small>{Math.round(importing.fraction * 100)}%</small>
                 <span
                   className="bar"
                   role="progressbar"
-                  aria-label={`Copying your ${what}`}
+                  aria-label={doing ?? `Copying your ${what}`}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round(importing.fraction * 100)}

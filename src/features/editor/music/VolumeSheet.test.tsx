@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../../engine/previewPlayer';
 import { createMemoryStorage } from '../../../platform/memoryStorage';
+import { createMemorySources } from '../../../platform/memorySources';
 import { sampleProject } from '../../../project/sampleProject';
 import type { Project } from '../../../project/schema';
 import { defined } from '../../../project/testHelpers';
@@ -35,7 +36,14 @@ async function openEditor(project: Project = sampleProject()): Promise<void> {
   storage.files.set('m1.mp4', new File(['v'], 'talk.mp4'));
   storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
   await storage.saveProject('p1', project);
-  render(<EditorScreen projectId="p1" storage={storage} platform="windows" />);
+  render(
+    <EditorScreen
+      projectId="p1"
+      storage={storage}
+      sources={createMemorySources()}
+      platform="windows"
+    />,
+  );
   await screen.findByRole('group', { name: 'Timeline' });
 }
 

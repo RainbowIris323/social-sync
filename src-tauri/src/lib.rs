@@ -1,6 +1,9 @@
 //! Social Sync core: the Rust side of the Tauri app.
 
 mod commands;
+mod fetch;
+mod net;
+mod sources;
 mod storage;
 
 use tauri::Manager;
@@ -26,6 +29,10 @@ pub fn run() {
             let root = app.path().app_data_dir()?;
             let picks = std::env::var(commands::AUTOMATION_PICKS_VAR).ok();
             app.manage(commands::StorageState::new(root, picks.as_deref()));
+            let origin = std::env::var(net::AUTOMATION_ORIGIN_VAR).ok();
+            let config = net::NetConfig::new(origin.as_deref());
+            app.manage(sources::Sources::new(config)?);
+            app.manage(fetch::FetchState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -44,6 +51,12 @@ pub fn run() {
             commands::media_locate,
             commands::media_read,
             commands::media_sweep,
+            commands::image_search,
+            commands::image_thumbnail,
+            commands::automation_origin,
+            commands::media_fetch,
+            commands::media_fetch_cancel,
+            commands::media_discard,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -24,9 +24,14 @@ tauri = { version = "2", features = ["protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-opener = "2"
+# Fetching images and files from links. rustls with the bundled Mozilla roots and the ring
+# provider builds for every target without CMake, NASM or a platform verifier.
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots"] }
+tokio = { version = "1", features = ["net", "sync", "time", "macros", "rt"] }
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["io-util"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

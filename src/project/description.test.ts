@@ -85,6 +85,33 @@ describe('buildDescription', () => {
   it('is unchanged when there is no music', () => {
     expect(buildDescription(sampleProject())).toBe('My short\n\nClips used:\nChannel A');
   });
+
+  it('uses the full credit line of a searched image, and the credit of anything else', () => {
+    const attribution = '"Lake" by Ann. Licence: CC BY 2.0 (https://x). Source: https://y';
+    const project = sampleProject();
+    const [first] = project.overlays;
+    if (!first) {
+      throw new Error('The sample project has an overlay.');
+    }
+    // m3 is the sample's image; m2 its overlay video, which has no attribution.
+    project.media = project.media.map((m) => (m.id === 'm3' ? { ...m, attribution } : m));
+    project.overlays = [
+      { ...first, id: 'a', mediaId: 'm3', start: 0, end: 1, layer: 0, credit: 'Ann · CC BY 2.0' },
+      { ...first, id: 'b', mediaId: 'm2', start: 2, end: 3, layer: 0, credit: 'Channel Name' },
+      { ...first, id: 'c', mediaId: 'm3', start: 4, end: 5, layer: 0, credit: '' },
+    ];
+    expect(buildDescription(project)).toBe(`My short\n\nClips used:\n${attribution}\nChannel Name`);
+  });
+
+  it('lists a cleared credit by its attribution, and once for two overlays of one image', () => {
+    const attribution = '"Lake" by Ann. Source: https://y';
+    const project = withCredits(['', 'Late credit', '']);
+    project.media = project.media.map((m) => (m.id === 'm3' ? { ...m, attribution } : m));
+    project.overlays = project.overlays.map((overlay, index) =>
+      index === 1 ? overlay : { ...overlay, mediaId: 'm3' },
+    );
+    expect(creditedSources(project)).toEqual([attribution, 'Late credit']);
+  });
 });
 
 describe('musicCredits', () => {

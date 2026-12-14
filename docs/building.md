@@ -46,6 +46,23 @@ list is used up. The path is still recorded in the grants registry and allowed
 in the asset protocol, exactly as a picked file is. Leave the variable unset in
 normal use.
 
+Scripts must not reach the real image services or real sites either. When
+`SOCIAL_SYNC_AUTOMATION_ORIGIN` holds an origin of the exact form
+`http://127.0.0.1:<port>` (a port and nothing after it), the Rust core reads it
+at start and:
+
+- asks `<origin>/openverse/v1/images/` in place of Openverse and
+  `<origin>/commons/w/api.php` in place of Wikimedia Commons;
+- lets links on exactly that origin through its `https`-only and
+  public-address checks;
+- reports the origin to the interface through the `automation_origin` command,
+  so that the "From link" pane takes an `http` link on that origin as well.
+
+Any other value, such as `localhost` or another address, is ignored, and
+without the variable the link pane takes only `https` links.
+[ADR 0010](adr/0010-fetching-images-and-links.md) says why only `127.0.0.1` is
+accepted. Leave this variable unset in normal use too.
+
 To let a script reach the web view, start the app with
 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and connect
 with Playwright's `chromium.connectOverCDP('http://127.0.0.1:9333')`.
@@ -69,8 +86,9 @@ node scripts/proof-m1.mjs --base <16:9 recording, at least 2 minutes> --base2 <s
 ```
 
 `--base2` should be a video of another size or orientation than `--base`.
-The script starts `src-tauri/target/release/social-sync.exe` with the two
-environment variables above; the pick queue holds `--base`, `--base2` and
+The script starts `src-tauri/target/release/social-sync.exe` with
+`SOCIAL_SYNC_AUTOMATION_PICKS` and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` set as
+above; the pick queue holds `--base`, `--base2` and
 `--clip`, in that order. It makes and edits a short, exports it, stops the app,
 starts it again and checks that the project reopens as it was left. It prints
 one line per step and exits with a non-zero code at the first check that does
@@ -126,6 +144,35 @@ only when all pass. It writes `no-music.mp4`, `m2-windows.mp4`,
 `description.txt`, `run.json` and some screenshots to the output directory. It
 never presses "Open ncs.io" and, like the Milestone 1 script, never deletes
 projects. It cannot hear: listening to the preview is a hand check.
+
+### The Milestone 3 proof script
+
+`scripts/proof-m3.mjs` drives the same release build through image search, a
+file from a link, paste and drop, and an export, the way the
+[Milestone 3 proof](proofs/2026-12-milestone-3-images-and-links.md) records. It
+needs Windows, `npm ci`, a release build from `npm run tauri build`, FFmpeg's
+`ffprobe` on the `PATH` and port 9333 free, and shares its driving code in
+`scripts/lib/app-driver.mjs`. There is no npm script for it. Run it from the
+repository's root:
+
+```sh
+node scripts/proof-m3.mjs --base <video> --out <directory>
+```
+
+- `--base`: a video to make the short from. Its path must not contain `;`.
+- `--out`: the directory the files are written to.
+
+Before the app, the script starts a stand-in server,
+`scripts/lib/stub-sources.mjs`, on `127.0.0.1` at a free port, and starts the
+app with that origin in `SOCIAL_SYNC_AUTOMATION_ORIGIN` and `--base` in
+`SOCIAL_SYNC_AUTOMATION_PICKS`. The stand-in answers with the saved responses in
+`src-tauri/tests/fixtures/sources/` and serves the files the checks fetch, so no
+request goes to a real site. The script's header comment lists its twelve
+checks. It prints pass or FAIL for each and exits with 0 only when all pass. It
+writes `m3-windows.mp4`, `description.txt`, `run.json` and some screenshots to
+the output directory, and, like the earlier scripts, never deletes projects.
+Searching the real services, a real link, a paste from a browser and a drop from
+Explorer are hand checks.
 
 ## How CI builds the apps
 

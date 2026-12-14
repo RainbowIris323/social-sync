@@ -1,4 +1,14 @@
-/* The mockup's "Add overlay" sheet: .drop and .recent (the range is in RangeSlider.css). */
+/* The mockup's "Add overlay" sheet: .drop, .recent and the link row (the range is in
+   RangeSlider.css, the ways in in Segmented.css). */
+/* The link field with Fetch beside it. */
+.link-row {
+  display: flex;
+  gap: 8px;
+}
+.link-row .field {
+  flex: 1;
+  min-width: 0;
+}
 .drop {
   display: block;
   width: 100%;
@@ -22,6 +32,11 @@
   display: block;
   color: var(--c-text);
   font-size: var(--t-md);
+}
+/* "Paste an image", under the chooser. */
+.paste {
+  display: block;
+  margin: 10px auto 0;
 }
 .recent {
   display: grid;

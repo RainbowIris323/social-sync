@@ -10,6 +10,7 @@ import { renderPoster } from '../../engine/poster';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { IMPORT_WARNING_TEXT, type MediaProbe, probeVideo } from '../../engine/probe';
 import { getAppInfo } from '../../platform/appInfo';
+import { installDropGuard } from '../../platform/dropGuard';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import type { ProjectSummary } from '../../platform/storage';
 import { createTauriStorage } from '../../platform/tauriStorage';
@@ -336,5 +337,59 @@ describe('New short', () => {
     expect(remove).toHaveBeenCalledWith(projectId);
     expect(screen.queryByText('The folder is locked.')).not.toBeInTheDocument();
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('the drop guard, outside the editor', () => {
+  let removeGuard: () => void = () => undefined;
+
+  beforeEach(() => {
+    // As `main.tsx` installs it before the app renders.
+    removeGuard = installDropGuard();
+  });
+
+  afterEach(() => {
+    removeGuard();
+  });
+
+  /**
+   * Drags a file over an element and drops it there, as the web view would.
+   *
+   * @returns Whether each default was prevented, dragover then drop.
+   */
+  function dropFileOn(target: Element): [boolean, boolean] {
+    const file = new File(['v'], 'take.mp4', { type: 'video/mp4' });
+    return (['dragover', 'drop'] as const).map((type) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { files: [file], types: ['Files'], items: [], dropEffect: 'none' },
+      });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }) as [boolean, boolean];
+  }
+
+  it('keeps a file dropped on the projects home from replacing the app', async () => {
+    render(<ProjectsHome storage={createMemoryStorage({ urlFor })} />);
+    const empty = await screen.findByText('Make your first short');
+    expect(dropFileOn(empty)).toEqual([true, true]);
+  });
+
+  it('keeps a file dropped while the app or a project is loading from replacing the app', async () => {
+    vi.mocked(getAppInfo).mockReturnValue(new Promise(() => undefined));
+    const { container } = render(<App />);
+    expect(dropFileOn(defined(container.querySelector('[aria-busy="true"]')))).toEqual([
+      true,
+      true,
+    ]);
+    cleanup();
+    const storage = createMemoryStorage({ urlFor });
+    vi.spyOn(storage, 'loadProject').mockReturnValue(new Promise(() => undefined));
+    vi.mocked(getAppInfo).mockResolvedValue({ version: '0.1.0', platform: 'windows' });
+    vi.mocked(createTauriStorage).mockReturnValue(storage);
+    window.location.hash = '#/project/p1';
+    render(<App />);
+    const opening = await screen.findByLabelText('Opening the project');
+    expect(dropFileOn(opening)).toEqual([true, true]);
   });
 });

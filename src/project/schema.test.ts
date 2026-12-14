@@ -190,6 +190,32 @@ describe('parseProject', () => {
       expect(JSON.parse(JSON.stringify(parsed.project))).toEqual(data);
     }
   });
+
+  it("keeps a media entry's attribution through parse, and reads a file without one", () => {
+    const data = clone(sampleProject());
+    const attribution = '"Lake" by Ann. Licence: CC BY 2.0 (https://x). Source: https://y';
+    defined(
+      (data.media as { id: string; attribution?: string }[]).find((m) => m.id === 'm3'),
+    ).attribution = attribution;
+    const parsed = parseProject(data);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.project.version).toBe(2);
+      expect(parsed.project.media.find((m) => m.id === 'm3')?.attribution).toBe(attribution);
+      expect(parsed.project.media.find((m) => m.id === 'm2')?.attribution).toBeUndefined();
+    }
+    const without = parseProject(clone(sampleProject()));
+    expect(without.ok).toBe(true);
+    if (without.ok) {
+      expect(without.project.media.every((m) => m.attribution === undefined)).toBe(true);
+    }
+  });
+
+  it('refuses an attribution that is not text', () => {
+    const data = clone(sampleProject());
+    defined((data.media as { id: string; attribution?: unknown }[])[0]).attribution = 5;
+    expect(parseProject(data).ok).toBe(false);
+  });
 });
 
 describe('version 2', () => {

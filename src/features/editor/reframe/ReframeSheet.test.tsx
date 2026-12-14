@@ -7,6 +7,7 @@ import { fakePlayer, type FakePlayer } from '../../../../tests/support/fakePlaye
 import { grabFrame } from '../../../engine/grabFrame';
 import { createPreviewPlayer } from '../../../engine/previewPlayer';
 import { createMemoryStorage } from '../../../platform/memoryStorage';
+import { createMemorySources } from '../../../platform/memorySources';
 import { reframeFor } from '../../../project/reframe';
 import { sampleProject } from '../../../project/sampleProject';
 import { defined } from '../../../project/testHelpers';
@@ -52,7 +53,14 @@ async function openEditor(strict = false): Promise<void> {
   storage.files.set('m1.mp4', new File(['v'], 'talk.mp4'));
   storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
   await storage.saveProject('p1', sampleProject());
-  const screenEl = <EditorScreen projectId="p1" storage={storage} platform="windows" />;
+  const screenEl = (
+    <EditorScreen
+      projectId="p1"
+      storage={storage}
+      sources={createMemorySources()}
+      platform="windows"
+    />
+  );
   render(strict ? <StrictMode>{screenEl}</StrictMode> : screenEl);
   await screen.findByRole('group', { name: 'Timeline' });
   // Wait for the loaded project to reach the player, and for the media to be found.

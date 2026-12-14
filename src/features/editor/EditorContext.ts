@@ -5,7 +5,8 @@ import type { EditorHandle } from './useEditor';
 export const EditorContext = createContext<EditorHandle | null>(null);
 
 /**
- * Returns the open editor: its project, history, media, player, selection, sheet and toast.
+ * Returns the open editor: its project, history, media, player, selection, sheet, toast, and a
+ * pasted or dropped file waiting for the overlay sheet.
  *
  * @returns The editor handle.
  * @throws Error when called outside `EditorScreen`.

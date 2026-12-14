@@ -7,6 +7,7 @@ import { openBlobInput } from '../../engine/mediaSource';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { type MediaProbe, probeAudio, probeVideo } from '../../engine/probe';
 import { createMemoryStorage } from '../../platform/memoryStorage';
+import { createMemorySources } from '../../platform/memorySources';
 import { StorageError } from '../../platform/storage';
 import { defaultReframe } from '../../project/reframe';
 import { sampleProject, sampleProjectWithMusic } from '../../project/sampleProject';
@@ -92,7 +93,14 @@ async function openEditor(options: { project?: Project; absent?: string[] } = {}
     }
   }
   await storage.saveProject('p1', project);
-  render(<EditorScreen projectId="p1" storage={storage} platform="ios" />);
+  render(
+    <EditorScreen
+      projectId="p1"
+      storage={storage}
+      sources={createMemorySources()}
+      platform="ios"
+    />,
+  );
   // Wait for the project, then for its media to be looked for: the player is given the sources
   // once with none, and again when they have been found.
   await vi.waitFor(() => screen.getByRole('group', { name: 'Timeline' }));

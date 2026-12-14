@@ -38,6 +38,41 @@ version 3 or nonfree components.
   Emscripten version and the exact commands, so the encoder can be rebuilt
   from source or replaced with a modified FFmpeg.
 
+## reqwest
+
+- Package: [`reqwest`](https://crates.io/crates/reqwest) (Rust crate, checked at
+  0.12.28)
+- Use: searching image services and fetching images and files from links, in
+  the Rust core only
+- Licence: MIT or Apache-2.0, at your option (the app uses it under the MIT
+  licence)
+- Source: <https://github.com/seanmonstar/reqwest>
+
+## ring
+
+- Package: [`ring`](https://crates.io/crates/ring) (Rust crate, checked at
+  0.17.14, through reqwest's TLS support)
+- Use: the cryptography behind secure (https) connections
+- Licence: Apache-2.0 and ISC, both apply (parts of the code come from
+  BoringSSL under the ISC licence)
+- Source: <https://github.com/briansmith/ring>
+
+## rustls-webpki
+
+- Package: [`rustls-webpki`](https://crates.io/crates/rustls-webpki) (Rust
+  crate, checked at 0.103.17, through reqwest's TLS support)
+- Use: checking a site's certificate on secure (https) connections
+- Licence: ISC
+- Source: <https://github.com/rustls/webpki>
+
+## subtle
+
+- Package: [`subtle`](https://crates.io/crates/subtle) (Rust crate, checked at
+  2.6.1, through reqwest's TLS support)
+- Use: constant-time comparisons inside the TLS code
+- Licence: BSD-3-Clause
+- Source: <https://github.com/dalek-cryptography/subtle>
+
 ## Tauri opener plugin
 
 - Packages: [`tauri-plugin-opener`](https://crates.io/crates/tauri-plugin-opener)
@@ -49,6 +84,32 @@ version 3 or nonfree components.
 - Licence: MIT or Apache-2.0, at your option (the app uses it under the MIT
   licence)
 - Source: <https://github.com/tauri-apps/plugins-workspace>
+
+## Tokio
+
+- Package: [`tokio`](https://crates.io/crates/tokio) (Rust crate, checked at
+  1.54.2; Tauri already uses it)
+- Use: waiting on the network, time-outs and cancelling a fetch, in the Rust
+  core
+- Licence: MIT
+- Source: <https://github.com/tokio-rs/tokio>
+
+## untrusted
+
+- Package: [`untrusted`](https://crates.io/crates/untrusted) (Rust crate,
+  checked at 0.9.0, through reqwest's TLS support)
+- Use: reading certificate data safely inside the TLS code
+- Licence: ISC
+- Source: <https://github.com/briansmith/untrusted>
+
+## webpki-roots
+
+- Package: [`webpki-roots`](https://crates.io/crates/webpki-roots) (Rust crate,
+  checked at 1.0.12, through reqwest's TLS support)
+- Use: the bundled list of certificate authorities a secure (https) connection
+  is checked against, the same on every platform
+- Licence: CDLA-Permissive-2.0 (the data comes from Mozilla's CA list)
+- Source: <https://github.com/rustls/webpki-roots>
 
 ## Zod
 

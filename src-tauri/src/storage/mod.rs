@@ -42,6 +42,15 @@ pub enum ErrorCode {
     NoSpace,
     /// Any other file-system failure.
     Io,
+    /// A link or a fetched file the app will not take: not https, a private address, too many
+    /// redirects, not an image or video, or too large.
+    Refused,
+    /// The site could not be reached, or answered with an error.
+    Network,
+    /// The site asked the app to slow down.
+    Busy,
+    /// The person cancelled the fetch.
+    Cancelled,
 }
 
 /// A storage failure, serialised to the interface as `{ code, message }`.

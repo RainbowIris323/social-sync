@@ -1,6 +1,9 @@
 //! Social Sync core: the Rust side of the Tauri app.
 
 mod commands;
+// Used by the image search and fetch commands, which the next tasks add.
+#[allow(dead_code)]
+mod net;
 mod storage;
 
 use tauri::Manager;

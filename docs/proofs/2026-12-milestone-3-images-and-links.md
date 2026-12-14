@@ -17,7 +17,8 @@ link's site. This page records the answer per platform.
 ## Windows — proven by script with a local stand-in (2026-12-14)
 
 **Setup.** Windows 11 (build 10.0.26300), WebView2 158.0.4370.61. The release
-build of the app (`npm run tauri build`, built from this branch) was started by
+build of the app (`npm run tauri build`, built from this branch at commit
+`d1c360a`, after the fixes from the branch's review) was started by
 [`scripts/proof-m3.mjs`](../../scripts/proof-m3.mjs), through the driver the
 earlier proofs share ([`scripts/lib/app-driver.mjs`](../../scripts/lib/app-driver.mjs)):
 WebView2 remote debugging on port 9333, the base video queued in
@@ -36,7 +37,11 @@ responses in `src-tauri/tests/fixtures/sources/`, every thumbnail and file link
 rewritten to its own `/files/card.png`, and serves `/files/clip.mp4`
 (`tests/fixtures/landscape.mp4`), `/files/page.html` (a small web page) and
 `/files/slow.mp4` (sends the 25.7 KiB fixture video, declaring 1 MiB, then
-nothing until the client goes away). It records every request's path, query
+nothing until the client goes away). It gives the first Openverse result a
+made-up title, creator and landing page ("Mountain lake at dawn" by Ann
+Example, `https://example.org/photos/1`), so no real person's name is in the
+run or in this record, and it answers the Commons search only for a
+`generator=search` request. It records every request's path, query
 and `User-Agent`, and answers anything else with 404, which fails check 12. The
 link pane accepts the stand-in's `http` origin only because the app was
 launched with the automation variable: the core reports that origin to the
@@ -64,38 +69,38 @@ proof: FFmpeg's moving colour-bar test pattern with a tone, H.264 High
 image is [`tests/fixtures/card.png`](../../tests/fixtures/card.png); the dropped
 text file is made by the script.
 
-**What the script did**, in one launch, with every check passing (46 of 46).
+**What the script did**, in one launch, with every check passing (47 of 47).
 A statement marked _(observed)_ is read from the run's `run.json` after the
 run, not a pass-or-fail check of the script:
 
 1. The core reported the stand-in's origin as its automation origin. "New
    short" made a project from the base (`short-5s`, one Video clip, 0:05.1).
 2. Opened Overlay ("Add overlay"), chose "Images", searched `mountain lake`: 8
-   results. All 8 thumbnails were decoded pictures 320 px wide 0.05 s after the
-   results showed. The line about Openverse and Wikimedia Commons was on
-   screen. _(Observed:)_ 3 results were from Openverse and 5 from Commons; the
-   Openverse record from Wikimedia is left out by the core on purpose.
+   results. All 8 thumbnails were decoded pictures 320 px wide 0.02 s after the
+   results showed (the check fails past 10 s). The line about Openverse and
+   Wikimedia Commons was on screen. _(Observed:)_ 3 results were from
+   Openverse and 5 from Commons; the Openverse record from Wikimedia is left
+   out by the core on purpose.
 3. The stand-in saw one Openverse search and one Commons search, each with the
    user agent `SocialSync/0.1.0 (https://github.com/RainbowIris323/social-sync)`.
    _(Observed:)_ the Openverse query carried
    `license_type=commercial,modification` and `mature=false`.
-4. Pressed the first result, "Adirondack Mountains - Whiteface Mountain - Lake
-   Placid - New York -": a draft appeared with the credit
-   `Onasill - Bill Badzo - 149 Million Views… · Public domain`, the result's own
-   credit line. "Add to slot": one overlay. The script then pressed the overlay
-   on the timeline to clear the selection, since with an overlay selected the
-   Overlay tool opens "Edit overlay".
+4. Pressed the first result, "Mountain lake at dawn": a draft appeared with the
+   credit `Ann Example · Public domain`, the result's own credit line. "Add to
+   slot": one overlay. The script then pressed the overlay on the timeline to
+   clear the selection, since with an overlay selected the Overlay tool opens
+   "Edit overlay".
 5. "From link" with `<origin>/files/clip.mp4`, Fetch: a draft with "Part to
    use", credited `127.0.0.1`. "Add to slot": two overlays.
 6. "From link" with `<origin>/files/page.html`: the core fetched it and refused
    it with "This link is a web page or another kind of file, not a video or
    image. Download the file yourself, then use From file." No draft; the
    project's media folder held the same two files as before.
-7. "From link" with `<origin>/files/slow.mp4`: the progress card read 3 %, and
-   a `.part` file was in the media folder. Pressed the card's Cancel: the
-   progress went 0.03 s later, no draft was made, the stand-in saw the app close
-   the connection, and the media folder held the same two files, with no
-   `.part` file.
+7. "From link" with `<origin>/files/slow.mp4`: the progress card read 3 %, its
+   status row said "Fetching the file", and a `.part` file was in the media
+   folder. Pressed the card's Cancel: the progress went 0.03 s later, no draft
+   was made, the stand-in saw the app close the connection, and the media
+   folder held the same two files, with no `.part` file.
 8. "From link" with `http://example.com/a.mp4`: "Only links that start with
    https:// can be fetched." The stand-in's request count stayed at 14.
 9. With no sheet open and nothing selected, a paste carrying the PNG was
@@ -111,7 +116,7 @@ run, not a pass-or-fail check of the script:
     short-5s
 
     Clips used:
-    "Adirondack Mountains - Whiteface Mountain - Lake Placid - New York -" by Onasill - Bill Badzo - 149 Million Views - Thank Y. Licence: Public domain (https://creativecommons.org/publicdomain/mark/1.0/). Source: https://www.flickr.com/photos/7156765@N05/51461034500
+    "Mountain lake at dawn" by Ann Example. Licence: Public domain (https://creativecommons.org/publicdomain/mark/1.0/). Source: https://example.org/photos/1
     127.0.0.1
     ```
 
@@ -127,15 +132,15 @@ run, not a pass-or-fail check of the script:
 The script's own output (the step timings left out):
 
 ```text
-pass  1. the core reports the stub's origin as its automation origin (http://127.0.0.1:62748)
+pass  1. the core reports the stub's origin as its automation origin (http://127.0.0.1:56427)
 pass  1. a project is made from the base through an automated pick (short-5s, one Video clip)
 pass  2. the search shows at least 6 results (8)
-pass  2. within 10 s every thumbnail is a picture with a natural width above 0 (320, 320, 320, 320, 320, 320, 320, 320)
+pass  2. within 10 s every thumbnail is a picture with a natural width above 0 (320, 320, 320, 320, 320, 320, 320, 320; 0.023 s)
 pass  2. the line about Openverse and Wikimedia Commons is on screen
 pass  3. the stub saw exactly one Openverse search request (1), with the API user agent (SocialSync/0.1.0 (https://github.com/RainbowIris323/social-sync))
 pass  3. the stub saw exactly one Commons search request (1), with the API user agent (SocialSync/0.1.0 (https://github.com/RainbowIris323/social-sync))
-pass  4. the first result is "Adirondack Mountains - Whiteface Mountain - Lake Placid - New York -"
-pass  4. a draft appears and its credit field holds the result's credit ("Onasill - Bill Badzo - 149 Million Views… · Public domain")
+pass  4. the first result is "Mountain lake at dawn"
+pass  4. a draft appears and its credit field holds the result's credit ("Ann Example · Public domain")
 pass  4. after Add to slot the timeline has one overlay
 pass  5. a draft with its part to use appears, credited "127.0.0.1" ("127.0.0.1")
 pass  5. after Add to slot the timeline has two overlays
@@ -143,12 +148,13 @@ pass  6. the web-page sentence is shown ("This link is a web page or another kin
 OK")
 pass  6. the core asked the stub for the page
 pass  6. no draft is made
-pass  6. the project's media folder has no new file (07ca28f2-3c29-4028-83ba-3fac5b39a96e.png, c145d8e2-7013-409e-86d7-f8009dc09ab4.mp4)
-pass  7. while the fetch runs, its .part file is in the project's media folder (07ca28f2-3c29-4028-83ba-3fac5b39a96e.png, bc8e770a-90aa-4ba3-92c8-3541a264b576.mp4.part, c145d8e2-7013-409e-86d7-f8009dc09ab4.mp4)
-pass  7. after Cancel the progress goes within 2 s (0.028 s)
+pass  6. the project's media folder has no new file (3be0d95e-c9cb-4cbd-9d5d-3aeae439a3b0.png, 7473d5a8-2a2b-4976-a04c-c20ee0ad8389.mp4)
+pass  7. while the fetch runs, its .part file is in the project's media folder (3be0d95e-c9cb-4cbd-9d5d-3aeae439a3b0.png, 7473d5a8-2a2b-4976-a04c-c20ee0ad8389.mp4, b17dbb55-d178-4729-a091-639218883714.mp4.part)
+pass  7. before Cancel the status row says "Fetching the file"
+pass  7. after Cancel the progress goes within 2 s (0.03 s)
 pass  7. no draft is made
 pass  7. the stub saw the app close the connection
-pass  7. no .part file, and no other new file, is left in the project's media folder (07ca28f2-3c29-4028-83ba-3fac5b39a96e.png, c145d8e2-7013-409e-86d7-f8009dc09ab4.mp4)
+pass  7. no .part file, and no other new file, is left in the project's media folder (3be0d95e-c9cb-4cbd-9d5d-3aeae439a3b0.png, 7473d5a8-2a2b-4976-a04c-c20ee0ad8389.mp4)
 pass  8. the https sentence is shown ("Only links that start with https:// can be fetched.
 OK")
 pass  8. the stub's request count has not changed (14, then 14)
@@ -175,7 +181,7 @@ pass  11. the export's picture is H.264 1080×1920 (h264 1080×1920)
 pass  11. the export's sound is AAC-LC 48 kHz stereo (aac LC 48000 Hz, 2 channels)
 pass  11. the export's picture (5.066667 s) is within 0.1 s of the project's length (5.1 s)
 pass  11. the export's sound (5.077333 s) is within 0.1 s of the project's length (5.1 s)
-pass: 46 of 46 checks passed
+pass: 47 of 47 checks passed
 export: 1.5 s for 5.1 s, 3904723 bytes
 stub: 14 requests
 ```
@@ -206,15 +212,18 @@ before asking the core, so no link to the stand-in could be fetched. The app now
 asks the core for the automation origin (`automation_origin`, none in ordinary
 use) and the link pane takes an `http` link on exactly that origin, with no user
 name or password; every other link is refused as before, and the core still
-checks each link itself.
+checks each link itself. After the branch's review the script was made
+stricter (check 7 asserts the status row before Cancel, check 2 fails when the
+thumbnails take more than 10 s) and the record was re-run on a new build; every
+check passed on the first run.
 
 **The earlier proofs still pass on the same build.**
 [`scripts/proof-m1.mjs`](../../scripts/proof-m1.mjs), with the inputs on the
 [Milestone 1 page](2026-12-milestone-1-editor.md): 34 of 34 checks passed; the
-export took 18.3 s for 2:35.1. [`scripts/proof-m2.mjs`](../../scripts/proof-m2.mjs),
+export took 17.8 s for 2:35.1. [`scripts/proof-m2.mjs`](../../scripts/proof-m2.mjs),
 with the inputs on the [Milestone 2 page](2026-12-milestone-2-sound.md): 26 of
-26 checks passed; both exports took 1.6 s, and the tone readings were the same
-as in its record (−36.6 dB without music, −20.9 dB with it).
+26 checks passed; the exports took 1.6 s and 1.5 s, and the tone readings were
+the same as in its record (−36.6 dB without music, −20.9 dB with it).
 
 **What the script does not cover.**
 

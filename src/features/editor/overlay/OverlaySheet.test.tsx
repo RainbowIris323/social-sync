@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../../tests/support/fakePlayer';
@@ -656,6 +657,22 @@ describe('OverlaySheet: from a link', () => {
     fetchLink(sheet, 'http://example.com/clip.mp4');
     expect(within(sheet).getByRole('alert')).toHaveTextContent(
       'Only links that start with https:// can be fetched.',
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a pasted link that is too long rather than cutting it short', async () => {
+    const user = userEvent.setup();
+    const sheet = await openSheet(3);
+    const fetchSpy = vi.spyOn(storage, 'fetchMedia');
+    fireEvent.click(ways(sheet, 'From link'));
+    const field = within(sheet).getByRole('textbox', { name: LINK_FIELD });
+    await user.click(field);
+    await user.paste('https://example.com/' + 'a'.repeat(2080));
+    expect(field).toHaveValue('https://example.com/' + 'a'.repeat(2080));
+    await user.click(within(sheet).getByRole('button', { name: 'Fetch' }));
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(
+      'This is not a link the app can read.',
     );
     expect(fetchSpy).not.toHaveBeenCalled();
   });

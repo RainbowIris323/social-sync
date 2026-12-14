@@ -1,5 +1,5 @@
 import { type JSX, useId, useState } from 'react';
-import { linkHost, MAX_LINK_CHARS, parseMediaLink } from '../../../project/links';
+import { linkHost, parseMediaLink } from '../../../project/links';
 import type { MediaEntry } from '../../../project/schema';
 import { ImportStatus } from '../../home/HomeParts';
 import type { MediaFetch } from '../useMediaFetch';
@@ -27,7 +27,7 @@ export function LinkPane(props: {
   const lineId = useId();
   const fetching = fetcher.fetching !== null;
 
-  const fetch = (): void => {
+  const pressFetch = (): void => {
     if (fetching) {
       return;
     }
@@ -57,7 +57,6 @@ export function LinkPane(props: {
             type="url"
             inputMode="url"
             placeholder="https://"
-            maxLength={MAX_LINK_CHARS}
             aria-describedby={lineId}
             value={text}
             onChange={(event) => {
@@ -67,11 +66,11 @@ export function LinkPane(props: {
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                fetch();
+                pressFetch();
               }
             }}
           />
-          <button type="button" className="btn sec" disabled={fetching} onClick={fetch}>
+          <button type="button" className="btn sec" disabled={fetching} onClick={pressFetch}>
             Fetch
           </button>
         </div>

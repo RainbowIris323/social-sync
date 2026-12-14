@@ -46,7 +46,8 @@ describe('LinkPane', () => {
     expect(field()).toHaveAttribute('type', 'url');
     expect(field()).toHaveAttribute('inputmode', 'url');
     expect(field()).toHaveAttribute('placeholder', 'https://');
-    expect(field()).toHaveAttribute('maxlength', '2048');
+    // The parser refuses a link that is too long; the field does not cut it short.
+    expect(field()).not.toHaveAttribute('maxlength');
     expect(field()).toHaveAccessibleDescription(LINE);
     expect(screen.getByText(LINE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled();

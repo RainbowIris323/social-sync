@@ -1,0 +1,119 @@
+/* The mockup's Reframe sheet: .modes, .mode, the zoom row and .chips. */
+.rf-clip {
+  margin: 0 0 12px;
+  color: var(--c-text-2);
+  font-size: var(--t-sm);
+}
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mode {
+  border: 1.5px solid var(--c-line);
+  border-radius: var(--r-md);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+.mode svg {
+  width: 44px;
+  height: 72px;
+}
+.mode small {
+  display: block;
+  font-weight: 400;
+  font-size: var(--t-xs);
+  color: var(--c-text-3);
+  line-height: 1.3;
+}
+.mode[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+  color: var(--c-text);
+}
+/* Stacked windows do not dim the rest of the frame (the mockup's .win2). */
+.rf-stack .win {
+  box-shadow: none;
+  background: rgba(63, 208, 180, 0.08);
+}
+.rf-stack .win.b {
+  background: rgba(255, 255, 255, 0.07);
+}
+.rf-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+.rf-row .lab {
+  margin: 0;
+  width: 48px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* The mockup's chip is 36 px high; its touch area is --tap. */
+.chip {
+  min-height: var(--tap);
+  padding: 0 14px;
+  border-radius: 22px;
+  border: 1px solid var(--c-line-strong);
+  font-size: var(--t-sm);
+  color: var(--c-text-2);
+}
+.chip[aria-pressed='true'] {
+  background: var(--c-accent-soft);
+  border-color: var(--c-accent);
+  color: var(--c-text);
+}
+.rf-row input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: var(--tap);
+  background: transparent;
+  touch-action: pan-y;
+}
+.rf-row input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background:
+    linear-gradient(var(--c-accent), var(--c-accent)) 0 / var(--p, 50%) 100% no-repeat,
+    var(--c-line-strong);
+}
+.rf-row input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  margin-top: -9px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.rf-row input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--c-line-strong);
+}
+.rf-row input[type='range']::-moz-range-progress {
+  height: 4px;
+  background: var(--c-accent);
+}
+.rf-row input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}

@@ -1,6 +1,27 @@
 import type { Project } from './schema';
 
 /**
+ * Trims credits and removes the blank and repeated ones.
+ *
+ * @param values - The credits, in order.
+ * @returns Each credit once, trimmed, in order. A credit that differs from an earlier one only in
+ *   letter case or surrounding spaces is dropped: the first spelling is kept.
+ */
+function uniqueTrimmed(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const credits: string[] = [];
+  for (const value of values) {
+    const credit = value.trim();
+    const key = credit.toLowerCase();
+    if (credit !== '' && !seen.has(key)) {
+      seen.add(key);
+      credits.push(credit);
+    }
+  }
+  return credits;
+}
+
+/**
  * Lists the sources the overlays credit, for the description's "Clips used".
  *
  * @param project - The project.
@@ -10,17 +31,7 @@ import type { Project } from './schema';
  */
 export function creditedSources(project: Project): string[] {
   const ordered = [...project.overlays].sort((a, b) => a.start - b.start || a.layer - b.layer);
-  const seen = new Set<string>();
-  const credits: string[] = [];
-  for (const overlay of ordered) {
-    const credit = overlay.credit.trim();
-    const key = credit.toLowerCase();
-    if (credit !== '' && !seen.has(key)) {
-      seen.add(key);
-      credits.push(credit);
-    }
-  }
-  return credits;
+  return uniqueTrimmed(ordered.map((overlay) => overlay.credit));
 }
 
 /**
@@ -33,17 +44,7 @@ export function creditedSources(project: Project): string[] {
  */
 export function musicCredits(project: Project): string[] {
   const ordered = [...project.music].sort((a, b) => a.start - b.start);
-  const seen = new Set<string>();
-  const credits: string[] = [];
-  for (const item of ordered) {
-    const credit = item.credit.trim();
-    const key = credit.toLowerCase();
-    if (credit !== '' && !seen.has(key)) {
-      seen.add(key);
-      credits.push(credit);
-    }
-  }
-  return credits;
+  return uniqueTrimmed(ordered.map((item) => item.credit));
 }
 
 /**

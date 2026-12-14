@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { displaySize } from '../project/geometry';
 import { ABOVE_HEAD_SLOT } from '../project/layout';
 import { defaultReframe } from '../project/reframe';
-import type { MediaEntry, Project } from '../project/schema';
+import { MIX_DEFAULTS, type MediaEntry, type Project } from '../project/schema';
 import { defined } from '../project/testHelpers';
 import { createPreviewPlayer, type PreviewPlayer, type PreviewSource } from './previewPlayer';
 
@@ -38,7 +38,7 @@ function fixture(name: string, durationSeconds: number, rotation: 0 | 90 = 0): M
 function projectOf(clips: { media: MediaEntry; start: number; end: number }[]): Project {
   const media = [...new Map(clips.map((c) => [c.media.id, c.media])).values()];
   return {
-    version: 1,
+    version: 2,
     id: 'p',
     name: 'Player',
     createdAt: 0,
@@ -54,6 +54,8 @@ function projectOf(clips: { media: MediaEntry; start: number; end: number }[]): 
     })),
     overlays: [],
     texts: [],
+    music: [],
+    mix: { ...MIX_DEFAULTS },
   };
 }
 

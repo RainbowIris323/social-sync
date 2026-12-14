@@ -8,14 +8,14 @@ import {
 } from '../../engine/previewPlayer';
 import { recordError } from '../../platform/errorLog';
 import type { Storage } from '../../platform/storage';
+import type { ClipRef } from '../../project/edits';
 import {
-  type ClipRef,
   type EditorAction,
   type EditorState,
   editorReducer,
   initialEditorState,
 } from '../../project/editorState';
-import { parseProject, type Project } from '../../project/schema';
+import { MIX_DEFAULTS, parseProject, type Project } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 import { clipRange } from './clipActions';
 import { holdWhileEditorCloses } from './editorClosing';
@@ -108,7 +108,7 @@ export interface EditorHandle {
 
 /** Stands in for the project while it loads, so the autosave hook always has one. Never saved. */
 const NO_PROJECT: Project = {
-  version: 1,
+  version: 2,
   id: '',
   name: '',
   createdAt: 0,
@@ -118,6 +118,8 @@ const NO_PROJECT: Project = {
   segments: [],
   overlays: [],
   texts: [],
+  music: [],
+  mix: MIX_DEFAULTS,
 };
 
 /**

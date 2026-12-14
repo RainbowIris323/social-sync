@@ -206,7 +206,7 @@ describe('EditorScreen', () => {
   });
 
   it('refuses a project made by a newer version, with a way back', async () => {
-    await openEditor({ ...sampleProject(), version: 2 });
+    await openEditor({ ...sampleProject(), version: 3 });
     expect(
       await screen.findByText('This project was made by a newer version of Social Sync.'),
     ).toBeInTheDocument();

@@ -26,6 +26,11 @@ export function usedSourceEnd(project: Project, mediaId: string): number {
       end = Math.max(end, overlay.sourceStart + (overlay.end - overlay.start));
     }
   }
+  for (const item of project.music) {
+    if (item.mediaId === mediaId) {
+      end = Math.max(end, item.sourceStart + (item.end - item.start));
+    }
+  }
   return end;
 }
 
@@ -50,7 +55,8 @@ export function relinkProblem(
     return null;
   }
   if (replacement.kind !== old.kind) {
-    const kind = old.kind === 'video' ? 'a video file' : 'an image file';
+    const KINDS = { video: 'a video file', image: 'an image file', audio: 'an audio file' };
+    const kind = KINDS[old.kind];
     return `Choose ${kind} to replace "${old.name}".`;
   }
   const before = mediaDisplaySize(old);

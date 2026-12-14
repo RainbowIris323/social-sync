@@ -13,14 +13,15 @@ import type { MediaAccess } from '../platform/storage';
 import type { Rect } from '../project/geometry';
 import { ABOVE_HEAD_SLOT, TITLE_CENTER } from '../project/layout';
 import { defaultCrop, defaultReframe, reframeFor } from '../project/reframe';
-import type {
-  MediaEntry,
-  NormRect,
-  OverlayItem,
-  Project,
-  Reframe,
-  Segment,
-  TextItem,
+import {
+  MIX_DEFAULTS,
+  type MediaEntry,
+  type NormRect,
+  type OverlayItem,
+  type Project,
+  type Reframe,
+  type Segment,
+  type TextItem,
 } from '../project/schema';
 import { defined } from '../project/testHelpers';
 import { type ExportStage, ExportUnsupportedError } from './exportCore';
@@ -143,7 +144,7 @@ function project(
 ): Project {
   const used = new Set([...segments, ...overlays].map((item) => item.mediaId));
   return {
-    version: 1,
+    version: 2,
     id: 'export-test',
     name: 'Export test',
     createdAt: 0,
@@ -157,6 +158,8 @@ function project(
     segments,
     overlays,
     texts,
+    music: [],
+    mix: { ...MIX_DEFAULTS },
   };
 }
 

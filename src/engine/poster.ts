@@ -83,7 +83,7 @@ export async function renderPoster(
     for (const op of mediaOps) {
       const file = access.get(op.mediaId);
       const kind = project.media.find((m) => m.id === op.mediaId)?.kind;
-      if (file && kind) {
+      if (file && (kind === 'video' || kind === 'image')) {
         frames.set(op, await grabFrame(file, kind, op.sourceTime, FRAME_MAX_WIDTH));
       }
     }

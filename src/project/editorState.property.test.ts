@@ -3,16 +3,15 @@
 // projects that the loader reads back strictly, with nothing to repair. The loader's tolerance is
 // for files already written, not an allowance for the reducer.
 import { describe, expect, it } from 'vitest';
+import { overlayRoom, type EditAction, type ItemRef } from './edits';
 import {
   editorReducer,
   initialEditorState,
-  overlayRoom,
-  type EditAction,
   type EditorAction,
   type EditorState,
-  type ItemRef,
 } from './editorState';
 import { defaultOverlay, defaultText, moveFrame, resizeFrame, textRangeFor } from './items';
+import { defaultMusic } from './music';
 import { defaultReframe, moveCrop, reframeFor, zoomCrop } from './reframe';
 import {
   mediaDisplaySize,
@@ -77,6 +76,22 @@ const BROLL = video('m3', 20.02, 1920, 1080);
 const SHORT_BROLL = video('m4', 3.7, 1920, 1080);
 /** Shorter than a clip may be: adding it as a clip or an overlay must change nothing. */
 const TINY = video('m5', 0.133, 1920, 1080);
+/** Makes an audio media entry, as importing a music file does. */
+function audio(id: string, durationSeconds: number): MediaEntry {
+  return {
+    id,
+    kind: 'audio',
+    name: `${id}.mp3`,
+    durationSeconds,
+    codedSize: { width: 1, height: 1 },
+    rotation: 0,
+    hasAudio: true,
+    storage: { kind: 'stored', file: `${id}.mp3` },
+  };
+}
+
+const TRACK = audio('a1', 47.3333);
+const SHORT_TRACK = audio('a2', 6.1);
 const IMAGE: MediaEntry = {
   id: 'img',
   kind: 'image',
@@ -188,6 +203,20 @@ function stepMaker(rnd: () => number): (state: EditorState, busy: boolean) => St
           'addText',
           'editText',
           'deleteItem',
+          'addMusic',
+          'addMusic',
+          'moveMusic',
+          'moveMusic',
+          'moveMusic',
+          'trimMusicStart',
+          'trimMusicStart',
+          'trimMusicEnd',
+          'trimMusicEnd',
+          'splitMusic',
+          'editMusic',
+          'deleteMusic',
+          'setMix',
+          'toggleOverlaySound',
           'reframe',
           'undo',
           'undo',
@@ -413,6 +442,94 @@ function stepMaker(rnd: () => number): (state: EditorState, busy: boolean) => St
         return items.length > 0
           ? { kind, actions: [edit({ type: 'delete', target: pick(items) })] }
           : { kind, actions: [] };
+      case 'addMusic': {
+        const media = pick([TRACK, SHORT_TRACK]);
+        const made = defaultMusic({
+          id: id(),
+          media,
+          music: project.music,
+          duration,
+          playhead: time,
+        });
+        return made
+          ? sheet(kind, [{ type: 'addMusic', music: made, media }])
+          : { kind, actions: [] };
+      }
+      case 'moveMusic':
+      case 'trimMusicStart':
+      case 'trimMusicEnd': {
+        if (project.music.length === 0) {
+          return { kind, actions: [] };
+        }
+        const found = pick(project.music);
+        const target = { track: 'music' as const, id: found.id };
+        if (kind === 'moveMusic') {
+          return drag(
+            kind,
+            moves(() => () => ({ type: 'moveItem', target, start: found.start + delta() })),
+          );
+        }
+        const edge = kind === 'trimMusicStart' ? 'start' : 'end';
+        const from = edge === 'start' ? found.start : found.end;
+        return drag(
+          kind,
+          moves(() => () => ({ type: 'trimItem', target, edge, time: from + delta() })),
+        );
+      }
+      case 'splitMusic':
+        return project.music.length > 0
+          ? {
+              kind,
+              actions: [
+                edit({
+                  type: 'split',
+                  target: { track: 'music', id: pick(project.music).id },
+                  time,
+                  newId: id(),
+                }),
+              ],
+            }
+          : { kind, actions: [] };
+      case 'editMusic': {
+        if (project.music.length === 0) {
+          return { kind, actions: [] };
+        }
+        const found = pick(project.music);
+        return sheet(kind, [
+          {
+            type: 'updateMusic',
+            id: found.id,
+            patch: { credit: `Credit ${id()}`, fadeIn: delta(), fadeOut: rnd() * 5 },
+          },
+        ]);
+      }
+      case 'deleteMusic':
+        return project.music.length > 0
+          ? {
+              kind,
+              actions: [
+                edit({ type: 'delete', target: { track: 'music', id: pick(project.music).id } }),
+              ],
+            }
+          : { kind, actions: [] };
+      case 'setMix':
+        // A slider drag, now and then past either end of its range.
+        return drag(
+          kind,
+          moves(() => (): EditAction => ({
+            type: 'setMix',
+            patch: {
+              [pick(['voice', 'overlays', 'music'] as const)]: (rnd() - 0.1) * 1.8,
+              ...(rnd() < 0.3 ? { duck: rnd() < 0.5 } : {}),
+            },
+          })),
+        );
+      case 'toggleOverlaySound':
+        return overlay
+          ? sheet(kind, [
+              { type: 'updateOverlay', id: overlay.id, patch: { muted: !overlay.muted } },
+            ])
+          : { kind, actions: [] };
       case 'reframe': {
         const segment = project.segments[clipIndex];
         const media = segment && project.media.find((m) => m.id === segment.mediaId);
@@ -443,7 +560,7 @@ function stepMaker(rnd: () => number): (state: EditorState, busy: boolean) => St
                 ...media,
                 id: id(),
                 name: `found-${media.name}`,
-                durationSeconds: media.durationSeconds + (media.kind === 'video' ? rnd() * 3 : 0),
+                durationSeconds: media.durationSeconds + (media.kind === 'image' ? 0 : rnd() * 3),
                 storage: { kind: 'stored', file: `${id()}.bin` },
               },
             },
@@ -503,8 +620,8 @@ describe('the editor reducer, under random UI-shaped edits', () => {
       }
     }
     expect([...failures].map(([key, count]) => `${String(count)} x ${key}`)).toEqual([]);
-    // Every one of the 25 kinds of step ran, and each changed the project at least once.
-    expect(seen.size).toBe(25);
+    // Every one of the 34 kinds of step ran, and each changed the project at least once.
+    expect(seen.size).toBe(34);
     for (const [kind, tally] of seen) {
       expect.soft(tally.changed, kind).toBeGreaterThan(0);
     }

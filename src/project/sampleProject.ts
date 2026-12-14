@@ -1,6 +1,6 @@
 import { ABOVE_HEAD_SLOT, TITLE_CENTER } from './layout';
 import { defaultReframe } from './reframe';
-import type { Project } from './schema';
+import { MIX_DEFAULTS, type Project } from './schema';
 
 /**
  * Builds the project that tests in every task use, called 'My short'.
@@ -15,7 +15,7 @@ import type { Project } from './schema';
 export function sampleProject(): Project {
   const reframe = defaultReframe({ width: 1920, height: 1080 });
   return {
-    version: 1,
+    version: 2,
     id: 'p1',
     name: 'My short',
     createdAt: 1_000,
@@ -83,5 +83,48 @@ export function sampleProject(): Project {
         styleId: 'banner',
       },
     ],
+    music: [],
+    mix: { ...MIX_DEFAULTS },
+  };
+}
+
+/**
+ * Builds {@link sampleProject} with sound added: media a1 is the audio "song.mp3" (30 s), and
+ * music u1 plays it from its 3 s mark over 1 to 4 s of the 5 s video, with a half-second fade in
+ * and a 1.5 s fade out and the credit 'Artist - Song'. The mix is not the default: voice 1.2,
+ * overlays 0.5, music 0.3, no ducking.
+ *
+ * @returns A new project, so a test may change it freely.
+ */
+export function sampleProjectWithMusic(): Project {
+  const project = sampleProject();
+  return {
+    ...project,
+    media: [
+      ...project.media,
+      {
+        id: 'a1',
+        kind: 'audio',
+        name: 'song.mp3',
+        durationSeconds: 30,
+        codedSize: { width: 1, height: 1 },
+        rotation: 0,
+        hasAudio: true,
+        storage: { kind: 'stored', file: 'a1.mp3' },
+      },
+    ],
+    music: [
+      {
+        id: 'u1',
+        mediaId: 'a1',
+        start: 1,
+        end: 4,
+        sourceStart: 3,
+        credit: 'Artist - Song',
+        fadeIn: 0.5,
+        fadeOut: 1.5,
+      },
+    ],
+    mix: { voice: 1.2, overlays: 0.5, music: 0.3, duck: false },
   };
 }

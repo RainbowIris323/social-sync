@@ -7,10 +7,10 @@ import { fakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { loadImageLayer } from '../../engine/probe';
 import { createMemoryStorage } from '../../platform/memoryStorage';
-import { sampleProject } from '../../project/sampleProject';
+import { sampleProject, sampleProjectWithMusic } from '../../project/sampleProject';
 import { defined } from '../../project/testHelpers';
 import { EditorScreen } from './EditorScreen';
-import { resolveMedia } from './mediaSession';
+import { resolveMedia, withoutUnusedMedia } from './mediaSession';
 
 vi.mock('../../engine/previewPlayer', () => ({ createPreviewPlayer: vi.fn() }));
 vi.mock('../../engine/poster', () => ({
@@ -87,5 +87,25 @@ describe('resolveMedia', () => {
       await screen.findByText("Can't read card.png: The image is damaged."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Missing file/)).not.toBeInTheDocument();
+  });
+});
+
+describe('withoutUnusedMedia', () => {
+  it('drops media that no clip, overlay or music item uses', () => {
+    const project = sampleProjectWithMusic();
+    // m3 (the image) is used by nothing.
+    expect(withoutUnusedMedia(project).media.map((m) => m.id)).toEqual(['m1', 'm2', 'a1']);
+  });
+
+  it('keeps the audio that a music item uses, and drops it when none does', () => {
+    const project = sampleProjectWithMusic();
+    expect(withoutUnusedMedia(project).media.some((m) => m.id === 'a1')).toBe(true);
+    const without = { ...project, music: [] };
+    expect(withoutUnusedMedia(without).media.some((m) => m.id === 'a1')).toBe(false);
+  });
+
+  it('gives back the same project when all its media is used', () => {
+    const project = withoutUnusedMedia(sampleProjectWithMusic());
+    expect(withoutUnusedMedia(project)).toBe(project);
   });
 });

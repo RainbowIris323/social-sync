@@ -1,6 +1,6 @@
 import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { recordError } from '../../platform/errorLog';
-import { applyEdit } from '../../project/editorState';
+import { applyEdit } from '../../project/edits';
 import type { MediaEntry } from '../../project/schema';
 import { messageOf } from '../common/useDiagnostics';
 import { ImportStatus } from '../home/HomeParts';
@@ -285,7 +285,7 @@ export function MissingMediaNotice(): JSX.Element | null {
               {(mine !== null || refusal !== null) && (
                 <ImportStatus
                   importing={mine}
-                  what={entry.kind}
+                  what={entry.kind === 'audio' ? 'file' : entry.kind}
                   copying={copying}
                   problem={refusal}
                   onCancel={() => {

@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useId, useState } from 'react';
-import { applyEdit } from '../../../project/editorState';
+import { applyEdit } from '../../../project/edits';
 import { type ShowFor, textRangeFor } from '../../../project/items';
 import type { TextItem } from '../../../project/schema';
 import { useEditorContext } from '../EditorContext';

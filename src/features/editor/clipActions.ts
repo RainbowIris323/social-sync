@@ -1,4 +1,4 @@
-import { applyEdit, type ClipRef, type EditAction } from '../../project/editorState';
+import { applyEdit, type ClipRef, type EditAction } from '../../project/edits';
 import { newId, type Project } from '../../project/schema';
 import { EPSILON, MIN_CLIP_SECONDS, segmentStart } from '../../project/timeline';
 import { formatTime } from '../common/format';

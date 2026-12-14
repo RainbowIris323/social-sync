@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { defined } from './testHelpers';
+import { applyEdit, overlayRoom, type EditAction } from './edits';
 import {
-  applyEdit,
   editorReducer,
   HISTORY_LIMIT,
   initialEditorState,
-  overlayRoom,
-  type EditAction,
   type EditorAction,
   type EditorState,
 } from './editorState';

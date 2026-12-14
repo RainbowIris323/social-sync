@@ -29,7 +29,7 @@ const EMPTY_TEXT = 'Select a clip on the timeline to see its details, or pick a 
 function useSelectedDetails(): {
   title: string;
   label: string;
-  kind: 'video' | 'overlay' | 'text';
+  kind: 'video' | 'overlay' | 'text' | 'music';
   start: number;
   end: number;
   file: string | null;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ClipRef } from '../../project/editorState';
+import type { ClipRef } from '../../project/edits';
 import { sampleProject } from '../../project/sampleProject';
 import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';

@@ -66,7 +66,7 @@ export async function resolveMedia(
 }
 
 /**
- * Drops the media entries that no clip and no overlay uses.
+ * Drops the media entries that no clip, overlay or music item uses.
  *
  * @param project - The project as loaded.
  * @returns The project without them, or the same project when all are used.
@@ -75,6 +75,7 @@ export function withoutUnusedMedia(project: Project): Project {
   const used = new Set([
     ...project.segments.map((s) => s.mediaId),
     ...project.overlays.map((o) => o.mediaId),
+    ...project.music.map((m) => m.mediaId),
   ]);
   const media = project.media.filter((m) => used.has(m.id));
   return media.length === project.media.length ? project : { ...project, media };

@@ -1,5 +1,5 @@
 import { type CSSProperties, type JSX, type ReactNode, Fragment, useRef } from 'react';
-import type { ClipRef } from '../../project/editorState';
+import type { ClipRef } from '../../project/edits';
 import { formatTime } from '../common/format';
 import { DRAG_THRESHOLD, HANDLE_THRESHOLD } from './dragThresholds';
 import { type DragHandlers, usePointerDrag } from './usePointerDrag';

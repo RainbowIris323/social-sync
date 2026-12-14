@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import type { PreviewPlayer } from '../../engine/previewPlayer';
-import type { ClipRef, EditAction } from '../../project/editorState';
+import type { ClipRef, EditAction } from '../../project/edits';
 import { packRows } from '../../project/items';
 import type { Project } from '../../project/schema';
 import { totalDuration } from '../../project/timeline';

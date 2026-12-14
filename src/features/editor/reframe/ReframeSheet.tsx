@@ -1,4 +1,4 @@
-import { type CSSProperties, type JSX, useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { CANVAS } from '../../../project/layout';
 import { moveCrop, reframeFor, REFRAME_MAX_ZOOM, zoomCrop, zoomOf } from '../../../project/reframe';
 import { mediaDisplaySize, type NormRect, type Reframe } from '../../../project/schema';
@@ -7,6 +7,7 @@ import { clipRange } from '../clipActions';
 import { useEditorContext } from '../EditorContext';
 import { Sheet } from '../Sheet';
 import { SourceFrame, type SourceWindow } from '../SourceFrame';
+import { ZoomSlider } from '../ZoomSlider';
 import { ModeButtons } from './ModeButtons';
 import './ReframeSheet.css';
 
@@ -169,9 +170,6 @@ export function ReframeSheet(): JSX.Element | null {
           Math.max(SLIDER_MIN, Math.round(zoomOf(display, FILL_ASPECT, reframe.crop) * 100)),
         )
       : SLIDER_MIN;
-  const sliderStyle = {
-    '--p': `${String(((zoom - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN)) * 100)}%`,
-  } as CSSProperties;
 
   return (
     <Sheet
@@ -213,31 +211,18 @@ export function ReframeSheet(): JSX.Element | null {
           </SourceFrame>
         </div>
         {reframe.mode === 'fill' && (
-          <div className="rf-row">
-            <span className="lab" aria-hidden="true">
-              Zoom
-            </span>
-            <input
-              type="range"
-              aria-label="Reframe zoom"
-              min={SLIDER_MIN}
-              max={SLIDER_MAX}
-              step={1}
-              value={zoom}
-              style={sliderStyle}
-              onChange={(event) => {
-                set({
-                  mode: 'fill',
-                  crop: zoomCrop(
-                    display,
-                    FILL_ASPECT,
-                    reframe.crop,
-                    Number(event.target.value) / 100,
-                  ),
-                });
-              }}
-            />
-          </div>
+          <ZoomSlider
+            label="Reframe zoom"
+            min={SLIDER_MIN}
+            max={SLIDER_MAX}
+            value={zoom}
+            onChange={(value) => {
+              set({
+                mode: 'fill',
+                crop: zoomCrop(display, FILL_ASPECT, reframe.crop, value / 100),
+              });
+            }}
+          />
         )}
         {reframe.mode === 'fit' && (
           <div className="chips">

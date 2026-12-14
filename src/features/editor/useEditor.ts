@@ -159,7 +159,9 @@ export function useEditor(
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [toastMessage, setToastMessage] = useState<ToastMessage | null>(null);
   const project = state?.present ?? null;
-  const saveState = useAutosave(project ?? NO_PROJECT, storage);
+  // An open gesture is not saved: what is written is the project as it was before the gesture, so
+  // that leaving the editor, or the app closing, mid-gesture keeps nothing of an unfinished edit.
+  const saveState = useAutosave(state?.gesture ?? project ?? NO_PROJECT, storage);
 
   /** The latest project and media, for the poster when the editor closes. */
   const latest = useRef<{ project: Project | null; media: ReadonlyMap<string, MediaStatus> }>({

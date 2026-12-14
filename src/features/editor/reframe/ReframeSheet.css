@@ -1,4 +1,4 @@
-/* The mockup's Reframe sheet: .modes, .mode, and the zoom row (the chips and the slider are in base.css). */
+/* The mockup's Reframe sheet: .modes and .mode (the chips and the slider are in base.css; the zoom row is `ZoomSlider`). */
 .rf-clip {
   margin: 0 0 12px;
   color: var(--c-text-2);
@@ -45,16 +45,6 @@
 }
 .rf-stack .win.b {
   background: rgba(255, 255, 255, 0.07);
-}
-.rf-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 4px;
-}
-.rf-row .lab {
-  margin: 0;
-  width: 48px;
 }
 .grp .chips {
   margin-top: 12px;

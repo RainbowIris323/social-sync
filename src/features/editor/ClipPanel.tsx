@@ -12,6 +12,7 @@ import {
   splitSelected,
 } from './clipActions';
 import { useEditorContext } from './EditorContext';
+import { LayerButtons } from './overlay/LayerButtons';
 import { usePreviewSnapshot } from './previewSnapshot';
 import { Sheet } from './Sheet';
 import './ClipPanel.css';
@@ -167,6 +168,7 @@ function ClipDetails(props: { withTitle: boolean }): JSX.Element {
             </button>
           </>
         )}
+        {selection?.track === 'overlay' && <LayerButtons id={selection.id} disabled={locked} />}
       </div>
       <p className="hint">Split cuts at the playhead. Drag a clip's ends to trim it.</p>
     </>

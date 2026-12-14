@@ -2,10 +2,8 @@ import {
   createContext,
   type JSX,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -14,11 +12,9 @@ import { mediaDisplaySize, newId } from '../../project/schema';
 import { Icon } from '../common/Icon';
 import { ImportStatus } from '../home/HomeParts';
 import { IMPORT_WARNING_TEXT } from '../../engine/probe';
-import { messageOf } from '../proof/useDiagnostics';
-import { chooseFile } from './chooseFile';
 import { holdsGesture } from './clipActions';
 import { useEditorContext } from './EditorContext';
-import { importMedia } from './importFlow';
+import { type MediaImport, useMediaImport } from './useMediaImport';
 import type { MediaEntry } from '../../project/schema';
 import type { ImportWarning } from '../../engine/probe';
 import './AddVideo.css';
@@ -32,39 +28,20 @@ export const ADD_VIDEO_GAP = 4;
 /** The room the Video row keeps after its last clip for the button and its gap, in CSS pixels. */
 export const ADD_VIDEO_WIDTH = ADD_VIDEO_BUTTON + ADD_VIDEO_GAP;
 
-/** What the "Add video" button and its progress card share. */
-interface AddVideoState {
-  /** The copy in progress (`fraction` is `null` when it cannot be measured), or `null`. */
-  importing: { fraction: number | null } | null;
-  /** The refusal or failure to show, or `null`. */
-  problem: string | null;
-  /** Chooses a video and adds it to the Video row. */
-  start: () => void;
-  /** Stops the copy in progress. */
-  cancel: () => void;
-  /** Hides the refusal. */
-  dismiss: () => void;
-}
-
-const AddVideoContext = createContext<AddVideoState | null>(null);
+const AddVideoContext = createContext<MediaImport | null>(null);
 
 /**
  * Holds the state of adding a video, so the button in the Video row and the progress card over the
  * editor, which are apart in the page, share it. Adding chooses the file as "New short" does,
- * imports it with role `base`, then adds a clip of the whole file after the selected Video clip
- * (or at the end when none is selected), selects it, and shows the toast "Added" and the file name, with Undo. A
- * single undo step takes back the clip and its media.
+ * imports it with role `base` (`useMediaImport`), then adds a clip of the whole file after the
+ * selected Video clip (or at the end when none is selected), selects it, and shows the toast
+ * "Added" and the file name, with Undo. A single undo step takes back the clip and its media.
  *
  * @param props - The editor's content.
  * @returns The content, with the state provided.
  */
 export function AddVideoProvider(props: { children: ReactNode }): JSX.Element {
   const editor = useEditorContext();
-  const [importing, setImporting] = useState<AddVideoState['importing']>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  /** Whether a chooser is open or an import is running, set before the chooser opens. */
-  const busy = useRef(false);
   /** An import that has finished and waits for the editor to have no open gesture. */
   const [finished, setFinished] = useState<{
     media: MediaEntry;
@@ -77,57 +54,15 @@ export function AddVideoProvider(props: { children: ReactNode }): JSX.Element {
   useEffect(() => {
     latest.current = editor;
   }, [editor]);
-  // Closing the editor stops a copy in progress.
-  useEffect(
-    () => () => {
-      abort.current?.abort();
+  const { gestureOpen, sheet } = editor;
+  const state = useMediaImport({
+    role: 'base',
+    accept: 'video',
+    // Held until no gesture is open, so it is its own undo step and does not join a drag.
+    onImported: (media, warnings) => {
+      setFinished({ media, warnings });
     },
-    [],
-  );
-  const { storage, project, gestureOpen, sheet } = editor;
-  const projectId = project.id;
-  const copying = storage.mode === 'copy';
-
-  const add = useCallback(
-    async (file?: File): Promise<void> => {
-      const controller = new AbortController();
-      abort.current = controller;
-      setProblem(null);
-      setImporting({ fraction: copying ? 0 : null });
-      try {
-        const outcome = await importMedia({
-          storage,
-          projectId,
-          role: 'base',
-          accept: 'video',
-          ...(file && { file }),
-          onProgress: (fraction) => {
-            setImporting({ fraction });
-          },
-          signal: controller.signal,
-        });
-        if (outcome.ok === 'cancelled') {
-          return;
-        }
-        if (!outcome.ok) {
-          setProblem(outcome.message);
-          return;
-        }
-        if (controller.signal.aborted) {
-          return;
-        }
-        // Held until no gesture is open, so it is its own undo step and does not join a drag.
-        setFinished({ media: outcome.media, warnings: outcome.warnings });
-      } catch (error) {
-        setProblem(messageOf(error));
-      } finally {
-        abort.current = null;
-        busy.current = false;
-        setImporting(null);
-      }
-    },
-    [storage, projectId, copying],
-  );
+  });
 
   // Add the finished video once no gesture is open, after the selected clip as it is then.
   useEffect(() => {
@@ -157,37 +92,6 @@ export function AddVideoProvider(props: { children: ReactNode }): JSX.Element {
     toast([`Added ${media.name}`, ...warnings.map((w) => IMPORT_WARNING_TEXT[w])].join('. '), true);
   }, [finished, gestureOpen, sheet]);
 
-  const state = useMemo<AddVideoState>(
-    () => ({
-      importing,
-      problem,
-      start: () => {
-        if (busy.current) {
-          return;
-        }
-        busy.current = true;
-        if (copying) {
-          // The chooser opens inside the tap, as iOS requires.
-          void chooseFile('video').then((file) => {
-            if (file) {
-              void add(file);
-            } else {
-              busy.current = false;
-            }
-          });
-        } else {
-          void add();
-        }
-      },
-      cancel: () => {
-        abort.current?.abort();
-      },
-      dismiss: () => {
-        setProblem(null);
-      },
-    }),
-    [problem, importing, copying, add],
-  );
   return <AddVideoContext.Provider value={state}>{props.children}</AddVideoContext.Provider>;
 }
 
@@ -196,7 +100,7 @@ export function AddVideoProvider(props: { children: ReactNode }): JSX.Element {
  *
  * @returns The state.
  */
-function useAddVideo(): AddVideoState {
+function useAddVideo(): MediaImport {
   const state = useContext(AddVideoContext);
   if (!state) {
     throw new Error('Add video must be used inside AddVideoProvider.');

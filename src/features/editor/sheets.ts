@@ -1,14 +1,16 @@
 import type { ComponentType } from 'react';
 import { ClipPanel } from './ClipPanel';
+import { OverlaySheet } from './overlay/OverlaySheet';
 import { ReframeSheet } from './reframe/ReframeSheet';
 import type { SheetId } from './useEditor';
 
 /**
  * The editor's sheets, by id. Each renders a `Sheet` and reads the editor through
  * `useEditorContext`. A tool or top-bar button whose sheet is not here is disabled. The clip
- * panel and Reframe are registered; later steps register Overlay, Text and Export.
+ * panel, Reframe and Overlay are registered; later steps register Text and Export.
  */
 export const SHEETS: Partial<Record<SheetId, ComponentType>> = {
   clip: ClipPanel,
   reframe: ReframeSheet,
+  overlay: OverlaySheet,
 };

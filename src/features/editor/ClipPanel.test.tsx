@@ -6,6 +6,7 @@ import { fakePlayer, type FakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { sampleProject } from '../../project/sampleProject';
+import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
 import { EditorScreen } from './EditorScreen';
 
@@ -34,11 +35,11 @@ afterEach(() => {
 });
 
 /** Opens the sample project in the editor. */
-async function openEditor(): Promise<void> {
+async function openEditor(project: Project = sampleProject()): Promise<void> {
   const storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}` });
   storage.files.set('m1.mp4', new File(['v'], 'talk.mp4'));
   storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
-  await storage.saveProject('p1', sampleProject());
+  await storage.saveProject('p1', project);
   render(<EditorScreen projectId="p1" storage={storage} platform="windows" />);
   await screen.findByRole('group', { name: 'Timeline' });
 }
@@ -114,7 +115,7 @@ describe('ClipPanel', () => {
 
   it('shows an overlay with its credit, and no move buttons', async () => {
     await openEditor();
-    fireEvent.click(screen.getByRole('button', { name: /^Overlay 1: Channel A clip, / }));
+    fireEvent.click(screen.getByRole('button', { name: /^Overlay 1: Channel A clip, 0:01\.0 / }));
     fireEvent.click(screen.getByRole('button', { name: /^Clip details/ }));
     const panel = screen.getByRole('dialog', { name: 'Selected clip' });
     expect(within(panel).getByText('Overlay 1 clip')).toBeInTheDocument();
@@ -147,6 +148,52 @@ describe('ClipPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Video: Take 1, / }));
     fireEvent.click(screen.getByRole('button', { name: 'Reframe' }));
     expect(screen.getByRole('button', { name: /^Clip details/ })).toBeDisabled();
+  });
+});
+
+describe('layers in the clip panel', () => {
+  /** The sample project with o2 on layer 1 over 2 to 4 s (and optionally o3 on layer 0). */
+  function layered(withO3: boolean): Project {
+    const project = sampleProject();
+    const o1 = defined(project.overlays[0]);
+    project.overlays.push({ ...o1, id: 'o2', layer: 1, start: 2, end: 4 });
+    if (withO3) {
+      project.overlays.push({ ...o1, id: 'o3', layer: 0, start: 3.5, end: 4.5 });
+    }
+    return project;
+  }
+
+  /** Selects o1 and opens the clip panel. */
+  async function openOverlayPanel(project: Project): Promise<HTMLElement> {
+    await openEditor(project);
+    fireEvent.click(screen.getByRole('button', { name: /^Overlay 1: Channel A clip, 0:01\.0 / }));
+    fireEvent.click(screen.getByRole('button', { name: /^Clip details/ }));
+    return screen.getByRole('dialog', { name: 'Selected clip' });
+  }
+
+  it('brings an overlay forward as its own undo step, and offers nothing for a Video clip', async () => {
+    const panel = await openOverlayPanel(layered(false));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Bring forward' }));
+    expect(current().overlays.map((o) => [o.id, o.layer])).toEqual([
+      ['o1', 1],
+      ['o2', 0],
+    ]);
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Undo' }));
+    expect(current().overlays.map((o) => [o.id, o.layer])).toEqual([
+      ['o1', 0],
+      ['o2', 1],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /^Video: Take 1, / }));
+    expect(screen.queryByRole('button', { name: 'Bring forward' })).not.toBeInTheDocument();
+  });
+
+  it('disables Send backward on layer 0 and says so when there is no room to swap', async () => {
+    const panel = await openOverlayPanel(layered(true));
+    expect(within(panel).getByRole('button', { name: 'Send backward' })).toBeDisabled();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Bring forward' }));
+    expect(screen.getByText('Another overlay is in the way on that layer.')).toBeInTheDocument();
+    expect(defined(current().overlays[0]).layer).toBe(0);
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Undo' })).toBeDisabled();
   });
 });
 

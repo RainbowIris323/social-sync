@@ -10,6 +10,9 @@
   grid-area: tools;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
+  /* Above the stage's overflow, as the top bar is (EditorScreen.css). */
+  position: relative;
+  z-index: 2;
 }
 .tools::-webkit-scrollbar {
   display: none;

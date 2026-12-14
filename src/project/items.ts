@@ -313,6 +313,32 @@ export function textRangeFor(
   return top ? { start: item.start, end: top.end } : null;
 }
 
+/** The smallest and largest size of a text, as a multiple of its preset's size. */
+export const TEXT_SCALE_RANGE = { min: 0.5, max: 3 } as const;
+
+/**
+ * Keeps the placement in a text patch valid: the centre inside the canvas and the scale between
+ * `TEXT_SCALE_RANGE.min` and `.max`. Other fields pass through.
+ *
+ * @param patch - The wanted changes to a text item.
+ * @returns The patch with its centre and scale limited.
+ */
+export function fitTextPatch<T extends { center?: { x: number; y: number }; scale?: number }>(
+  patch: T,
+): T {
+  const result = { ...patch };
+  if (patch.center) {
+    result.center = {
+      x: Math.min(Math.max(patch.center.x, 0), CANVAS.width),
+      y: Math.min(Math.max(patch.center.y, 0), CANVAS.height),
+    };
+  }
+  if (patch.scale !== undefined) {
+    result.scale = Math.min(Math.max(patch.scale, TEXT_SCALE_RANGE.min), TEXT_SCALE_RANGE.max);
+  }
+  return result;
+}
+
 /**
  * Moves an overlay's frame, keeping it inside the canvas.
  *

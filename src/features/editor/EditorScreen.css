@@ -7,6 +7,9 @@
   height: calc(56px + var(--sat));
   flex: none;
   grid-area: top;
+  /* Above the stage's overflow: a selection handle's touch area reaches 44 px outside the canvas. */
+  position: relative;
+  z-index: 2;
 }
 .top .name {
   flex: 1;

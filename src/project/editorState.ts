@@ -1,5 +1,6 @@
 import {
   clampItems,
+  fitTextPatch,
   rippleInsert,
   rippleRemove,
   shiftOverlayLayer,
@@ -603,7 +604,7 @@ export function applyEdit(project: Project, action: EditAction): Project {
     case 'addText':
       return { ...project, texts: [...project.texts, action.text] };
     case 'updateText': {
-      const texts = patchEntry<TextItem>(project.texts, action.id, action.patch);
+      const texts = patchEntry<TextItem>(project.texts, action.id, fitTextPatch(action.patch));
       return texts ? { ...project, texts } : project;
     }
   }

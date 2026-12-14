@@ -7,6 +7,9 @@
   height: 52px;
   flex: none;
   grid-area: trans;
+  /* Above the stage's overflow, as the top bar is (EditorScreen.css). */
+  position: relative;
+  z-index: 2;
 }
 .play {
   width: var(--tap);

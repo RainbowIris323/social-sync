@@ -248,6 +248,10 @@ label.lab,
   border-color: var(--c-accent);
   color: var(--c-text);
 }
+.chip[disabled] {
+  opacity: 0.38;
+  cursor: default;
+}
 input[type='range'] {
   -webkit-appearance: none;
   appearance: none;

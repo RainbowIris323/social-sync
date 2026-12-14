@@ -542,6 +542,30 @@ describe('edits keep the project valid', () => {
   });
 });
 
+describe('text edits keep the text on the canvas', () => {
+  const update = (patch: Partial<Omit<Project['texts'][number], 'id'>>): Project['texts'][number] =>
+    defined(applyEdit(sampleProject(), { type: 'updateText', id: 't1', patch }).texts[0]);
+
+  it('keeps the centre inside the canvas', () => {
+    expect(update({ center: { x: -50, y: 5000 } }).center).toEqual({ x: 0, y: 1920 });
+    expect(update({ center: { x: 2000, y: -1 } }).center).toEqual({ x: 1080, y: 0 });
+    expect(update({ center: { x: 300, y: 900 } }).center).toEqual({ x: 300, y: 900 });
+  });
+
+  it('keeps the scale between 0.5 and 3', () => {
+    expect(update({ scale: 0.1 }).scale).toBe(0.5);
+    expect(update({ scale: 7 }).scale).toBe(3);
+    expect(update({ scale: 1.25 }).scale).toBe(1.25);
+  });
+
+  it('leaves the other fields of the patch alone', () => {
+    expect(update({ text: 'x', center: { x: -1, y: 10 } })).toMatchObject({
+      text: 'x',
+      center: { x: 0, y: 10 },
+    });
+  });
+});
+
 describe('overlayRoom', () => {
   it('runs to the timeline end, or to the next overlay on the same layer', () => {
     // The sample timeline is 5 s long and o1 runs 1 to 3 s on layer 0.

@@ -378,4 +378,132 @@ describe('Preview selection', () => {
     expect(frame()).toEqual(ABOVE_HEAD_SLOT);
     expect(undo()).toBeDisabled();
   });
+
+  describe('free text', () => {
+    /** The sample project with free text 'hello' from 0 to 5 s, and 10 canvas pixels a character. */
+    async function openWithText(): Promise<void> {
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        save: vi.fn(),
+        restore: vi.fn(),
+        measureText: (line: string) => ({ width: line.length * 10 }),
+      } as unknown as CanvasRenderingContext2D);
+      const project = sampleProject();
+      project.texts.push({
+        id: 't2',
+        role: 'text',
+        text: 'hello',
+        start: 0,
+        end: 5,
+        center: { x: 540, y: 820 },
+        scale: 1,
+        styleId: 'tape',
+      });
+      await openEditor(project);
+    }
+
+    /** The free text in the project the player last got. */
+    function item() {
+      const texts = defined(thePlayer().setProject.mock.calls.at(-1)?.[0]).texts;
+      return defined(texts.find((t) => t.id === 't2'));
+    }
+
+    /** The box is 104 by 88.34 canvas pixels, centred on the text. */
+    const BOX_WIDTH = 104;
+
+    it('selects free text under a tap, and the title selects nothing', async () => {
+      await openWithText();
+      tap(540, 660);
+      expect(screen.queryByRole('group', { name: 'Selection' })).not.toBeInTheDocument();
+      tap(540, 820);
+      expect(screen.getByRole('group', { name: 'Selection' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Text: hello, / })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      // The box is where the text is: 104 canvas pixels wide at 3 canvas pixels per CSS pixel.
+      expect(screen.getByRole('group', { name: 'Selection' })).toHaveStyle({
+        left: `${String((540 - BOX_WIDTH / 2) / 3)}px`,
+        width: `${String(BOX_WIDTH / 3)}px`,
+      });
+      tap(540, 1500);
+      expect(screen.queryByRole('group', { name: 'Selection' })).not.toBeInTheDocument();
+    });
+
+    it('moves the centre by the drag, as one undo step', async () => {
+      await openWithText();
+      tap(540, 820);
+      drag(move(), 10, 10);
+      expect(item().center).toEqual({ x: 570, y: 850 });
+      fireEvent.click(undo());
+      expect(item().center).toEqual({ x: 540, y: 820 });
+      expect(undo()).toBeDisabled();
+    });
+
+    it('keeps the centre inside the canvas', async () => {
+      await openWithText();
+      tap(540, 820);
+      drag(move(), 900, -900);
+      expect(item().center).toEqual({ x: 1080, y: 0 });
+    });
+
+    it('scales about the centre from a corner, by the outward distance', async () => {
+      await openWithText();
+      tap(540, 820);
+      const corner = screen.getByRole('button', { name: 'Resize selection, bottom right' });
+      drag(corner, BOX_WIDTH / 8 / 3, 0);
+      expect(item().scale).toBeCloseTo(1.25, 9);
+      expect(item().center).toEqual({ x: 540, y: 820 });
+      fireEvent.click(undo());
+      expect(item().scale).toBe(1);
+      // From the left, outward is leftward; and the scale stays between 0.5 and 3.
+      drag(
+        screen.getByRole('button', { name: 'Resize selection, top left' }),
+        -BOX_WIDTH / 8 / 3,
+        0,
+      );
+      expect(item().scale).toBeCloseTo(1.25, 9);
+      fireEvent.click(undo());
+      drag(screen.getByRole('button', { name: 'Resize selection, bottom right' }), 500, 0);
+      expect(item().scale).toBe(3);
+      fireEvent.click(undo());
+      drag(screen.getByRole('button', { name: 'Resize selection, bottom right' }), -500, 0);
+      expect(item().scale).toBe(0.5);
+    });
+
+    it('changes nothing for a tap on the box, and puts a cancelled drag back', async () => {
+      await openWithText();
+      tap(540, 820);
+      drag(move(), 2, 1);
+      expect(item().center).toEqual({ x: 540, y: 820 });
+      expect(undo()).toBeDisabled();
+      drag(move(), 40, 40, 'cancel');
+      expect(item().center).toEqual({ x: 540, y: 820 });
+      expect(undo()).toBeDisabled();
+    });
+
+    it('shows the box only while the text is showing, and sets the drag flag during a drag', async () => {
+      await openWithText();
+      tap(540, 820);
+      drag(move(), 40, 40, 'none');
+      const { isTimelineDragging } = await import('./dragState');
+      expect(isTimelineDragging()).toBe(true);
+      fireEvent.pointerUp(move(), { pointerId: 1, clientX: 140, clientY: 140 });
+      expect(isTimelineDragging()).toBe(false);
+      act(() => {
+        thePlayer().seek(5);
+      });
+      expect(screen.queryByRole('group', { name: 'Selection' })).not.toBeInTheDocument();
+    });
+
+    it('puts the text back by one edit when a drag inside a sheet gesture is cancelled', async () => {
+      await openWithText();
+      tap(540, 820);
+      fireEvent.click(screen.getByRole('button', { name: 'Reframe' }));
+      drag(move(), 10, 10);
+      expect(item().center).toEqual({ x: 570, y: 850 });
+      expect(undo()).toBeDisabled();
+      drag(move(), 40, 40, 'cancel');
+      expect(item().center).toEqual({ x: 570, y: 850 });
+    });
+  });
 });

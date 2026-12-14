@@ -1,0 +1,55 @@
+/* The mockup's Text sheet: .seg (the kind switch), .presets and .pre (the style presets). The chips,
+   the field and the hint are in base.css. */
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--c-sunken);
+}
+.seg button {
+  min-height: var(--tap);
+  border-radius: 9px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--c-text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--c-raised);
+  color: var(--c-text);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+}
+textarea.field {
+  resize: none;
+  line-height: 1.35;
+}
+.presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pre {
+  height: 74px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--c-line);
+  display: grid;
+  place-items: center;
+  background: radial-gradient(120% 90% at 30% 20%, #4b5d66, #22292d);
+  padding: 6px;
+  overflow: hidden;
+}
+.pre[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 3px var(--c-accent-soft);
+}
+.pre .smp {
+  font: 800 17px/1 var(--f-num);
+  padding: 6px 9px;
+  letter-spacing: 0.01em;
+}

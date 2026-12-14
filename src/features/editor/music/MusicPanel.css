@@ -1,47 +1,4 @@
-/* The mockup's .toggle and .sw, for the Fade in and Fade out switches. */
+/* The Fade in and Fade out switches sit together in a group. */
 .mp-fades {
   margin-bottom: 14px;
-}
-.mp-toggle {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: var(--tap);
-  padding: 6px 0;
-  border-top: 1px solid var(--c-line);
-  width: 100%;
-  text-align: left;
-}
-.mp-toggle span {
-  flex: 1;
-}
-.mp-toggle b {
-  display: block;
-  font-weight: 600;
-}
-.mp-sw {
-  position: relative;
-  width: 50px;
-  height: 30px;
-  border-radius: 15px;
-  background: var(--c-line-strong);
-  flex: none;
-  transition: background var(--dur);
-}
-.mp-sw::after {
-  content: '';
-  position: absolute;
-  left: 3px;
-  top: 3px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform var(--dur) var(--ease);
-}
-.mp-toggle[aria-checked='true'] .mp-sw {
-  background: var(--c-accent);
-}
-.mp-toggle[aria-checked='true'] .mp-sw::after {
-  transform: translateX(20px);
 }

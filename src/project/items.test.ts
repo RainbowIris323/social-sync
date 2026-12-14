@@ -160,6 +160,15 @@ describe('defaults', () => {
     expect(result.crop).toEqual({ x: 0, y: 0.341796875, width: 1, height: 0.31640625 });
   });
 
+  it('is heard only when its media is a video with sound', () => {
+    const made = (media: typeof m2): boolean =>
+      defined(defaultOverlay({ id: 'n', media, at: 0, timelineDuration: 10, others: [] })).muted;
+    expect(made({ ...m2, hasAudio: true })).toBe(false);
+    expect(made({ ...m2, hasAudio: false })).toBe(true);
+    expect(made(m3)).toBe(true);
+    expect(made({ ...m3, hasAudio: true })).toBe(true);
+  });
+
   it('uses the default length for an image', () => {
     const result = defined(
       defaultOverlay({ id: 'n', media: m3, at: 0, timelineDuration: 10, others: [] }),

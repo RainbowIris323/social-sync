@@ -34,7 +34,7 @@ import type { ToastMessage } from './Toast';
 import { type SaveState, useAutosave } from './useAutosave';
 
 /** The editor's sheets: the tool sheets, the clip panel and the export sheet. */
-export type SheetId = 'reframe' | 'overlay' | 'text' | 'clip' | 'music' | 'export';
+export type SheetId = 'reframe' | 'overlay' | 'text' | 'clip' | 'music' | 'volume' | 'export';
 
 /** Everything the editor's components need, through `useEditorContext`. */
 export interface EditorHandle {

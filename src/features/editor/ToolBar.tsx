@@ -13,6 +13,7 @@ const SHEET_TOOLS: readonly { sheet: SheetId; label: string; icon: IconName }[] 
   { sheet: 'overlay', label: 'Overlay', icon: 'overlay' },
   { sheet: 'text', label: 'Text', icon: 'text' },
   { sheet: 'music', label: 'Music', icon: 'music' },
+  { sheet: 'volume', label: 'Volume', icon: 'vol' },
 ];
 
 /**
@@ -42,7 +43,7 @@ function SplitTool(): JSX.Element {
 
 /**
  * The tool bar under the timeline on a phone, and the rail on the left from 900 px: Split,
- * Delete, Reframe, Overlay, Text and Music. Split cuts the selected clip at the playhead and Delete
+ * Delete, Reframe, Overlay, Text, Music and Volume. Split cuts the selected clip at the playhead and Delete
  * removes it; both are disabled while a sheet that holds a gesture is open. A tool whose sheet
  * is not registered in `SHEETS` is disabled. Pressing the open tool closes its sheet; pressing
  * another opens that one in its place.

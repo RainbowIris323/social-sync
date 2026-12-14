@@ -1,6 +1,7 @@
 import { type JSX, useId, useState } from 'react';
 import { MUSIC_FADE_SECONDS } from '../../../project/schema';
 import { formatTime } from '../../common/format';
+import { Switch } from '../../common/Switch';
 import { clipRange } from '../clipActions';
 import { useEditorContext } from '../EditorContext';
 import './MusicPanel.css';
@@ -17,23 +18,14 @@ function FadeSwitch(props: {
   seconds: number;
   onChange: (seconds: number) => void;
 }): JSX.Element {
-  const on = props.seconds > 0;
   return (
-    <button
-      type="button"
-      role="switch"
-      className="mp-toggle"
-      aria-checked={on}
-      aria-label={props.name}
-      onClick={() => {
-        props.onChange(on ? 0 : MUSIC_FADE_SECONDS);
+    <Switch
+      label={props.name}
+      checked={props.seconds > 0}
+      onChange={(on) => {
+        props.onChange(on ? MUSIC_FADE_SECONDS : 0);
       }}
-    >
-      <span>
-        <b>{props.name}</b>
-      </span>
-      <i className="mp-sw" aria-hidden="true" />
-    </button>
+    />
   );
 }
 

@@ -128,12 +128,7 @@ export function OverlaySheet(): JSX.Element {
       {adding && <FilePicker fileImport={fileImport} onPick={makeDraft} />}
       {overlay && media && (
         <>
-          {media.kind === 'video' && (
-            <>
-              <PartToUse overlay={overlay} media={media} />
-              <p className="hint">Overlay clips play without their sound.</p>
-            </>
-          )}
+          {media.kind === 'video' && <PartToUse overlay={overlay} media={media} />}
           <CropPicker overlay={overlay} media={media} />
           <div className="grp">
             <label className="lab" htmlFor={creditId}>

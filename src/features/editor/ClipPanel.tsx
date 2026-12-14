@@ -1,6 +1,7 @@
 import { type JSX, useEffect } from 'react';
 import { Icon } from '../common/Icon';
 import { formatTime } from '../common/format';
+import { Switch } from '../common/Switch';
 import {
   canDelete,
   canMove,
@@ -183,9 +184,41 @@ function ClipDetails(props: { withTitle: boolean }): JSX.Element {
           </>
         )}
       </dl>
+      {selection?.track === 'overlay' && <OverlaySound id={selection.id} disabled={locked} />}
       {actions}
       {hint}
     </>
+  );
+}
+
+/**
+ * The "Sound" switch of a selected overlay whose media is a video with sound: on means the
+ * overlay is heard (not muted). Each press is one undo step.
+ *
+ * @param props - The overlay's id, and whether the switch is disabled (a sheet holds a gesture).
+ * @returns The switch, or nothing for an overlay without sound of its own.
+ */
+function OverlaySound(props: { id: string; disabled: boolean }): JSX.Element | null {
+  const { project, dispatch } = useEditorContext();
+  const overlay = project.overlays.find((o) => o.id === props.id);
+  const media = project.media.find((m) => m.id === overlay?.mediaId);
+  if (!overlay || media?.kind !== 'video' || !media.hasAudio) {
+    return null;
+  }
+  return (
+    <div className="grp">
+      <Switch
+        label="Sound"
+        checked={!overlay.muted}
+        disabled={props.disabled}
+        onChange={(on) => {
+          dispatch({
+            type: 'edit',
+            action: { type: 'updateOverlay', id: overlay.id, patch: { muted: !on } },
+          });
+        }}
+      />
+    </div>
   );
 }
 

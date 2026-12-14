@@ -220,7 +220,8 @@ export function shiftOverlayLayer(
 }
 
 /**
- * Makes an overlay of a media file, on the lowest layer that is free for its span.
+ * Makes an overlay of a media file, on the lowest layer that is free for its span. It is heard
+ * (not muted) exactly when the media is a video with sound.
  *
  * @param args - The new id, the media, where on the timeline it starts, the timeline's length
  * and the overlays that already exist.
@@ -254,7 +255,7 @@ export function defaultOverlay(args: {
     crop: defaultCrop(mediaDisplaySize(media), ABOVE_HEAD_SLOT.width / ABOVE_HEAD_SLOT.height),
     frame: { ...ABOVE_HEAD_SLOT },
     credit: '',
-    muted: true,
+    muted: !(media.kind === 'video' && media.hasAudio),
   };
 }
 

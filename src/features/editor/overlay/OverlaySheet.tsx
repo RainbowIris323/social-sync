@@ -33,7 +33,8 @@ const WAYS: readonly { value: Way; label: string; icon: IconName }[] = [
 /**
  * The overlay sheet, registered in `SHEETS` as `overlay`. Opened with no overlay selected it is
  * "Add overlay", with three ways in: "From file", "From link" and "Images" (an image search); the
- * way cannot change while a file is copied or fetched. Choosing a file (or a recent one), fetching
+ * way cannot change while a file is copied or fetched, and a refusal is not carried to another
+ * way. Choosing a file (or a recent one), fetching
  * a link or picking a search result makes a draft, an overlay at the playhead (a fetched one
  * credited to the link's site, a picked one with the result's credit), and the part, crop and
  * credit change that draft. Opened with an overlay selected it is "Edit overlay" on that overlay,
@@ -121,6 +122,12 @@ export function OverlaySheet(): JSX.Element {
   /** The way in shown when adding. */
   const [way, setWay] = useState<Way>('file');
   const busy = fileImport.importing !== null || mediaFetch.fetching !== null;
+  /** Shows another way in; a refusal from the one before does not follow. */
+  const showWay = (next: Way): void => {
+    fileImport.dismiss();
+    mediaFetch.dismiss();
+    setWay(next);
+  };
 
   const adding = editId === null;
   const overlay = project.overlays.find((o) => o.id === (editId ?? draftId));
@@ -169,7 +176,7 @@ export function OverlaySheet(): JSX.Element {
             label="Where the overlay comes from"
             options={WAYS}
             value={way}
-            onChange={setWay}
+            onChange={showWay}
             disabled={busy}
           />
           {way === 'file' && <FilePicker fileImport={fileImport} onPick={makeDraft} />}

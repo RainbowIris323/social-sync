@@ -27,12 +27,36 @@ interface Shown {
 const NONE: readonly ImageResult[] = [];
 
 /**
+ * A result's thumbnail, or the image icon when it failed to arrive or its bytes cannot be drawn.
+ *
+ * @param props - The thumbnail's object URL (`null` when it failed), and its text alternative.
+ * @returns The picture or the icon.
+ */
+function Thumbnail(props: { src: string | null; alt: string }): JSX.Element {
+  const { src, alt } = props;
+  /** The object URL that could not be drawn, if any. */
+  const [broken, setBroken] = useState<string | null>(null);
+  if (src === null || src === broken) {
+    return <Icon name="image" />;
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => {
+        setBroken(src);
+      }}
+    />
+  );
+}
+
+/**
  * The "Images" pane: a search of Openverse and Wikimedia Commons through the core, made only when
  * Search (or Enter in the field) or More results is pressed, and the results as a grid of
  * buttons with their thumbnails and credits. Pressing one fetches the image, and the finished
  * media is handed over with the result's credit. A new search replaces the results when it
- * answers; one that fails keeps them, with its sentence shown as a refusal; an answer to an
- * older search is dropped.
+ * answers, and clears a refused pick; one that fails keeps them, with its sentence shown as a
+ * refusal; an answer to an older search is dropped.
  *
  * @param props - The fetch flow (from `useMediaFetch`, held by the sheet), and what a finished
  *   fetch does: it gets the media and the result's credit.
@@ -78,6 +102,10 @@ export function ImagesPane(props: {
           return;
         }
         setFailure(null);
+        if (first) {
+          // A refused pick belongs to the results before.
+          fetcher.dismiss();
+        }
         setShown((before) => {
           const all = first || before === null ? [] : [...before.results];
           const ids = new Set(all.map((r) => r.id));
@@ -198,8 +226,7 @@ export function ImagesPane(props: {
                 }}
               >
                 <span className="ithumb">
-                  {thumbnail === null && <Icon name="image" />}
-                  {typeof thumbnail === 'string' && <img src={thumbnail} alt={result.title} />}
+                  {thumbnail !== undefined && <Thumbnail src={thumbnail} alt={result.title} />}
                 </span>
                 <span className="icredit">{result.credit}</span>
               </button>

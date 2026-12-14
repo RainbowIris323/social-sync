@@ -673,6 +673,28 @@ describe('OverlaySheet: from a link', () => {
     expect([...storage.files.keys()]).toEqual(['m1.mp4', 'm2.mp4', 'm4.png']);
   });
 
+  it('clears a refusal from the link when another pane is chosen', async () => {
+    const PAGE = 'https://www.youtube.com/watch?v=x';
+    fetches = { [PAGE]: new StorageError('refused', WEB_PAGE) };
+    const sheet = await openSheet(3);
+    fetchLink(sheet, PAGE);
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(WEB_PAGE);
+    fireEvent.click(ways(sheet, 'Images'));
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(ways(sheet, 'From link'));
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears a refused file when another pane is chosen', async () => {
+    vi.mocked(importMedia).mockResolvedValue({ ok: false, message: 'This file is empty.' });
+    const sheet = await openSheet(3);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Choose a video or image' }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('This file is empty.');
+    fireEvent.click(ways(sheet, 'From link'));
+    fireEvent.click(ways(sheet, 'From file'));
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('refuses a bad link without asking the core', async () => {
     const sheet = await openSheet(3);
     const fetchSpy = vi.spyOn(storage, 'fetchMedia');
@@ -835,6 +857,19 @@ describe('OverlaySheet: from an image search', () => {
     await waitFor(() => {
       expect(added()).toHaveLength(1);
     });
+  });
+
+  it('clears a refused pick when a new search answers', async () => {
+    fetches = { 'File:Lake.jpg': new StorageError('refused', REFUSED) };
+    const sheet = await openSheet(3);
+    await searchLake(sheet);
+    fireEvent.click(result(sheet, /^Lake at dawn/));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(REFUSED);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Search' }));
+    await waitFor(() => {
+      expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(result(sheet, /^Lake at dawn/)).toBeInTheDocument();
   });
 
   it('cannot switch pane or pick again while a picked image is fetched, until Cancel', async () => {

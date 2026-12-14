@@ -236,6 +236,17 @@ describe('ImagesPane', () => {
     expect(within(lake).queryByRole('img', { hidden: true })).toBeNull();
   });
 
+  it('shows the image icon on a tile whose thumbnail cannot be drawn', async () => {
+    renderPane(createMemorySources({ pages: [page([LAKE])] }));
+    search('lake');
+    const lake = await screen.findByRole('button', { name: /^Lake at dawn/ });
+    const image = await within(lake).findByRole('img', { hidden: true });
+    expect(lake.querySelector('svg.ic')).toBeNull();
+    fireEvent.error(image);
+    expect(lake.querySelector('svg.ic')).not.toBeNull();
+    expect(within(lake).queryByRole('img', { hidden: true })).toBeNull();
+  });
+
   it('adds a picked image as a draft with its credit, source and attribution', async () => {
     const fetch = fetcher();
     const onFetched = vi.fn();

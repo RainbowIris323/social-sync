@@ -35,6 +35,21 @@ hot reload instead.
 
 The checks that CI runs are listed in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
+### Driving the built app from a script
+
+Scripts that drive the built app (the milestone proofs) cannot click through a
+native file dialog. When the environment variable
+`SOCIAL_SYNC_AUTOMATION_PICKS` holds a `;`-separated list of absolute paths,
+each "choose a file" on desktop (the `media_pick` command) returns the next
+path from the list without showing the dialog, and returns nothing once the
+list is used up. The path is still recorded in the grants registry and allowed
+in the asset protocol, exactly as a picked file is. Leave the variable unset in
+normal use.
+
+To let a script reach the web view, start the app with
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and connect
+with Playwright's `chromium.connectOverCDP('http://127.0.0.1:9333')`.
+
 ## How CI builds the apps
 
 Two workflows live in `.github/workflows/`:

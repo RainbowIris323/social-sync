@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
+import { StorageCheckScreen } from './features/dev/StorageCheckScreen';
 import { ProofScreen } from './features/proof/ProofScreen';
 import { getAppInfo, type AppInfo } from './platform/appInfo';
 
-/** The root screen: the home view, or the developer proof screen at `#proof`. */
+/**
+ * The root screen: the home view, the developer proof screen at `#proof`, or the developer storage
+ * check at `#storage`.
+ */
 export default function App() {
   const [info, setInfo] = useState<AppInfo | null | 'unavailable'>(null);
   const [hash, setHash] = useState(window.location.hash);
@@ -35,6 +39,9 @@ export default function App() {
   if (hash === '#proof') {
     return <ProofScreen />;
   }
+  if (hash === '#storage') {
+    return <StorageCheckScreen />;
+  }
 
   return (
     <main>
@@ -47,6 +54,8 @@ export default function App() {
       )}
       <footer>
         <a href="#proof">Developer: export proof</a>
+        <br />
+        <a href="#storage">Developer: storage check</a>
       </footer>
     </main>
   );

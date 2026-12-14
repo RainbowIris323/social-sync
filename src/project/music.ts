@@ -52,12 +52,13 @@ export function musicRoom(
 }
 
 /**
- * Finds where music of a given length would go on the Music row: at 0 if the row is free there,
- * else at the playhead if free there, else after the last item; it runs to the video's end, the
- * end of the audio or the next item, whichever comes first.
+ * Finds where music of a given length would go on the Music row. The places tried, in order, are
+ * 0, the playhead and the end of the last item; the first where the row is free and at least
+ * `MIN_CLIP_SECONDS` of room is left is taken. The music runs to the video's end, the end of the
+ * audio or the next item, whichever comes first.
  *
  * @param args - The existing items, the video's length, the playhead and the audio's length.
- * @returns The start and end, or `null` when less than `MIN_CLIP_SECONDS` of room is left.
+ * @returns The start and end, or `null` when no place has `MIN_CLIP_SECONDS` of room.
  */
 function placeMusic(args: {
   music: readonly MusicItem[];
@@ -68,15 +69,17 @@ function placeMusic(args: {
   const { music, duration, playhead, seconds } = args;
   const free = (time: number): boolean =>
     !music.some((m) => m.start <= time + EPSILON && time < m.end - EPSILON);
-  let start = Math.max(0, ...music.map((m) => m.end));
-  if (free(0)) {
-    start = 0;
-  } else if (free(playhead)) {
-    start = playhead;
+  for (const start of [0, playhead, Math.max(0, ...music.map((m) => m.end))]) {
+    if (!free(start)) {
+      continue;
+    }
+    const next = Math.min(Infinity, ...music.filter((m) => m.start > start).map((m) => m.start));
+    const end = Math.min(duration, start + seconds, next);
+    if (end - start >= MIN_CLIP_SECONDS - EPSILON) {
+      return { start, end };
+    }
   }
-  const next = Math.min(Infinity, ...music.filter((m) => m.start > start).map((m) => m.start));
-  const end = Math.min(duration, start + seconds, next);
-  return end - start < MIN_CLIP_SECONDS - EPSILON ? null : { start, end };
+  return null;
 }
 
 /**
@@ -96,12 +99,13 @@ export function hasMusicRoom(args: {
 }
 
 /**
- * Makes a music item of an audio file for the Music row: it starts at 0 if the row is free there,
- * else at the playhead if free there, else after the last item; it runs to the video's end, the end
- * of the audio file or the next item, whichever comes first, and fades out at its end.
+ * Makes a music item of an audio file for the Music row: it starts at the first of 0, the
+ * playhead and the end of the last item where the row is free with at least `MIN_CLIP_SECONDS` of
+ * room; it runs to the video's end, the end of the audio file or the next item, whichever comes
+ * first, and fades out at its end.
  *
  * @param args - The new id, the audio entry, the existing items, the video's length and the playhead.
- * @returns The item, or `null` when less than `MIN_CLIP_SECONDS` of room is left.
+ * @returns The item, or `null` when no such place has `MIN_CLIP_SECONDS` of room.
  */
 export function defaultMusic(args: {
   id: string;

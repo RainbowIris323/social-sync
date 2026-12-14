@@ -81,6 +81,47 @@ describe('defaultMusic', () => {
     expect(made).toMatchObject({ start: 0, end: 5 });
   });
 
+  it('goes to the playhead when 0 is free but has too little room before the next item', () => {
+    const made = defaultMusic({
+      id: 'u2',
+      media: track(30),
+      music: [item('u1', 0.1, 4)],
+      duration: 10,
+      playhead: 6,
+    });
+    expect(made).toMatchObject({ start: 6, end: 10 });
+  });
+
+  it('goes after the last item when neither 0 nor the playhead has room', () => {
+    const made = defaultMusic({
+      id: 'u3',
+      media: track(30),
+      music: [item('u1', 0.1, 4), item('u2', 5.1, 7)],
+      duration: 10,
+      playhead: 5,
+    });
+    expect(made).toMatchObject({ start: 7, end: 10 });
+  });
+
+  it('is null when none of 0, the playhead and the end of the last item has room', () => {
+    expect(
+      defaultMusic({
+        id: 'u3',
+        media: track(30),
+        music: [item('u1', 0.1, 4), item('u2', 5.1, 9.9)],
+        duration: 10,
+        playhead: 5,
+      }),
+    ).toBeNull();
+    expect(
+      hasMusicRoom({
+        music: [item('u1', 0.1, 4), item('u2', 5.1, 9.9)],
+        duration: 10,
+        playhead: 5,
+      }),
+    ).toBe(false);
+  });
+
   it('is null when the row is full or too little room is left', () => {
     expect(
       defaultMusic({

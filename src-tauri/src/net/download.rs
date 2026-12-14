@@ -135,11 +135,15 @@ async fn start(
     if status.is_success() {
         return Ok(response);
     }
+    let retry_after = response.headers().get(RETRY_AFTER);
     let busy = status == StatusCode::TOO_MANY_REQUESTS
-        || (status == StatusCode::SERVICE_UNAVAILABLE
-            && response.headers().contains_key(RETRY_AFTER));
+        || (status == StatusCode::SERVICE_UNAVAILABLE && retry_after.is_some());
     if busy {
-        Err(StorageError::new(ErrorCode::Busy, BUSY))
+        // Only the whole-seconds form is read; a date or anything else leaves the wait unknown.
+        let seconds = retry_after
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        Err(StorageError::new(ErrorCode::Busy, BUSY).with_retry_after(seconds))
     } else {
         Err(StorageError::new(
             ErrorCode::Network,
@@ -302,22 +306,33 @@ mod tests {
         }
     }
 
+    /// The head of every request a test server received, in order.
+    type RequestLog = Arc<Mutex<Vec<String>>>;
+
     /// Starts a server on `127.0.0.1` that answers each route's path as scripted (and any other
     /// path with 404), and returns its origin.
     async fn serve(routes: Vec<Route>) -> Url {
+        serve_logged(routes).await.0
+    }
+
+    /// [`serve`], also returning the log of the requests it receives.
+    async fn serve_logged(routes: Vec<Route>) -> (Url, RequestLog) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
         let routes = Arc::new(routes);
+        let log = RequestLog::default();
+        let server_log = Arc::clone(&log);
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let routes = Arc::clone(&routes);
-                tokio::spawn(async move { answer(socket, &routes).await });
+                let log = Arc::clone(&server_log);
+                tokio::spawn(async move { answer(socket, &routes, &log).await });
             }
         });
-        origin
+        (origin, log)
     }
 
-    async fn answer(mut socket: TcpStream, routes: &[Route]) {
+    async fn answer(mut socket: TcpStream, routes: &[Route], log: &RequestLog) {
         let mut request = Vec::new();
         let mut buffer = [0; 1024];
         while !request.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -327,7 +342,9 @@ mod tests {
             }
         }
         let request = String::from_utf8_lossy(&request);
-        let path = request.split(' ').nth(1).unwrap_or_default();
+        log.lock().unwrap().push(request.to_string());
+        let target = request.split(' ').nth(1).unwrap_or_default();
+        let path = target.split('?').next().unwrap_or_default();
         let missing = status("", 404, Vec::new());
         let route = routes
             .iter()
@@ -478,6 +495,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_redirect_does_not_tell_the_next_site_where_it_came_from() {
+        let (origin, log) = serve_logged(vec![
+            redirect("/go", "/card.png"),
+            file("/card.png", "image/png", png(300)),
+        ])
+        .await;
+        let fetched = fetch_visual(&origin, "/go?token=secret").await;
+        assert_eq!(fetched.result.unwrap().kind, FileKind::Png);
+        let requests = log.lock().unwrap().clone();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].starts_with("GET /card.png "), "{}", requests[1]);
+        for request in &requests {
+            assert!(
+                !request.to_ascii_lowercase().contains("\r\nreferer:"),
+                "{request}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn download_refuses_a_redirect_to_another_scheme_or_host() {
         // Both targets are refused by the redirect policy before any connection is opened.
         let origin = serve(vec![
@@ -549,6 +586,16 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn download_refuses_an_avif_image_as_another_kind_of_file() {
+        let mut avif = b"\0\0\0\x20ftypavif\0\0\0\0".to_vec();
+        avif.resize(500, 7);
+        let origin = serve(vec![file("/photo.avif", "image/avif", avif)]).await;
+        let fetched = fetch(&origin, "/photo.avif", Accept::Image, &Cancel::new()).await;
+        assert_refused(&fetched, WEB_PAGE_SENTENCE);
+        assert!(fetched.sink.began.is_empty());
+    }
+
+    #[tokio::test]
     async fn download_refuses_a_declared_size_over_the_cap() {
         let origin = serve(vec![
             file("/big.png", "image/png", png(2000)),
@@ -588,20 +635,42 @@ mod tests {
 
     #[tokio::test]
     async fn download_reports_a_busy_site() {
+        let retry_after = |value: &str| vec![("Retry-After", value.to_string())];
         let origin = serve(vec![
             status("/limited", 429, Vec::new()),
-            status("/later", 503, vec![("Retry-After", "60".to_string())]),
+            status("/limited-120", 429, retry_after("120")),
+            status(
+                "/limited-date",
+                429,
+                retry_after("Wed, 21 Oct 2026 07:28:00 GMT"),
+            ),
+            status("/later", 503, retry_after("7")),
             status("/down", 503, Vec::new()),
         ])
         .await;
-        for path in ["/limited", "/later"] {
+        for (path, seconds) in [
+            ("/limited", None),
+            ("/limited-120", Some(120)),
+            ("/limited-date", None),
+            ("/later", Some(7)),
+        ] {
             let error = fetch_visual(&origin, path).await.result.unwrap_err();
             assert_eq!(error.code, ErrorCode::Busy, "{path}");
             assert_eq!(error.message, "The site is busy. Try again in a minute.");
+            assert_eq!(error.retry_after_seconds, seconds, "{path}");
         }
         let error = fetch_visual(&origin, "/down").await.result.unwrap_err();
         assert_eq!(error.code, ErrorCode::Network);
         assert_eq!(error.message, "The site answered with an error (503).");
+        assert_eq!(error.retry_after_seconds, None);
+
+        // A small GET reports the wait the same way.
+        let config = config(&origin);
+        let client = config.client(FETCH_USER_AGENT).unwrap();
+        let url = origin.join("/limited-120").unwrap();
+        let error = get_bytes(&client, &config, &url, 1000).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Busy);
+        assert_eq!(error.retry_after_seconds, Some(120));
     }
 
     #[tokio::test]

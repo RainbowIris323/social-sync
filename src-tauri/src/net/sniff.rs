@@ -6,6 +6,13 @@
 /// How many bytes from the start of a file [`sniff`] needs to tell every kind apart.
 pub const SNIFF_BYTES: usize = 16;
 
+/// The `ftyp` major brands of files in the MP4 container that are not video: HEIF and HEIC
+/// pictures and sequences, AVIF pictures and sequences, and M4A, M4B and M4P audio.
+const NOT_VIDEO_BRANDS: [&[u8; 4]; 11] = [
+    b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis", b"M4A ", b"M4B ",
+    b"M4P ",
+];
+
 /// The kinds of file the app fetches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -15,7 +22,7 @@ pub enum FileKind {
     Jpeg,
     /// A WebP image.
     Webp,
-    /// An MP4 video (any `ftyp` brand other than QuickTime's).
+    /// An MP4 video (any `ftyp` brand other than QuickTime's and the picture and audio brands).
     Mp4,
     /// A QuickTime video.
     Mov,
@@ -54,7 +61,13 @@ pub fn sniff(head: &[u8]) -> Option<FileKind> {
         Some(FileKind::Webp)
     } else if head.len() >= 12 && &head[4..8] == b"ftyp" {
         // The major brand follows the box type; QuickTime's is `qt  `.
-        if &head[8..12] == b"qt  " {
+        let brand = &head[8..12];
+        if NOT_VIDEO_BRANDS
+            .iter()
+            .any(|other| brand == other.as_slice())
+        {
+            None
+        } else if brand == b"qt  " {
             Some(FileKind::Mov)
         } else {
             Some(FileKind::Mp4)
@@ -88,5 +101,37 @@ mod tests {
         assert_eq!(sniff(b"RIFF\x24\0\0\0WAVEfmt "), None);
         assert_eq!(sniff(b"GIF89a\x01\0\x01\0\0\0\0\0\0\0"), None);
         assert_eq!(sniff(b"\x89PN"), None);
+    }
+
+    /// The first 16 bytes of an `ftyp` box with a major brand.
+    fn ftyp(brand: &[u8; 4]) -> Vec<u8> {
+        let mut head = b"\0\0\0\x20ftyp".to_vec();
+        head.extend_from_slice(brand);
+        head.extend_from_slice(b"\0\0\0\0");
+        head
+    }
+
+    #[test]
+    fn sniff_leaves_out_ftyp_files_that_are_not_video() {
+        for brand in [
+            b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis", b"M4A ",
+            b"M4B ", b"M4P ",
+        ] {
+            assert_eq!(
+                sniff(&ftyp(brand)),
+                None,
+                "{}",
+                String::from_utf8_lossy(brand)
+            );
+        }
+        for brand in [b"isom", b"mp42", b"avc1", b"M4V "] {
+            assert_eq!(
+                sniff(&ftyp(brand)),
+                Some(FileKind::Mp4),
+                "{}",
+                String::from_utf8_lossy(brand)
+            );
+        }
+        assert_eq!(sniff(&ftyp(b"qt  ")), Some(FileKind::Mov));
     }
 }

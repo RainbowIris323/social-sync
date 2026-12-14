@@ -155,7 +155,8 @@ impl NetConfig {
 
     /// Builds a client that sends `user_agent`, keeps no cookies and uses no proxy, gives up on a
     /// connection after the connect time-out, follows at most [`MAX_REDIRECTS`] redirects that
-    /// each pass [`Self::check_url`], and connects only to public addresses.
+    /// each pass [`Self::check_url`] and never send the previous link as `Referer`, and connects
+    /// only to public addresses.
     pub fn client(&self, user_agent: &str) -> Result<reqwest::Client> {
         let config = self.clone();
         let redirects = Policy::custom(move |attempt| {
@@ -173,6 +174,8 @@ impl NetConfig {
             .user_agent(user_agent)
             .connect_timeout(self.connect_timeout)
             .redirect(redirects)
+            // The link may carry tokens in its query; the next site has no need to see it.
+            .referer(false)
             .dns_resolver(Arc::new(PublicResolver))
             .no_proxy()
             .build()

@@ -8,6 +8,7 @@ import { grabFrame } from '../../../engine/grabFrame';
 import { renderPoster } from '../../../engine/poster';
 import { createPreviewPlayer } from '../../../engine/previewPlayer';
 import { createMemoryStorage } from '../../../platform/memoryStorage';
+import { createMemorySources } from '../../../platform/memorySources';
 import { sampleProject } from '../../../project/sampleProject';
 import type { MediaEntry, OverlayItem, Project } from '../../../project/schema';
 import { defined } from '../../../project/testHelpers';
@@ -102,7 +103,9 @@ async function openEditor(project: Project = sampleProject(), strict = false): P
   storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
   storage.files.set('m4.png', new File(['v'], 'photo.png'));
   await storage.saveProject('p1', project);
-  const editor = <EditorScreen projectId="p1" storage={storage} platform="ios" />;
+  const editor = (
+    <EditorScreen projectId="p1" storage={storage} sources={createMemorySources()} platform="ios" />
+  );
   render(strict ? <StrictMode>{editor}</StrictMode> : editor);
   await screen.findByRole('group', { name: 'Timeline' });
   await waitFor(() => {

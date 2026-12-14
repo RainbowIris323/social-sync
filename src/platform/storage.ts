@@ -1,4 +1,5 @@
 import type { MediaStorage } from '../project/schema';
+import type { FetchFrom } from './sources';
 
 /**
  * How media bytes reach Mediabunny: `url` fetches byte ranges from the media URL (the asset
@@ -62,6 +63,23 @@ export interface CopyOptions {
   signal?: AbortSignal;
 }
 
+/** A file fetched from a link into a project; its kind was decided from its first bytes. */
+export interface FetchedFile extends ImportedFile {
+  /** Whether the file is an image or a video. */
+  kind: 'image' | 'video';
+}
+
+/** Options for {@link Storage.fetchMedia}. */
+export interface FetchOptions {
+  /**
+   * Called as the fetch advances, with the fraction received from 0 to 1, or `null` when the site
+   * did not say how large the file is.
+   */
+  onProgress?: (fraction: number | null) => void;
+  /** Cancels the fetch; the promise then rejects with a `DOMException` named `AbortError`. */
+  signal?: AbortSignal;
+}
+
 /** Where projects and their media are kept. The app uses Rust commands; tests use memory. */
 export interface Storage {
   /** `link`: files stay where they are (desktop). `copy`: files are copied into the app (phones). */
@@ -114,7 +132,8 @@ export interface Storage {
    */
   pickMedia(accept: PickAccept): Promise<ImportedFile | null>;
   /**
-   * Copies a file into the app in chunks, never reading it whole. Only in mode `copy`.
+   * Copies a file into the app in chunks, never reading it whole. In mode `copy`, and in mode
+   * `link` for a file that has no path to link to (one pasted or dropped).
    *
    * @param projectId - The project the file belongs to.
    * @param mediaId - The media entry's id, which names the stored file.
@@ -128,6 +147,30 @@ export interface Storage {
     file: File,
     options?: CopyOptions,
   ): Promise<ImportedFile>;
+  /**
+   * Fetches a file from another site into the project's media folder, through the Rust core. A
+   * refused or failed fetch leaves nothing behind.
+   *
+   * @param projectId - The project the file belongs to.
+   * @param mediaId - The media entry's id, which names the stored file.
+   * @param from - Where to fetch it from.
+   * @param options - Progress and cancellation.
+   * @returns The stored file, with its name and kind.
+   */
+  fetchMedia(
+    projectId: string,
+    mediaId: string,
+    from: FetchFrom,
+    options?: FetchOptions,
+  ): Promise<FetchedFile>;
+  /**
+   * Removes a file stored in a project, such as a fetched file that was then refused. Does
+   * nothing for a linked file.
+   *
+   * @param projectId - The project the file belongs to.
+   * @param storage - Where the file's bytes live.
+   */
+  discardMedia(projectId: string, storage: MediaStorage): Promise<void>;
   /**
    * Finds a media file.
    *
@@ -147,7 +190,7 @@ export interface Storage {
 
 /**
  * A storage failure with a stable code: `not-found`, `invalid-id`, `invalid-json`, `bad-offset`,
- * `not-granted`, `no-space` or `io`.
+ * `not-granted`, `no-space` or `io`; a fetch may also fail with `refused`, `network` or `busy`.
  */
 export class StorageError extends Error {
   /** What went wrong, as a stable code. */

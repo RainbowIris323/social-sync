@@ -12,6 +12,7 @@ import {
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { recordError } from '../../platform/errorLog';
 import { createMemoryStorage } from '../../platform/memoryStorage';
+import { createMemorySources } from '../../platform/memorySources';
 import { revealFile } from '../../platform/revealFile';
 import { saveFile } from '../../platform/saveFile';
 import { holdWakeLock } from '../../platform/wakeLock';
@@ -116,7 +117,12 @@ async function openEditor(
     };
   }
   const screenEl = (
-    <EditorScreen projectId="p1" storage={storage} platform={options.platform ?? 'windows'} />
+    <EditorScreen
+      projectId="p1"
+      storage={storage}
+      sources={createMemorySources()}
+      platform={options.platform ?? 'windows'}
+    />
   );
   render(options.strict ? <StrictMode>{screenEl}</StrictMode> : screenEl);
   await screen.findByRole('group', { name: 'Timeline' });

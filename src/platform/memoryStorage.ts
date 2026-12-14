@@ -1,7 +1,10 @@
 import type { MediaStorage } from '../project/schema';
+import type { FetchFrom } from './sources';
 import {
   abortError,
   type CopyOptions,
+  type FetchedFile,
+  type FetchOptions,
   ID_PATTERN,
   type ImportedFile,
   type MediaAccess,
@@ -19,6 +22,11 @@ export interface MemoryStorageOptions {
   urlFor?: (file: File) => string;
   /** What {@link Storage.pickMedia} returns, in order; `null` once they are used up. */
   picks?: File[];
+  /**
+   * What {@link Storage.fetchMedia} answers, by link URL or Commons title: a file is stored as a
+   * copy would be, an error is thrown. Anything else cannot be reached.
+   */
+  fetches?: Readonly<Record<string, File | Error>>;
 }
 
 /**
@@ -69,7 +77,7 @@ function durationOf(project: Record<string, unknown>): number {
  * Creates storage held in memory, for tests. Projects are kept as JSON text, so a loaded project
  * never shares objects with the saved one.
  *
- * @param options - The mode, how media URLs are made, and what picking returns.
+ * @param options - The mode, how media URLs are made, and what picking and fetching return.
  * @returns The storage, and `files`: the media, keyed by stored file name or linked path. Deleting
  *   an entry makes that media missing.
  */
@@ -94,6 +102,16 @@ export function createMemoryStorage(
       urls.set(file, url);
     }
     return url;
+  };
+
+  /** Keeps a file under a project as a copy does, and returns its stored name. */
+  const store = (projectId: string, mediaId: string, file: File): string => {
+    const name = `${mediaId}.${storedExtension(file.name)}`;
+    files.set(name, file);
+    const stored = storedBy.get(projectId) ?? new Set<string>();
+    stored.add(name);
+    storedBy.set(projectId, stored);
+    return name;
   };
 
   const loadText = (id: string): string => {
@@ -198,13 +216,56 @@ export function createMemoryStorage(
         if (copyOptions.signal?.aborted) {
           throw abortError();
         }
-        const name = `${mediaId}.${storedExtension(file.name)}`;
-        files.set(name, file);
-        const stored = storedBy.get(projectId) ?? new Set<string>();
-        stored.add(name);
-        storedBy.set(projectId, stored);
+        const name = store(projectId, mediaId, file);
         copyOptions.onProgress?.(1);
         return { storage: { kind: 'stored', file: name }, name: file.name };
+      });
+    },
+
+    fetchMedia(
+      projectId: string,
+      mediaId: string,
+      from: FetchFrom,
+      fetchOptions: FetchOptions = {},
+    ): Promise<FetchedFile> {
+      return Promise.resolve().then(() => {
+        checkId(projectId);
+        checkId(mediaId);
+        const { signal, onProgress } = fetchOptions;
+        if (signal?.aborted) {
+          throw abortError();
+        }
+        const answer = options.fetches?.[from.kind === 'commons' ? from.title : from.url];
+        if (answer === undefined) {
+          throw new StorageError(
+            'network',
+            'The site could not be reached. Check the link and your connection.',
+          );
+        }
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        onProgress?.(1);
+        // Checked again after the progress report, so an abort during the fetch stores nothing.
+        if (signal?.aborted) {
+          throw abortError();
+        }
+        const name = store(projectId, mediaId, answer);
+        return {
+          storage: { kind: 'stored', file: name },
+          name: answer.name,
+          kind: answer.type.startsWith('image/') ? 'image' : 'video',
+        };
+      });
+    },
+
+    discardMedia(projectId: string, storage: MediaStorage): Promise<void> {
+      return Promise.resolve().then(() => {
+        checkId(projectId);
+        if (storage.kind === 'stored') {
+          files.delete(storage.file);
+          storedBy.get(projectId)?.delete(storage.file);
+        }
       });
     },
 

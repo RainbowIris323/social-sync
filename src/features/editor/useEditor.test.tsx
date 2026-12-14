@@ -5,6 +5,7 @@ import { fakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { getErrors } from '../../platform/errorLog';
 import { createMemoryStorage } from '../../platform/memoryStorage';
+import { createMemorySources } from '../../platform/memorySources';
 import { sampleProject } from '../../project/sampleProject';
 import { LOAD_TOLERANCE, type Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
@@ -51,7 +52,7 @@ describe('useEditor, opening a project', () => {
     // The sample's image m3 is in the media table but nothing uses it.
     const storage = await storageWith(sampleProject());
     const sweep = vi.spyOn(storage, 'sweepMedia');
-    const { result } = renderHook(() => useEditor('p1', storage));
+    const { result } = renderHook(() => useEditor('p1', storage, createMemorySources()));
     await waitFor(() => {
       expect(sweep).toHaveBeenCalledTimes(1);
     });
@@ -65,7 +66,7 @@ describe('useEditor, opening a project', () => {
   it('sweeps nothing when the project cannot be read', async () => {
     const storage = await storageWith({ ...sampleProject(), segments: [] });
     const sweep = vi.spyOn(storage, 'sweepMedia');
-    const { result } = renderHook(() => useEditor('p1', storage));
+    const { result } = renderHook(() => useEditor('p1', storage, createMemorySources()));
     await waitFor(() => {
       expect(result.current.status).toBe('failed');
     });
@@ -84,7 +85,7 @@ describe('useEditor, opening a project', () => {
     };
     const storage = await storageWith(written);
     const sweep = vi.spyOn(storage, 'sweepMedia');
-    const { result } = renderHook(() => useEditor('p1', storage));
+    const { result } = renderHook(() => useEditor('p1', storage, createMemorySources()));
     await waitFor(() => {
       expect(result.current.status).toBe('ready');
     });

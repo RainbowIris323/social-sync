@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StorageError } from './storage';
 import { chunkBytesFor, createTauriStorage, transportFor } from './tauriStorage';
 
-const { invoke, convertFileSrc } = vi.hoisted(() => ({
+const { invoke, convertFileSrc, FakeChannel } = vi.hoisted(() => ({
   invoke: vi.fn<(cmd: string, args?: unknown, options?: unknown) => Promise<unknown>>(),
   convertFileSrc: vi.fn((path: string) => `asset://localhost/${encodeURIComponent(path)}`),
+  /** Stands in for Tauri's `Channel`: the test calls `onmessage` as the core would. */
+  FakeChannel: class {
+    onmessage: (message: unknown) => void = () => undefined;
+  },
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke, convertFileSrc }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, convertFileSrc, Channel: FakeChannel }));
 
 /** A file that fails if anything reads it whole; only its slices may be read. */
 class NoWholeReadFile extends File {
@@ -126,6 +130,155 @@ describe('copyMedia', () => {
       storage.copyMedia('p1', 'm1', new File([new Uint8Array(10)], 'a.mp4')),
     ).rejects.toMatchObject({ code: 'no-space' });
     expect(callsTo('media_import_cancel')).toHaveLength(1);
+  });
+});
+
+describe('fetchMedia', () => {
+  const FETCHED = { file: 'm1.png', name: 'card.png', kind: 'image', sizeBytes: 3000 };
+  const from = { kind: 'link', url: 'https://example.com/card.png' } as const;
+
+  /** What the core sends on the progress channel. */
+  interface Progress {
+    received: number;
+    total: number | null;
+  }
+
+  it('fetches through media_fetch and maps progress to a fraction', async () => {
+    const fractions: (number | null)[] = [];
+    invoke.mockImplementation((cmd, args) => {
+      if (cmd !== 'media_fetch') {
+        return Promise.reject(new Error(`unexpected command ${cmd}`));
+      }
+      const channel = (args as { onProgress: { onmessage: (message: Progress) => void } })
+        .onProgress;
+      channel.onmessage({ received: 50, total: 200 });
+      channel.onmessage({ received: 10, total: null });
+      return Promise.resolve(FETCHED);
+    });
+
+    const fetched = await createTauriStorage('windows').fetchMedia('p1', 'm1', from, {
+      onProgress: (fraction) => fractions.push(fraction),
+    });
+
+    const calls = callsTo('media_fetch');
+    expect(calls).toHaveLength(1);
+    const args = calls[0]?.[1] as Record<string, unknown>;
+    expect(args).toMatchObject({ projectId: 'p1', mediaId: 'm1', from });
+    expect(args.onProgress).toBeInstanceOf(FakeChannel);
+    expect(fractions).toEqual([0.25, null]);
+    expect(fetched).toEqual({
+      storage: { kind: 'stored', file: 'm1.png' },
+      name: 'card.png',
+      kind: 'image',
+    });
+  });
+
+  it('cancels the fetch in the core when the signal aborts', async () => {
+    const controller = new AbortController();
+    let reject: (error: unknown) => void = () => undefined;
+    invoke.mockImplementation((cmd) => {
+      if (cmd === 'media_fetch') {
+        return new Promise((_resolve, fail) => {
+          reject = fail;
+        });
+      }
+      if (cmd === 'media_fetch_cancel') {
+        reject({ code: 'cancelled', message: 'The fetch was cancelled.' });
+        return Promise.resolve(null);
+      }
+      return Promise.reject(new Error(`unexpected command ${cmd}`));
+    });
+
+    const fetching = createTauriStorage('windows').fetchMedia('p1', 'm1', from, {
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(fetching).rejects.toSatisfy(
+      (error) => error instanceof DOMException && error.name === 'AbortError',
+    );
+    expect(callsTo('media_fetch_cancel')).toEqual([
+      ['media_fetch_cancel', { projectId: 'p1', mediaId: 'm1' }],
+    ]);
+  });
+
+  it('discards a file the core finishes fetching after the signal aborted', async () => {
+    const controller = new AbortController();
+    let resolve: (value: unknown) => void = () => undefined;
+    invoke.mockImplementation((cmd) => {
+      switch (cmd) {
+        case 'media_fetch':
+          return new Promise((done) => {
+            resolve = done;
+          });
+        case 'media_fetch_cancel':
+        case 'media_discard':
+          return Promise.resolve(null);
+        default:
+          return Promise.reject(new Error(`unexpected command ${cmd}`));
+      }
+    });
+
+    const fetching = createTauriStorage('windows').fetchMedia('p1', 'm1', from, {
+      signal: controller.signal,
+    });
+    controller.abort();
+    // The cancel arrived before the core recorded the fetch, so the fetch still finishes.
+    resolve({ file: 'm1.png', name: 'card.png', kind: 'image', sizeBytes: 3 });
+
+    await expect(fetching).rejects.toSatisfy(
+      (error) => error instanceof DOMException && error.name === 'AbortError',
+    );
+    await vi.waitFor(() => {
+      expect(callsTo('media_discard')).toEqual([
+        ['media_discard', { projectId: 'p1', file: 'm1.png' }],
+      ]);
+    });
+  });
+
+  it('does not start a fetch for a signal that has already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      createTauriStorage('windows').fetchMedia('p1', 'm1', from, { signal: controller.signal }),
+    ).rejects.toSatisfy((error) => error instanceof DOMException && error.name === 'AbortError');
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('turns a cancelled answer into an AbortError', async () => {
+    invoke.mockRejectedValue({ code: 'cancelled', message: 'The fetch was cancelled.' });
+    await expect(createTauriStorage('ios').fetchMedia('p1', 'm1', from)).rejects.toSatisfy(
+      (error) => error instanceof DOMException && error.name === 'AbortError',
+    );
+  });
+
+  it('turns any other failure into a StorageError with its sentence', async () => {
+    const message =
+      'This link is a web page, not a file. Download the file and use "From file" instead.';
+    invoke.mockRejectedValue({ code: 'refused', message });
+    const failure = createTauriStorage('windows').fetchMedia('p1', 'm1', {
+      kind: 'commons',
+      title: 'File:Lake.jpg',
+    });
+    await expect(failure).rejects.toBeInstanceOf(StorageError);
+    await expect(failure).rejects.toMatchObject({ code: 'refused', message });
+  });
+});
+
+describe('discardMedia', () => {
+  it('discards a stored file and leaves a linked one alone', async () => {
+    invoke.mockResolvedValue(null);
+    const storage = createTauriStorage('windows');
+    await storage.discardMedia('p1', { kind: 'stored', file: 'm1.png' });
+    await storage.discardMedia('p1', { kind: 'linked', path: 'D:\\clips\\talk.mp4' });
+    expect(invoke.mock.calls).toEqual([['media_discard', { projectId: 'p1', file: 'm1.png' }]]);
+  });
+
+  it('rejects with the core’s error', async () => {
+    invoke.mockRejectedValue({ code: 'invalid-id', message: 'The id must be 1 to 64 letters.' });
+    await expect(
+      createTauriStorage('windows').discardMedia('p1', { kind: 'stored', file: 'm1.png' }),
+    ).rejects.toMatchObject({ code: 'invalid-id' });
   });
 });
 

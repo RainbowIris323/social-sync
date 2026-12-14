@@ -8,6 +8,7 @@ import { fakePlayer } from '../../../tests/support/fakePlayer';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
 import { getErrors } from '../../platform/errorLog';
 import { createMemoryStorage } from '../../platform/memoryStorage';
+import { createMemorySources } from '../../platform/memorySources';
 import { sampleProject } from '../../project/sampleProject';
 import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
@@ -226,7 +227,14 @@ describe('useAutosave', () => {
     storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
     await storage.saveProject('p1', sampleProject());
     vi.spyOn(storage, 'saveProject').mockRejectedValue(new Error('disk full'));
-    render(<EditorScreen projectId="p1" storage={storage} platform="windows" />);
+    render(
+      <EditorScreen
+        projectId="p1"
+        storage={storage}
+        sources={createMemorySources()}
+        platform="windows"
+      />,
+    );
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Text' }));
     expect(await screen.findByText('Saving…')).toBeInTheDocument();

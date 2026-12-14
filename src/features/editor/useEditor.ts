@@ -10,6 +10,7 @@ import {
   type PreviewSource,
 } from '../../engine/previewPlayer';
 import { recordError } from '../../platform/errorLog';
+import type { MediaSources } from '../../platform/sources';
 import type { Storage } from '../../platform/storage';
 import type { ClipRef } from '../../project/edits';
 import {
@@ -106,6 +107,8 @@ export interface EditorHandle {
   saveState: SaveState;
   /** Where the project and its media are kept. */
   storage: Storage;
+  /** Where images are searched for. */
+  sources: MediaSources;
   /** The platform from `getAppInfo`, for example `windows` or `ios`. */
   platform: string;
 }
@@ -149,6 +152,7 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
  *
  * @param projectId - The project.
  * @param storage - Where it is kept.
+ * @param sources - Where images are searched for, handed to the editor's components.
  * @param platform - The platform from `getAppInfo`; `unknown` by default.
  * @returns `loading`, `failed` with a sentence (such as the newer-version message), or the
  *   editor handle.
@@ -156,6 +160,7 @@ function reduce(state: EditorState | null, action: EditorAction): EditorState | 
 export function useEditor(
   projectId: string,
   storage: Storage,
+  sources: MediaSources,
   platform = 'unknown',
 ):
   | { status: 'loading' }
@@ -285,7 +290,7 @@ export function useEditor(
       player.setProject(project);
     }
   }, [player, project]);
-  const sources = useMemo(() => {
+  const previewSources = useMemo(() => {
     const result = new Map<string, PreviewSource>();
     for (const [id, status] of media) {
       if (status.state === 'ready' && status.source !== null) {
@@ -299,7 +304,7 @@ export function useEditor(
     if (!player) {
       return;
     }
-    player.setSources(sources);
+    player.setSources(previewSources);
     player.setAccess(access);
     // Release the images the player no longer has.
     for (const [id, status] of shown.current) {
@@ -308,7 +313,7 @@ export function useEditor(
       }
     }
     shown.current = media;
-  }, [player, sources, access, media]);
+  }, [player, previewSources, access, media]);
 
   // When the editor closes: release the images and render the poster again.
   useEffect(() => {
@@ -430,6 +435,7 @@ export function useEditor(
     hideToast,
     saveState,
     storage,
+    sources,
     platform,
   };
 }

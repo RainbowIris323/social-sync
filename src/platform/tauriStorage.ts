@@ -1,9 +1,12 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import type { MediaStorage } from '../project/schema';
 import { DESKTOP_PLATFORMS } from './appInfo';
+import type { FetchFrom } from './sources';
 import {
   abortError,
   type CopyOptions,
+  type FetchedFile,
+  type FetchOptions,
   type ImportedFile,
   type MediaAccess,
   type MediaTransport,
@@ -32,6 +35,20 @@ interface Location {
   exists: boolean;
   path: string | null;
   sizeBytes: number;
+}
+
+/** What `media_fetch` resolves to. */
+interface RawFetched {
+  file: string;
+  name: string;
+  kind: 'image' | 'video';
+  sizeBytes: number;
+}
+
+/** What `media_fetch` sends on its progress channel; `total` is `null` when the site gave none. */
+interface FetchProgress {
+  received: number;
+  total: number | null;
 }
 
 /**
@@ -63,7 +80,7 @@ export function transportFor(platform: string): MediaTransport {
  * @param error - The rejection.
  * @returns The error.
  */
-function toStorageError(error: unknown): StorageError {
+export function toStorageError(error: unknown): StorageError {
   if (typeof error === 'object' && error !== null && 'code' in error && 'message' in error) {
     const { code, message } = error;
     if (typeof code === 'string' && typeof message === 'string') {
@@ -145,6 +162,73 @@ async function copyInChunks(
 }
 
 /**
+ * Fetches a file into a project through `media_fetch`. An abort answers at once with
+ * `abortError()` and asks the core to stop (`media_fetch_cancel`); a file the core still finishes
+ * after that (its cancel can arrive before the fetch is recorded) is discarded.
+ *
+ * @param projectId - The project.
+ * @param mediaId - The media id, which names the stored file.
+ * @param from - Where to fetch from.
+ * @param options - Progress and cancellation.
+ * @returns The stored file.
+ */
+function fetchInto(
+  projectId: string,
+  mediaId: string,
+  from: FetchFrom,
+  options: FetchOptions,
+): Promise<FetchedFile> {
+  const { signal, onProgress } = options;
+  if (signal?.aborted) {
+    return Promise.reject(abortError());
+  }
+  return new Promise<FetchedFile>((resolve, reject) => {
+    /** Whether the promise has settled, by the abort or by the core's answer. */
+    let settled = false;
+    const channel = new Channel<FetchProgress>();
+    channel.onmessage = ({ received, total }) => {
+      if (!settled) {
+        onProgress?.(total ? Math.min(1, received / total) : null);
+      }
+    };
+    const onAbort = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(abortError());
+      void call('media_fetch_cancel', { projectId, mediaId }).catch(() => undefined);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    invoke<RawFetched>('media_fetch', { projectId, mediaId, from, onProgress: channel }).then(
+      (fetched) => {
+        signal?.removeEventListener('abort', onAbort);
+        if (settled) {
+          // Aborted, but the core finished anyway: nobody wants the file.
+          void call('media_discard', { projectId, file: fetched.file }).catch(() => undefined);
+          return;
+        }
+        settled = true;
+        resolve({
+          storage: { kind: 'stored', file: fetched.file },
+          name: fetched.name,
+          kind: fetched.kind,
+        });
+      },
+      (error: unknown) => {
+        signal?.removeEventListener('abort', onAbort);
+        if (settled) {
+          return;
+        }
+        settled = true;
+        const failure = toStorageError(error);
+        reject(failure.code === 'cancelled' ? abortError() : failure);
+      },
+    );
+  });
+}
+
+/**
  * Creates the storage the app uses, backed by the Rust core's commands. Media URLs come from the
  * asset protocol (`convertFileSrc`).
  *
@@ -205,6 +289,16 @@ export function createTauriStorage(platform: string): Storage {
 
     copyMedia(projectId, mediaId, file, options = {}): Promise<ImportedFile> {
       return copyInChunks(chunkBytes, projectId, mediaId, file, options);
+    },
+
+    fetchMedia(projectId, mediaId, from, options = {}): Promise<FetchedFile> {
+      return fetchInto(projectId, mediaId, from, options);
+    },
+
+    async discardMedia(projectId: string, storage: MediaStorage): Promise<void> {
+      if (storage.kind === 'stored') {
+        await call('media_discard', { projectId, file: storage.file });
+      }
     },
 
     async accessMedia(projectId: string, storage: MediaStorage): Promise<MediaAccess | null> {

@@ -22,7 +22,9 @@ function uniqueTrimmed(values: readonly string[]): string[] {
 }
 
 /**
- * Lists the sources the overlays credit, for the description's "Clips used".
+ * Lists the sources the overlays credit, for the description's "Clips used". An overlay whose
+ * media has an `attribution` (an image from an image search) is credited by that full line, even
+ * when its on-screen credit was cleared; any other overlay by its credit.
  *
  * @param project - The project.
  * @returns Each credit once, trimmed, in order of the overlay's start time and then its layer.
@@ -30,8 +32,14 @@ function uniqueTrimmed(values: readonly string[]): string[] {
  *   or surrounding spaces is dropped: the first spelling is kept.
  */
 export function creditedSources(project: Project): string[] {
+  // A blank attribution counts as none, so the overlay's credit is used.
+  const attributions = new Map(
+    project.media.flatMap((m) => (m.attribution?.trim() ? [[m.id, m.attribution]] : [])),
+  );
   const ordered = [...project.overlays].sort((a, b) => a.start - b.start || a.layer - b.layer);
-  return uniqueTrimmed(ordered.map((overlay) => overlay.credit));
+  return uniqueTrimmed(
+    ordered.map((overlay) => attributions.get(overlay.mediaId) ?? overlay.credit),
+  );
 }
 
 /**

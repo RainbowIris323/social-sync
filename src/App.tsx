@@ -5,16 +5,18 @@ import { EditorScreen } from './features/editor/EditorScreen';
 import { ProjectsHome } from './features/home/ProjectsHome';
 import { ProofScreen } from './features/proof/ProofScreen';
 import { getAppInfo } from './platform/appInfo';
+import type { MediaSources } from './platform/sources';
 import type { Storage } from './platform/storage';
+import { createTauriSources } from './platform/tauriSources';
 import { createTauriStorage } from './platform/tauriStorage';
 
 /** The pattern of the editor's route: `#/project/<id>`. */
 const PROJECT_ROUTE = /^#\/project\/([A-Za-z0-9-]{1,64})$/;
 
-/** The app's storage once the platform is known, or why there is none. */
+/** The app's storage and image sources once the platform is known, or why there are none. */
 type StorageState =
   | { status: 'loading' }
-  | { status: 'ready'; storage: Storage; platform: string }
+  | { status: 'ready'; storage: Storage; sources: MediaSources; platform: string }
   | { status: 'none' };
 
 /**
@@ -46,6 +48,7 @@ export default function App(): JSX.Element {
           setStore({
             status: 'ready',
             storage: createTauriStorage(info.platform),
+            sources: createTauriSources(),
             platform: info.platform,
           });
         }
@@ -113,6 +116,7 @@ export default function App(): JSX.Element {
         key={project}
         projectId={project}
         storage={store.storage}
+        sources={store.sources}
         platform={store.platform}
       />
     );

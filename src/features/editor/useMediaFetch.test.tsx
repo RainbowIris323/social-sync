@@ -163,6 +163,40 @@ describe('useMediaFetch', () => {
     expect(storage.files.size).toBe(1);
   });
 
+  it('discards a file whose fetch finishes after the component has gone', async () => {
+    const storage = createMemoryStorage({
+      urlFor: (file) => `blob:${file.name}`,
+      fetches: { [URL_A]: new File(['png'], 'a.png', { type: 'image/png' }) },
+    });
+    const fetchMedia = storage.fetchMedia.bind(storage);
+    let finish: () => void = () => undefined;
+    // The core finishes the file even though the page stopped waiting for it.
+    const fetchSpy = vi.spyOn(storage, 'fetchMedia').mockImplementation(
+      (projectId: string, mediaId: string, source) =>
+        new Promise((resolve, reject) => {
+          finish = () => {
+            fetchMedia(projectId, mediaId, source).then(resolve, reject);
+          };
+        }),
+    );
+    const discardSpy = vi.spyOn(storage, 'discardMedia');
+    const onImported = vi.fn();
+    const { result, unmount } = renderFetch(storage, onImported);
+    act(() => {
+      result.current.start(from);
+    });
+    const fetched = fetchSpy.mock.results.at(-1)?.value as Promise<{ storage: unknown }>;
+    unmount();
+    finish();
+    const { storage: file } = await fetched;
+    await waitFor(() => {
+      expect(discardSpy).toHaveBeenCalledExactlyOnceWith(sampleProject().id, file);
+    });
+    expect(file).toMatchObject({ kind: 'stored' });
+    expect(storage.files.size).toBe(0);
+    expect(onImported).not.toHaveBeenCalled();
+  });
+
   it('gives the media to `then` instead of onImported when it is given', async () => {
     const onImported = vi.fn();
     const then = vi.fn();

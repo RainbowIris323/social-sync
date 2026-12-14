@@ -226,10 +226,11 @@ export function storedExtension(fileName: string): string {
 }
 
 /**
- * Returns the rejection to throw when a copy is cancelled.
+ * Returns the rejection to throw when a copy of a picked file, or a fetch from a link or an image
+ * service, is cancelled.
  *
  * @returns A `DOMException` named `AbortError`.
  */
 export function abortError(): DOMException {
-  return new DOMException('The copy was cancelled.', 'AbortError');
+  return new DOMException('The copy or fetch was cancelled.', 'AbortError');
 }

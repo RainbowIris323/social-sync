@@ -245,10 +245,13 @@ describe('fetchMedia', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it('turns a cancelled answer into an AbortError', async () => {
+  it('turns a cancelled answer into an AbortError that is true of a fetch', async () => {
     invoke.mockRejectedValue({ code: 'cancelled', message: 'The fetch was cancelled.' });
     await expect(createTauriStorage('ios').fetchMedia('p1', 'm1', from)).rejects.toSatisfy(
-      (error) => error instanceof DOMException && error.name === 'AbortError',
+      (error) =>
+        error instanceof DOMException &&
+        error.name === 'AbortError' &&
+        error.message === 'The copy or fetch was cancelled.',
     );
   });
 

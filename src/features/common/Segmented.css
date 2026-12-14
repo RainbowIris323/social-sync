@@ -19,6 +19,8 @@
   justify-content: center;
   gap: 6px;
   padding: 0 6px;
+  /* "From link" on two lines in the sheet's side panel at 1280 px reads as two options. */
+  white-space: nowrap;
 }
 .seg button svg.ic {
   width: 18px;

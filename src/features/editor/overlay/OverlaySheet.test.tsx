@@ -664,6 +664,22 @@ describe('OverlaySheet: from a link', () => {
     expect(topBar('Undo')).toBeDisabled();
   });
 
+  it('leaves no media entry in the project on Cancel after a fetched draft', async () => {
+    fetches = { [CLIP_URL]: new File(['v'], 'clip.mp4', { type: 'video/mp4' }) };
+    const sheet = await openSheet(3);
+    fetchLink(sheet, CLIP_URL);
+    await within(sheet).findByRole('textbox', { name: /^Source credit/ });
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+    expect(current().media.some((m) => m.sourceUrl === CLIP_URL)).toBe(true);
+    fireEvent.click(footerButton(sheet, 'Cancel'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(current().media.some((m) => m.sourceUrl === CLIP_URL)).toBe(false);
+    expect(current()).toEqual(LOADED);
+    expect(topBar('Undo')).toBeDisabled();
+  });
+
   it('shows a refusal from the link and keeps the sheet usable', async () => {
     const PAGE = 'https://www.youtube.com/watch?v=x';
     fetches = { [PAGE]: new StorageError('refused', WEB_PAGE) };
@@ -874,6 +890,52 @@ describe('OverlaySheet: from an image search', () => {
     });
     fireEvent.click(topBar('Undo'));
     expect(current()).toEqual(LOADED);
+  });
+
+  /** The media entries of the project that the sample project does not have. */
+  const fetchedMedia = () =>
+    current().media.filter((m) => !LOADED.media.some((loaded) => loaded.id === m.id));
+
+  it('leaves no media entry in the project on Cancel after a picked image', async () => {
+    fetches = { 'File:Lake.jpg': new File(['j'], 'Lake.jpg', { type: 'image/jpeg' }) };
+    const sheet = await openSheet(3);
+    await searchLake(sheet);
+    fireEvent.click(result(sheet, /^Lake at dawn/));
+    await within(sheet).findByRole('textbox', { name: /^Source credit/ });
+    await waitFor(() => {
+      expect(fetchedMedia()).toHaveLength(1);
+    });
+    fireEvent.click(footerButton(sheet, 'Cancel'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchedMedia()).toEqual([]);
+    expect(current()).toEqual(LOADED);
+    expect(topBar('Undo')).toBeDisabled();
+  });
+
+  it('replaces the draft with a second picked image, keeping one media entry', async () => {
+    fetches = {
+      'File:Lake.jpg': new File(['j'], 'Lake.jpg', { type: 'image/jpeg' }),
+      'https://example.org/pier.jpg': new File(['j'], 'pier.jpg', { type: 'image/jpeg' }),
+    };
+    const sheet = await openSheet(3);
+    await searchLake(sheet);
+    fireEvent.click(result(sheet, /^Lake at dawn/));
+    const credit = await within(sheet).findByRole('textbox', { name: /^Source credit/ });
+    await waitFor(() => {
+      expect(fetchedMedia()).toHaveLength(1);
+    });
+    fireEvent.click(result(sheet, /^Old pier/));
+    await waitFor(() => {
+      expect(credit).toHaveValue('Bo Ek · CC0 1.0');
+    });
+    await waitFor(() => {
+      expect(fetchedMedia().map((m) => m.name)).toEqual(['pier.jpg']);
+    });
+    expect(added()).toHaveLength(1);
+    expect(added()[0]).toMatchObject({ mediaId: fetchedMedia()[0]?.id });
+    fireEvent.click(footerButton(sheet, 'Add to slot'));
+    expect(fetchedMedia().map((m) => m.name)).toEqual(['pier.jpg']);
+    expect(added()).toHaveLength(1);
   });
 
   it('shows a refusal when the picked image cannot be fetched and lets another be picked', async () => {

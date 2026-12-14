@@ -63,7 +63,7 @@ function wrongKind(accept: PickAccept, kind: MediaProbe['kind']): string | null 
 }
 
 /**
- * Tells whether a failure is a cancelled copy.
+ * Tells whether a failure is a cancelled copy or fetch.
  *
  * @param error - The failure.
  * @returns `true` for a `DOMException` named `AbortError`.

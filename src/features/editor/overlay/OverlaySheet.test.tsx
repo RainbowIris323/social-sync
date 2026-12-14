@@ -5,10 +5,13 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../../tests/support/fakePlayer';
 import { grabFrame } from '../../../engine/grabFrame';
+import { openMediaInput } from '../../../engine/mediaSource';
 import { renderPoster } from '../../../engine/poster';
 import { createPreviewPlayer } from '../../../engine/previewPlayer';
+import { probeVideo } from '../../../engine/probe';
 import { createMemoryStorage } from '../../../platform/memoryStorage';
 import { createMemorySources } from '../../../platform/memorySources';
+import { abortError, type FetchOptions, StorageError } from '../../../platform/storage';
 import { sampleProject } from '../../../project/sampleProject';
 import type { MediaEntry, OverlayItem, Project } from '../../../project/schema';
 import { defined } from '../../../project/testHelpers';
@@ -31,6 +34,7 @@ vi.mock('../../../engine/probe', async (importOriginal) => {
   return {
     ...actual,
     loadImageLayer: vi.fn(() => Promise.resolve({ width: 320, height: 180, close: vi.fn() })),
+    probeVideo: vi.fn(),
   };
 });
 vi.mock('../../../engine/grabFrame', () => ({ grabFrame: vi.fn() }));
@@ -65,7 +69,26 @@ const BROLL: MediaEntry = {
   storage: { kind: 'stored', file: 'm5.mp4' },
 };
 
+/** What the memory storage's `fetchMedia` answers in the next editor opened. */
+let fetches: Record<string, File | Error> = {};
+
 beforeEach(() => {
+  fetches = {};
+  vi.mocked(probeVideo).mockResolvedValue({
+    kind: 'video',
+    durationSeconds: 6,
+    codedSize: { width: 320, height: 180 },
+    rotation: 0,
+    hasAudio: false,
+    videoCodec: 'avc1.64001f',
+    audioCodec: null,
+    videoDecodable: true,
+    audioDecodable: false,
+    hdr: false,
+  });
+  vi.mocked(openMediaInput).mockReturnValue({ dispose: vi.fn() } as unknown as ReturnType<
+    typeof openMediaInput
+  >);
   vi.mocked(createPreviewPlayer).mockImplementation(fakePlayer);
   vi.mocked(chooseFile).mockResolvedValue(new File(['v'], 'photo.png', { type: 'image/png' }));
   vi.mocked(importMedia).mockResolvedValue({ ok: true, media: PHOTO, warnings: [] });
@@ -98,7 +121,7 @@ let storage: ReturnType<typeof createMemoryStorage>;
 
 /** Opens a project in the editor. */
 async function openEditor(project: Project = sampleProject(), strict = false): Promise<void> {
-  storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}` });
+  storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}`, fetches });
   storage.files.set('m1.mp4', new File(['v'], 'talk.mp4'));
   storage.files.set('m2.mp4', new File(['v'], 'clip.mp4'));
   storage.files.set('m4.png', new File(['v'], 'photo.png'));
@@ -171,13 +194,51 @@ function readout(sheet: HTMLElement, text: string): HTMLElement {
 /** The overlays that are not o1. */
 const added = () => current().overlays.filter((o) => o.id !== 'o1');
 
+/** The link field's name. */
+const LINK_FIELD = 'Link to a video or image file';
+
+/** One of the sheet's ways in. */
+function ways(sheet: HTMLElement, name: string): HTMLElement {
+  const group = within(sheet).getByRole('group', { name: 'Where the overlay comes from' });
+  return within(group).getByRole('button', { name });
+}
+
+/** Chooses "From link", types a link and presses Fetch. */
+function fetchLink(sheet: HTMLElement, link: string): void {
+  fireEvent.click(ways(sheet, 'From link'));
+  fireEvent.change(within(sheet).getByRole('textbox', { name: LINK_FIELD }), {
+    target: { value: link },
+  });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Fetch' }));
+}
+
+/**
+ * Makes the storage's fetches wait until they are aborted.
+ *
+ * @returns The `fetchMedia` spy.
+ */
+function endlessFetches() {
+  return vi.spyOn(storage, 'fetchMedia').mockImplementation(
+    (_projectId: string, _mediaId: string, _from, options?: FetchOptions) =>
+      new Promise((_, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          reject(abortError());
+        });
+      }),
+  );
+}
+
+/** One of the buttons in the sheet's footer (the fetch card has a Cancel of its own). */
+const footerButton = (sheet: HTMLElement, name: string): HTMLElement =>
+  within(defined(sheet.querySelector<HTMLElement>('.sh-f'))).getByRole('button', { name });
+
 describe('OverlaySheet: adding', () => {
-  it('opens as "Add overlay" with the file pane only', async () => {
+  it('opens as "Add overlay" with the file pane chosen', async () => {
     const sheet = await openSheet();
+    expect(ways(sheet, 'From file')).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet).getByText('MP4, MOV, WebM, JPG or PNG from this device')).toBeVisible();
     expect(within(sheet).getByText('Recent on this device')).toBeVisible();
-    expect(screen.queryByText('From link')).not.toBeInTheDocument();
-    expect(screen.queryByText('Images')).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('textbox', { name: LINK_FIELD })).not.toBeInTheDocument();
     expect(within(sheet).queryByRole('slider')).not.toBeInTheDocument();
     expect(within(sheet).getByRole('button', { name: 'Add to slot' })).toBeDisabled();
   });
@@ -363,6 +424,8 @@ describe('OverlaySheet: adding', () => {
     expect(
       await within(sheet).findByRole('progressbar', { name: 'Copying your image' }),
     ).toBeInTheDocument();
+    // The way in cannot change while the file is copied.
+    expect(ways(sheet, 'From link')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(signal?.aborted).toBe(true);
     await act(async () => {
@@ -499,6 +562,141 @@ describe('OverlaySheet: adding', () => {
     expect(defined(added()[0]).crop.x).toBeCloseTo(before.x + 0.1, 9);
     fireEvent.pointerCancel(window16, { pointerId: 1 });
     expect(defined(added()[0]).crop).toEqual(before);
+  });
+});
+
+describe('OverlaySheet: from a link', () => {
+  const CLIP_URL = 'https://www.example.com/clip.mp4';
+  const WEB_PAGE =
+    'This link is a web page or another kind of file, not a video or image. Download the file yourself, then use From file.';
+
+  it('shows the three ways in when adding, and none when editing', async () => {
+    const sheet = await openSheet();
+    const group = within(sheet).getByRole('group', { name: 'Where the overlay comes from' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['From file', 'From link', 'Images']);
+    fireEvent.click(ways(sheet, 'From link'));
+    expect(ways(sheet, 'From link')).toHaveAttribute('aria-pressed', 'true');
+    expect(ways(sheet, 'From file')).toHaveAttribute('aria-pressed', 'false');
+    expect(within(sheet).getByRole('textbox', { name: LINK_FIELD })).toBeInTheDocument();
+    expect(
+      within(sheet).queryByRole('button', { name: 'Choose a video or image' }),
+    ).not.toBeInTheDocument();
+    // Images has no pane yet.
+    fireEvent.click(ways(sheet, 'Images'));
+    expect(within(sheet).queryByRole('textbox', { name: LINK_FIELD })).not.toBeInTheDocument();
+    expect(
+      within(sheet).queryByRole('button', { name: 'Choose a video or image' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(ways(sheet, 'From file'));
+    expect(within(sheet).getByRole('button', { name: 'Choose a video or image' })).toBeVisible();
+    cleanup();
+
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: /^Overlay 1: Channel A clip, 0:01\.0 / }));
+    fireEvent.click(tool('Overlay'));
+    const edit = screen.getByRole('dialog', { name: 'Edit overlay' });
+    expect(within(edit).queryByRole('group', { name: 'Where the overlay comes from' })).toBeNull();
+    expect(within(edit).queryByRole('textbox', { name: LINK_FIELD })).toBeNull();
+  });
+
+  it('fetches a link and makes a draft credited to its host', async () => {
+    fetches = { [CLIP_URL]: new File(['v'], 'clip.mp4', { type: 'video/mp4' }) };
+    const sheet = await openSheet(3);
+    fetchLink(sheet, CLIP_URL);
+    const credit = await within(sheet).findByRole('textbox', { name: /^Source credit/ });
+    expect(credit).toHaveValue('example.com');
+    await waitFor(() => {
+      expect(added()).toHaveLength(1);
+    });
+    expect(added()[0]).toMatchObject({ credit: 'example.com', start: 3, end: 5 });
+    const media = defined(current().media.find((m) => m.id === added()[0]?.mediaId));
+    expect(media).toMatchObject({ kind: 'video', name: 'clip.mp4', sourceUrl: CLIP_URL });
+    // The part to use shows, as for a chosen video, and the link stays in its field.
+    expect(within(sheet).getByRole('group', { name: 'Part to use' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('textbox', { name: LINK_FIELD })).toHaveValue(CLIP_URL);
+    fireEvent.click(footerButton(sheet, 'Add to slot'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(added()).toHaveLength(1);
+    expect(added()[0]).toMatchObject({ credit: 'example.com' });
+    fireEvent.click(topBar('Undo'));
+    expect(current()).toEqual(LOADED);
+    expect(topBar('Undo')).toBeDisabled();
+  });
+
+  it('shows a refusal from the link and keeps the sheet usable', async () => {
+    const PAGE = 'https://www.youtube.com/watch?v=x';
+    fetches = { [PAGE]: new StorageError('refused', WEB_PAGE) };
+    const sheet = await openSheet(3);
+    const fetchSpy = vi.spyOn(storage, 'fetchMedia');
+    fetchLink(sheet, PAGE);
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(WEB_PAGE);
+    expect(
+      within(sheet).queryByRole('textbox', { name: /^Source credit/ }),
+    ).not.toBeInTheDocument();
+    expect(added()).toHaveLength(0);
+    expect(ways(sheet, 'From file')).toBeEnabled();
+    const fetchButton = within(sheet).getByRole('button', { name: 'Fetch' });
+    expect(fetchButton).toBeEnabled();
+    fireEvent.click(fetchButton);
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(WEB_PAGE);
+    // Nothing fetched stays behind.
+    expect([...storage.files.keys()]).toEqual(['m1.mp4', 'm2.mp4', 'm4.png']);
+  });
+
+  it('refuses a bad link without asking the core', async () => {
+    const sheet = await openSheet(3);
+    const fetchSpy = vi.spyOn(storage, 'fetchMedia');
+    fetchLink(sheet, 'http://example.com/clip.mp4');
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(
+      'Only links that start with https:// can be fetched.',
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels a fetch when the sheet closes', async () => {
+    const sheet = await openSheet(3);
+    const fetchSpy = endlessFetches();
+    fetchLink(sheet, CLIP_URL);
+    expect(await within(sheet).findByText('Fetching the file')).toBeInTheDocument();
+    const signal = defined(fetchSpy.mock.calls[0]?.[3]?.signal);
+    expect(signal.aborted).toBe(false);
+    fireEvent.click(footerButton(sheet, 'Cancel'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(current()).toEqual(LOADED);
+    expect([...storage.files.keys()]).toEqual(['m1.mp4', 'm2.mp4', 'm4.png']);
+    expect(topBar('Undo')).toBeDisabled();
+  });
+
+  it('cannot switch pane while a fetch runs', async () => {
+    const sheet = await openSheet(3);
+    endlessFetches();
+    fetchLink(sheet, CLIP_URL);
+    expect(await within(sheet).findByText('Fetching the file')).toBeInTheDocument();
+    for (const name of ['From file', 'From link', 'Images']) {
+      expect(ways(sheet, name)).toBeDisabled();
+    }
+    expect(within(sheet).getByRole('button', { name: 'Fetch' })).toBeDisabled();
+    fireEvent.click(ways(sheet, 'From file'));
+    expect(within(sheet).getByRole('textbox', { name: LINK_FIELD })).toBeInTheDocument();
+    // The fetch card's own Cancel stops it, and the ways in come back.
+    const card = defined(within(sheet).getByText('Fetching the file').closest<HTMLElement>('.gen'));
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(ways(sheet, 'From file')).toBeEnabled();
+    });
+    expect(within(sheet).queryByText('Fetching the file')).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

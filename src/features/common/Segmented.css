@@ -1,0 +1,34 @@
+/* The mockup's segmented control (.seg): the Text sheet's kind switch and the overlay sheet's ways in. */
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--c-sunken);
+}
+.seg button {
+  min-height: var(--tap);
+  border-radius: 9px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--c-text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+.seg button svg.ic {
+  width: 18px;
+  height: 18px;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--c-raised);
+  color: var(--c-text);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+}
+.seg button:disabled {
+  opacity: 0.5;
+}

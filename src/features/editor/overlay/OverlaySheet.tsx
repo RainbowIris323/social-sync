@@ -3,27 +3,44 @@ import { defaultOverlay } from '../../../project/items';
 import { MAX_OVERLAY_LAYERS, type MediaEntry, newId } from '../../../project/schema';
 import { totalDuration } from '../../../project/timeline';
 import { formatTime } from '../../common/format';
+import type { IconName } from '../../common/Icon';
+import { Segmented } from '../../common/Segmented';
 import { useEditorContext } from '../EditorContext';
 import { Sheet } from '../Sheet';
+import { useMediaFetch } from '../useMediaFetch';
 import { useMediaImport } from '../useMediaImport';
 import { CropPicker } from './CropPicker';
 import { FilePicker } from './FilePicker';
 import { LayerButtons } from './LayerButtons';
+import { LinkPane } from './LinkPane';
 import { PartToUse } from './PartToUse';
 import './OverlaySheet.css';
 
 /** What the toast says when every layer is taken where the overlay would go. */
 const FULL = `This spot already has ${String(MAX_OVERLAY_LAYERS)} overlays, the most that can play at once. Move the playhead or delete one.`;
 
+/** The ways an overlay comes in when adding: a file, a direct link, or an image search. */
+type Way = 'file' | 'link' | 'images';
+
+/** The ways in, in the mockup's order. */
+const WAYS: readonly { value: Way; label: string; icon: IconName }[] = [
+  { value: 'file', label: 'From file', icon: 'file' },
+  { value: 'link', label: 'From link', icon: 'link' },
+  { value: 'images', label: 'Images', icon: 'image' },
+];
+
 /**
  * The overlay sheet, registered in `SHEETS` as `overlay`. Opened with no overlay selected it is
- * "Add overlay": choosing a file (or a recent one) makes a draft, an overlay at the playhead, and
- * the part, crop and credit change that draft. Opened with an overlay selected it is "Edit
- * overlay" on that overlay, with "Bring forward" and "Send backward". A video overlay shows its
- * part to use; whether its sound is heard is the clip panel's "Sound" switch. Either way the work
- * is one gesture: its primary button (Add to slot, Done) keeps it as one undo step; Cancel, the
- * Close button, Escape, another sheet and leaving the editor put everything back, including a
- * media file the draft brought in. A second file chosen replaces the draft inside the same gesture.
+ * "Add overlay", with three ways in: "From file", "From link" and "Images" (which shows nothing
+ * yet); the way cannot change while a file is copied or fetched. Choosing a file (or a recent one)
+ * or fetching a link makes a draft, an overlay at the playhead (a fetched one credited to the
+ * link's site), and the part, crop and credit change that draft. Opened with an overlay selected
+ * it is "Edit overlay" on that overlay, with "Bring forward" and "Send backward". A video overlay
+ * shows its part to use; whether its sound is heard is the clip panel's "Sound" switch. Either way
+ * the work is one gesture: its primary button (Add to slot, Done) keeps it as one undo step;
+ * Cancel, the Close button, Escape, another sheet and leaving the editor put everything back,
+ * including a media file the draft brought in, and stop a fetch still going. A second file chosen
+ * or fetched replaces the draft inside the same gesture.
  *
  * @returns The sheet.
  */
@@ -56,20 +73,22 @@ export function OverlaySheet(): JSX.Element {
     };
   }, [dispatch, editId]);
 
-  /** Makes the draft of a media file at the playhead, replacing the one there is. */
-  const makeDraft = (media: MediaEntry): void => {
+  /** Makes the draft of a media file at the playhead, with a credit, replacing the one there is. */
+  const makeDraft = (media: MediaEntry, credit = ''): void => {
     const { project: now, player, select: choose, toast: say } = latest.current;
-    const overlay = defaultOverlay({
+    const made = defaultOverlay({
       id: newId(),
       media,
       at: player.getSnapshot().time,
       timelineDuration: totalDuration(now.segments),
       others: now.overlays.filter((o) => o.id !== draft.current),
     });
-    if (!overlay) {
+    if (!made) {
       say(FULL);
       return;
     }
+    // Credited before it is added, so that adding it stays one step.
+    const overlay = { ...made, credit };
     if (draft.current !== null) {
       // Back to before the old draft, inside the same gesture: it is opened again at once.
       dispatch({ type: 'gestureCancel' });
@@ -82,7 +101,23 @@ export function OverlaySheet(): JSX.Element {
     choose({ track: 'overlay', id: overlay.id });
   };
 
-  const fileImport = useMediaImport({ role: 'overlay', accept: 'visual', onImported: makeDraft });
+  // Wrapped, so that the import's warnings are not taken for a credit.
+  const fileImport = useMediaImport({
+    role: 'overlay',
+    accept: 'visual',
+    onImported: (chosen) => {
+      makeDraft(chosen);
+    },
+  });
+  // The link pane hands its media over through `start`'s own callback, with the credit.
+  const linkFetch = useMediaFetch({
+    onImported: (fetched) => {
+      makeDraft(fetched);
+    },
+  });
+  /** The way in shown when adding. */
+  const [way, setWay] = useState<Way>('file');
+  const busy = fileImport.importing !== null || linkFetch.fetching !== null;
 
   const adding = editId === null;
   const overlay = project.overlays.find((o) => o.id === (editId ?? draftId));
@@ -125,7 +160,19 @@ export function OverlaySheet(): JSX.Element {
         </>
       }
     >
-      {adding && <FilePicker fileImport={fileImport} onPick={makeDraft} />}
+      {adding && (
+        <>
+          <Segmented
+            label="Where the overlay comes from"
+            options={WAYS}
+            value={way}
+            onChange={setWay}
+            disabled={busy}
+          />
+          {way === 'file' && <FilePicker fileImport={fileImport} onPick={makeDraft} />}
+          {way === 'link' && <LinkPane fetcher={linkFetch} onFetched={makeDraft} />}
+        </>
+      )}
       {overlay && media && (
         <>
           {media.kind === 'video' && <PartToUse overlay={overlay} media={media} />}

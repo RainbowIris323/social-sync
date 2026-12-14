@@ -2,6 +2,7 @@ import { type JSX, useEffect, useId, useState } from 'react';
 import { applyEdit } from '../../../project/edits';
 import { type ShowFor, textRangeFor } from '../../../project/items';
 import type { TextItem } from '../../../project/schema';
+import { Segmented } from '../../common/Segmented';
 import { useEditorContext } from '../EditorContext';
 import { Sheet } from '../Sheet';
 import { ShowForChips } from './ShowForChips';
@@ -10,9 +11,9 @@ import { limitWords, type TextKind, type TextTarget, targetFor } from './textTar
 import './TextSheet.css';
 
 /** The kind switch's buttons, in the mockup's order. */
-const KINDS: readonly { kind: TextKind; label: string }[] = [
-  { kind: 'title', label: 'Title banner' },
-  { kind: 'text', label: 'Free text' },
+const KINDS: readonly { value: TextKind; label: string }[] = [
+  { value: 'title', label: 'Title banner' },
+  { value: 'text', label: 'Free text' },
 ];
 
 /** What the line under the words says for each kind. */
@@ -151,20 +152,7 @@ export function TextSheet(): JSX.Element {
         </>
       }
     >
-      <div className="seg" role="group" aria-label="What to add">
-        {KINDS.map(({ kind, label }) => (
-          <button
-            key={kind}
-            type="button"
-            aria-pressed={target.kind === kind}
-            onClick={() => {
-              chooseKind(kind);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented label="What to add" options={KINDS} value={target.kind} onChange={chooseKind} />
       <div className="grp">
         <label className="lab" htmlFor={wordsId}>
           Words

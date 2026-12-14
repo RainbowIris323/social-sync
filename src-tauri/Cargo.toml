@@ -3,6 +3,8 @@ name = "social-sync"
 version = "0.1.0"
 description = "Social Sync: a cross-platform short-form video maker"
 authors = ["Social Sync contributors"]
+license = "MIT"
+repository = "https://github.com/RainbowIris323/social-sync"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -20,7 +22,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

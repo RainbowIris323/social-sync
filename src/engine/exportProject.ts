@@ -1,4 +1,3 @@
-import type { Input } from 'mediabunny';
 import { DESKTOP_PLATFORMS } from '../platform/appInfo';
 import type { MediaAccess } from '../platform/storage';
 import { CANVAS, FPS } from '../project/layout';
@@ -12,7 +11,6 @@ import {
 } from './capabilities';
 import { audioSteps, stepEndFrames } from './exportAudio';
 import {
-  cancelOutput,
   createCanvas,
   type ExportStage,
   failure,
@@ -20,10 +18,10 @@ import {
   prepareEncoders,
   startOutput,
 } from './exportCore';
-import { openMedia, soundRanges } from './exportMedia';
+import { type HeldResources, openMedia, releaseHeld, soundRanges } from './exportMedia';
 import { writeSound } from './exportSound';
 import { writeVideo } from './exportVideo';
-import type { PauseGate } from './pauseGate';
+import { type PauseGate, whenResumedOrAborted } from './pauseGate';
 import { frameCount } from './timing';
 
 export { type ExportStage, ExportUnsupportedError } from './exportCore';
@@ -100,13 +98,14 @@ export function estimateExportBytes(durationSeconds: number): number {
 }
 
 /**
- * Says how long a video is, in whole minutes and seconds.
+ * Says how long a video is, in whole minutes and seconds, rounded up so that a video just over a
+ * limit never reads as exactly at it.
  *
  * @param seconds - The length in seconds.
- * @returns For example `6 min 40 s`, or `40 s` under a minute.
+ * @returns For example `6 min 40 s`, `5 min 1 s` for 300.4 s, or `40 s` under a minute.
  */
 function minutesAndSeconds(seconds: number): string {
-  const whole = Math.round(seconds);
+  const whole = Math.ceil(seconds - EPSILON);
   const minutes = Math.floor(whole / 60);
   const rest = whole - minutes * 60;
   return minutes > 0 ? `${String(minutes)} min ${String(rest)} s` : `${String(rest)} s`;
@@ -164,11 +163,16 @@ const INTERRUPTED_MESSAGE =
  * @param error - The failure.
  * @param interruptions - How many times the export was sent to the background, from the
  * `PauseGate`.
- * @returns `error` itself when `interruptions` is 0; otherwise an {@link ExportInterruptedError}
- * whose `cause` is `error` (or `error` itself when it already is one).
+ * @returns `error` itself when `interruptions` is 0, when it is an {@link ExportCancelledError} (a
+ * cancel the person asked for is not a failure) or already an {@link ExportInterruptedError};
+ * otherwise an {@link ExportInterruptedError} whose `cause` is `error`.
  */
 export function describeFailure(error: unknown, interruptions: number): Error {
-  if (interruptions === 0 || error instanceof ExportInterruptedError) {
+  if (
+    interruptions === 0 ||
+    error instanceof ExportCancelledError ||
+    error instanceof ExportInterruptedError
+  ) {
     return error instanceof Error ? error : new Error(String(error));
   }
   return new ExportInterruptedError(INTERRUPTED_MESSAGE, { cause: error });
@@ -209,51 +213,27 @@ export interface ExportResult {
 }
 
 /**
- * Waits until a pause gate opens or a signal aborts, whichever comes first.
- *
- * @param gate - The gate.
- * @param signal - The signal, if any.
- */
-async function waitForGate(gate: PauseGate, signal: AbortSignal | undefined): Promise<void> {
-  if (!signal) {
-    await gate.whenResumed();
-    return;
-  }
-  let onAbort: () => void = () => undefined;
-  const aborted = new Promise<void>((resolve) => {
-    onAbort = resolve;
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  try {
-    await Promise.race([gate.whenResumed(), aborted]);
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-  }
-}
-
-/**
- * Exports a project as a 1080×1920, 30 fps H.264/AAC MP4, held in memory. Every frame is
- * described by `buildScene` and painted by `drawScene`, as the preview paints it, from frames
- * decoded by Mediabunny; the sound is built clip by clip from each clip's own media. Media is read
- * by byte range or in chunks, never whole (images excepted).
+ * Runs an export; {@link exportProject} races it against the abort signal.
  *
  * @param request - The project, a way to read its media, and the platform.
  * @param options - Progress, cancellation and a pause gate.
- * @returns The MP4 file, the plan it was made with and its length.
- * @throws {@link ExportBlockedError} when a media is missing or the video is too long, before
- * anything is opened.
- * @throws {@link ExportUnsupportedError} when the device lacks WebCodecs or an H.264 encoder.
- * @throws {@link ExportCancelledError} when `signal` aborts.
- * @throws Error with a readable message for any other failure. In every case the output is
- * cancelled, every decode stream closed and every input disposed.
+ * @param held - Receives what the export opens, so it can be released even if this never settles.
+ * @returns The export.
  */
-export async function exportProject(
+async function runExport(
   request: ExportRequest,
-  options: ExportOptions = {},
+  options: ExportOptions,
+  held: HeldResources,
 ): Promise<ExportResult> {
   const { project, access, platform } = request;
   const { signal, pauseGate } = options;
   const durationSeconds = totalDuration(project.segments);
+  // Nothing is reported once the export is cancelled, though stalled work may still be ending.
+  const onProgress = (fraction: number, stage: ExportStage): void => {
+    if (!signal?.aborted) {
+      options.onProgress?.(fraction, stage);
+    }
+  };
 
   let lastFraction = 0;
   let stage: ExportStage = 'checking the device';
@@ -261,14 +241,14 @@ export async function exportProject(
   let audioFraction = 0;
   const enter = (next: ExportStage): void => {
     stage = next;
-    options.onProgress?.(lastFraction, stage);
+    onProgress(lastFraction, stage);
   };
   const report = (): void => {
     // Held just below 1 until the file is finalised, and never moves backwards.
     const fraction = Math.min(0.99, (videoFraction + audioFraction) / 2);
     if (fraction > lastFraction) {
       lastFraction = fraction;
-      options.onProgress?.(fraction, stage);
+      onProgress(fraction, stage);
     }
   };
   const throwIfCancelled = (): void => {
@@ -286,29 +266,27 @@ export async function exportProject(
   const { plan, codecString } = await prepareEncoders(enter);
   throwIfCancelled();
 
-  const inputs: Input[] = [];
-  const bitmaps: ImageBitmap[] = [];
-  let output: Awaited<ReturnType<typeof startOutput>>['output'] | null = null;
   try {
     enter('opening inputs');
-    const media = await openMedia(project, access, inputs, bitmaps);
+    const media = await openMedia(project, access, held.inputs, held.bitmaps);
     const steps = audioSteps(project.segments, await soundRanges(media.sounds));
     throwIfCancelled();
 
     const canvas = createCanvas(CANVAS.width, CANVAS.height);
     // Without a transform: the sound is converted to 48 kHz stereo before it reaches the source.
     const started = await startOutput(canvas, codecString, false);
-    output = started.output;
+    held.output = started.output;
 
     enter('encoding');
     // Video and audio run side by side so the muxer can interleave them as they arrive.
     // Shared by both, so that when one fails or is cancelled the other stops at its next step.
     const run: { failed: boolean; firstFailure: unknown } = { failed: false, firstFailure: null };
     const checkpoint = async (): Promise<boolean> => {
-      if (!run.failed && pauseGate?.paused) {
-        await waitForGate(pauseGate, signal);
-      }
       throwIfCancelled();
+      if (!run.failed && pauseGate?.paused) {
+        await whenResumedOrAborted(pauseGate, signal);
+        throwIfCancelled();
+      }
       return !run.failed;
     };
     const guard = (task: () => Promise<void>, what: string): Promise<void> =>
@@ -357,18 +335,65 @@ export async function exportProject(
     }
 
     enter('finalising');
-    const file = await finishOutput(output);
-    options.onProgress?.(1, stage);
+    const file = await finishOutput(started.output);
+    onProgress(1, stage);
     return { file, plan, durationSeconds };
-  } catch (error) {
-    await cancelOutput(output);
-    throw error;
   } finally {
-    for (const input of inputs) {
-      input.dispose();
+    await releaseHeld(held);
+  }
+}
+
+/**
+ * Exports a project as a 1080×1920, 30 fps H.264/AAC MP4, held in memory. Every frame is
+ * described by `buildScene` and painted by `drawScene`, as the preview paints it, from frames
+ * decoded by Mediabunny; the sound is built clip by clip from each clip's own media. Media is read
+ * by byte range or in chunks, never whole (images excepted).
+ *
+ * @param request - The project, a way to read its media, and the platform.
+ * @param options - Progress, cancellation and a pause gate.
+ * @returns The MP4 file, the plan it was made with and its length.
+ * @throws {@link ExportBlockedError} when a media is missing or the video is too long, before
+ * anything is opened.
+ * @throws {@link ExportUnsupportedError} when the device lacks WebCodecs or an H.264 encoder.
+ * @throws {@link ExportCancelledError} as soon as `signal` aborts, even when a decode or an encode
+ * has stalled (as WebKit's can while the app is in the background); the clean-up then goes on in
+ * the background.
+ * @throws Error with a readable message for any other failure. In every case the output is
+ * cancelled, every decode stream closed and every input disposed.
+ */
+export async function exportProject(
+  request: ExportRequest,
+  options: ExportOptions = {},
+): Promise<ExportResult> {
+  const { signal } = options;
+  const held: HeldResources = { inputs: [], bitmaps: [], output: null };
+  const work = runExport(request, options, held);
+  if (!signal) {
+    return work;
+  }
+  let onAbort: () => void = () => undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      reject(new ExportCancelledError());
+    };
+    if (signal.aborted) {
+      onAbort();
+    } else {
+      signal.addEventListener('abort', onAbort, { once: true });
     }
-    for (const bitmap of bitmaps) {
-      bitmap.close();
+  });
+  try {
+    return await Promise.race([work, aborted]);
+  } catch (error) {
+    if (!signal.aborted) {
+      throw error;
     }
+    // The work may be waiting on a decode or encode that never settles. Disposing the inputs ends
+    // their decoding and the output is cancelled; the work's own ending is awaited by nobody.
+    void work.catch(() => undefined);
+    void releaseHeld(held);
+    throw error instanceof ExportCancelledError ? error : new ExportCancelledError();
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
 }

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createVisibilityPauseGate } from './pauseGate';
+import { describe, expect, it, vi } from 'vitest';
+import { createVisibilityPauseGate, type PauseGate, whenResumedOrAborted } from './pauseGate';
 
 /** A stand-in for `document`: its visibility can be changed and its listeners counted. */
 class FakeDocument {
@@ -93,6 +93,11 @@ describe('createVisibilityPauseGate', () => {
     doc.visibilityState = 'hidden';
     const gate = createVisibilityPauseGate(doc);
     expect(gate.paused).toBe(true);
+    // The export waits from its first step, which counts as an interruption.
+    expect(gate.interruptions).toBe(1);
+    doc.set('visible');
+    doc.set('hidden');
+    expect(gate.interruptions).toBe(2);
     gate.dispose();
   });
 
@@ -127,5 +132,47 @@ describe('createVisibilityPauseGate', () => {
     expect(doc.listeners.size).toBe(1);
     gate.dispose();
     expect(doc.listeners.size).toBe(0);
+  });
+});
+
+describe('whenResumedOrAborted', () => {
+  /** A gate that stays paused until `open` is called. */
+  function closedGate(): PauseGate & { open(): void } {
+    let resume: () => void = () => undefined;
+    const resumed = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    return {
+      paused: true,
+      interruptions: 1,
+      whenResumed: () => resumed,
+      open: () => {
+        resume();
+      },
+    };
+  }
+
+  it('settles at once for a signal that has already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const listen = vi.spyOn(controller.signal, 'addEventListener');
+    expect(await hasSettled(whenResumedOrAborted(closedGate(), controller.signal))).toBe(true);
+    expect(listen).not.toHaveBeenCalled();
+  });
+
+  it('settles when the signal aborts while the gate stays closed', async () => {
+    const controller = new AbortController();
+    const waiting = whenResumedOrAborted(closedGate(), controller.signal);
+    expect(await hasSettled(waiting)).toBe(false);
+    controller.abort();
+    expect(await hasSettled(waiting)).toBe(true);
+  });
+
+  it('settles when the gate opens', async () => {
+    const gate = closedGate();
+    const waiting = whenResumedOrAborted(gate, new AbortController().signal);
+    expect(await hasSettled(waiting)).toBe(false);
+    gate.open();
+    expect(await hasSettled(waiting)).toBe(true);
   });
 });

@@ -1,14 +1,48 @@
 import {
+  type BufferTarget,
   type Input,
   type InputAudioTrack,
   type InputVideoTrack,
+  type Mp4OutputFormat,
+  type Output,
   UnsupportedInputFormatError,
 } from 'mediabunny';
 import type { MediaAccess } from '../platform/storage';
 import type { MediaEntry, Project } from '../project/schema';
-import { failure } from './exportCore';
+import { cancelOutput, failure } from './exportCore';
 import { openMediaInput, readMediaBlob } from './mediaSource';
 import { loadImageLayer } from './probe';
+
+/** What an export holds open and must release, whatever happens. */
+export interface HeldResources {
+  /** The inputs opened, each added as soon as it exists. */
+  inputs: Input[];
+  /** The images decoded, each added as soon as it exists. */
+  bitmaps: ImageBitmap[];
+  /** The output, once started. */
+  output: Output<Mp4OutputFormat, BufferTarget> | null;
+}
+
+/**
+ * Releases what an export holds: disposes every input (which also ends any decoding still waiting
+ * on it), closes every image and cancels the output unless it was finalised. It can be called
+ * more than once, also while the export is still running or stalled, and never throws.
+ *
+ * @param held - What the export holds; emptied.
+ */
+export async function releaseHeld(held: HeldResources): Promise<void> {
+  for (const input of held.inputs.splice(0)) {
+    input.dispose();
+  }
+  for (const bitmap of held.bitmaps.splice(0)) {
+    bitmap.close();
+  }
+  try {
+    await cancelOutput(held.output);
+  } catch {
+    // Releasing must not hide the error that caused it.
+  }
+}
 
 /** The media a project uses, opened. */
 export interface OpenedMedia {

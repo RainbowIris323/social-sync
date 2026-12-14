@@ -102,9 +102,23 @@ export interface VideoJob {
 }
 
 /**
+ * Gives the timestamp to ask a video track for at a source time. A source time is a presentation
+ * time in the file, as a `<video>` element plays it and as the sound is read, so it is used as it
+ * is; a time before the track's first frame asks for that first frame, which a `<video>` element
+ * shows there too (Mediabunny would otherwise give no frame).
+ *
+ * @param sourceTime - The time in the media, in seconds, from the scene.
+ * @param firstTimestamp - The video track's first timestamp, in seconds.
+ * @returns The timestamp to request.
+ */
+export function videoRequestTime(sourceTime: number, firstTimestamp: number): number {
+  return Math.max(sourceTime, firstTimestamp);
+}
+
+/**
  * Opens the decode stream of a clip or an overlay: a `CanvasSink` over its media's track, which
  * applies the rotation and scales the longer side to at most 1920 pixels, fed with the source time
- * of each frame in its span that draws the key.
+ * of each frame in its span that draws the key, kept no earlier than the track's first frame.
  *
  * @param job - The export.
  * @param span - The key's frames.
@@ -115,7 +129,7 @@ async function openStream(job: VideoJob, span: StreamSpan): Promise<Stream> {
   if (!track) {
     throw new Error(`No video track for media ${span.mediaId}.`);
   }
-  const [width, height, offset] = await Promise.all([
+  const [width, height, firstTimestamp] = await Promise.all([
     track.getDisplayWidth(),
     track.getDisplayHeight(),
     track.getFirstTimestamp(),
@@ -133,7 +147,7 @@ async function openStream(job: VideoJob, span: StreamSpan): Promise<Stream> {
         tracks.has(id),
       ).find((candidate) => candidate.key === span.key);
       if (op) {
-        yield op.sourceTime + offset;
+        yield videoRequestTime(op.sourceTime, firstTimestamp);
       }
     }
   }

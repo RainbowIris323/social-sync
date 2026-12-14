@@ -13,14 +13,15 @@ import {
 } from './exportProject';
 
 /**
- * Makes the sample project's Video row one clip of m1 from 0 to 400 s.
+ * Makes the sample project's Video row one clip of m1 from 0 s.
  *
+ * @param seconds - The clip's length; 400 s unless given.
  * @returns The project.
  */
-function longProject(): Project {
+function longProject(seconds = 400): Project {
   const project = sampleProject();
   const first = defined(project.segments[0]);
-  return { ...project, segments: [{ ...first, sourceStart: 0, sourceEnd: 400 }] };
+  return { ...project, segments: [{ ...first, sourceStart: 0, sourceEnd: seconds }] };
 }
 
 describe('exportLimitSeconds', () => {
@@ -61,6 +62,15 @@ describe('checkExportable', () => {
       ok: true,
     });
   });
+
+  it('never says a video just over the limit is at the limit', () => {
+    expect(checkExportable(longProject(300.4), new Set(['m1', 'm2']), 'ios')).toEqual({
+      ok: false,
+      reason: 'too-long',
+      message: 'This video is 5 min 1 s long. This device can export up to 5 minutes.',
+    });
+    expect(checkExportable(longProject(300), new Set(['m1', 'm2']), 'ios')).toEqual({ ok: true });
+  });
 });
 
 describe('describeFailure', () => {
@@ -77,6 +87,11 @@ describe('describeFailure', () => {
       'The export was interrupted when Social Sync went to the background. Keep the app open and try again.',
     );
     expect(described.cause).toBe(error);
+  });
+
+  it('leaves a cancel the person asked for as it is', () => {
+    const cancelled = new ExportCancelledError();
+    expect(describeFailure(cancelled, 2)).toBe(cancelled);
   });
 });
 

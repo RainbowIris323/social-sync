@@ -32,6 +32,7 @@ import {
 } from './exportProject';
 import { textOpBox } from './paint';
 import type { PauseGate } from './pauseGate';
+import { openMediaInput } from './mediaSource';
 import { probeMp4 } from './proofExport';
 import { textOpOf } from './scene';
 
@@ -43,6 +44,7 @@ const FIXTURES: Readonly<Record<string, Omit<MediaEntry, 'id' | 'storage'>>> = {
   'bands.mp4': video('bands.mp4', 1, false),
   'landscape.mp4': video('landscape.mp4', 1, true),
   'vfr.mp4': video('vfr.mp4', 2, true),
+  'offset.mp4': video('offset.mp4', 2, true),
   'rotated.mp4': { ...video('rotated.mp4', 1, false), rotation: 90 },
   'card.png': {
     kind: 'image',
@@ -367,6 +369,51 @@ async function toneHz(file: Blob, from: number, to: number): Promise<number> {
   return rising / (data.length / sampleRate);
 }
 
+/**
+ * Finds the first exported frame between two times whose centre pixel passes a test.
+ *
+ * @param file - The MP4.
+ * @param from - Start time in seconds.
+ * @param to - End time in seconds.
+ * @param test - The colour test.
+ * @returns The frame's time, or `null` when none passes.
+ */
+async function firstFrameWhere(
+  file: Blob,
+  from: number,
+  to: number,
+  test: (rgb: Rgb) => boolean,
+): Promise<number | null> {
+  return withInput(file, async (input) => {
+    const track = defined(await input.getPrimaryVideoTrack());
+    for await (const wrapped of new CanvasSink(track).canvases(from, to)) {
+      const [r = 0, g = 0, b = 0] = defined(wrapped.canvas.getContext('2d')).getImageData(
+        540,
+        900,
+        1,
+        1,
+      ).data;
+      if (test([r, g, b])) {
+        return wrapped.timestamp;
+      }
+    }
+    return null;
+  });
+}
+
+/**
+ * Finds when an MP4's sound first gets loud.
+ *
+ * @param file - The MP4.
+ * @param threshold - The level, from 0 to 1.
+ * @returns The time of the first sample louder than `threshold`, or `null`.
+ */
+async function firstLoudTime(file: Blob, threshold: number): Promise<number | null> {
+  const { data, sampleRate } = await leftChannel(file, 0, Infinity);
+  const index = data.findIndex((value) => Math.abs(value) > threshold);
+  return index < 0 ? null : index / sampleRate;
+}
+
 const isRed = ([r, g, b]: Rgb): boolean => r > 150 && g < 90 && b < 90;
 const isGreen = ([r, g, b]: Rgb): boolean => g > 150 && r < 90 && b < 90;
 const isBlue = ([r, g, b]: Rgb): boolean => b > 150 && r < 90 && g < 90;
@@ -618,6 +665,38 @@ describe('exportProject', () => {
     expectPixel(await pixelAt(result.file, 0.5, 540, 480), isBlue);
   });
 
+  it('keeps picture and sound in step when the video starts after the sound', async () => {
+    // Review finding: one time origin. offset.mp4's video track starts 0.4 s into the file; its
+    // picture turns from red to blue, and its tone starts, at 1 s.
+    const access = await simAccess('offset.mp4');
+    const fixtureInput = openMediaInput(access);
+    const videoStart = await (await fixtureInput.getPrimaryVideoTrack())?.getFirstTimestamp();
+    fixtureInput.dispose();
+    expect(videoStart).toBeCloseTo(0.4, 2);
+
+    const result = await run(project([clip('offset.mp4', 0, 2)]));
+    expect(await videoFrames(result.file)).toBe(60);
+    // Before the video track starts, the first frame shows, not the missing-media placeholder.
+    expectPixel(await pixelAt(result.file, 0, 540, 900), isRed);
+    expectPixel(await pixelAt(result.file, 0.2, 540, 900), isRed);
+    const blueAt = defined(await firstFrameWhere(result.file, 0, 2, isBlue));
+    const loudAt = defined(await firstLoudTime(result.file, 0.05));
+    expect(Math.abs(blueAt - 1)).toBeLessThanOrEqual(0.05);
+    expect(Math.abs(loudAt - 1)).toBeLessThanOrEqual(0.05);
+    expect(Math.abs(blueAt - loudAt)).toBeLessThanOrEqual(0.05);
+  });
+
+  it('decodes a clip and an overlay of the same file at once', async () => {
+    // Two sinks on one track at different times: the clip at 1–2 s (red), the overlay from 21 s
+    // (blue).
+    const result = await run(
+      project([clip('long.mp4', 1, 2)], [overlay('long.mp4', { sourceStart: 21 })]),
+    );
+    expect(await videoFrames(result.file)).toBe(30);
+    expectPixel(await pixelAt(result.file, 0.5, 540, 1200), isRed);
+    expectPixel(await pixelAt(result.file, 0.5, 540, 390), isBlue);
+  });
+
   it('exports variable-frame-rate footage at a constant 30 fps', async () => {
     // Review Focus 2.
     const result = await run(project([clip('vfr.mp4', 0, 2)]));
@@ -745,6 +824,81 @@ describe('exportProject', () => {
     it('stops in the middle of encoding, closing every stream', async () => {
       const error = await cancelled((fraction, stage) => stage === 'encoding' && fraction > 0.2);
       expect(error).toBeInstanceOf(ExportCancelledError);
+      expect(unhandled).toEqual([]);
+    });
+
+    it('stops while paused, without waiting for the gate to open', async () => {
+      const controller = new AbortController();
+      let paused = false;
+      const gate: PauseGate = {
+        get paused() {
+          return paused;
+        },
+        interruptions: 0,
+        // Never opens: only the abort can end the wait.
+        whenResumed: () => new Promise<void>(() => undefined),
+      };
+      const outcome = await run(project([clip('long.mp4', 1, 2)]), {
+        signal: controller.signal,
+        pauseGate: gate,
+        onProgress: (_fraction, stage) => {
+          if (stage === 'encoding' && !paused) {
+            paused = true;
+            setTimeout(() => {
+              controller.abort();
+            }, 100);
+          }
+        },
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(outcome).toBeInstanceOf(ExportCancelledError);
+      expect(unhandled).toEqual([]);
+    });
+
+    it('stops at once when a read never answers', async () => {
+      // A decode waiting on a file read that never settles, as when the system suspends the app.
+      const blob = await (await fetch('/tests/fixtures/long.mp4')).blob();
+      const stallFrom = Math.round(blob.size * 0.6);
+      const controller = new AbortController();
+      let stalledAt = 0;
+      let abortedAt = 0;
+      const access: MediaAccess = {
+        url: '/asset-sim/export-stall-long.mp4',
+        sizeBytes: blob.size,
+        transport: 'ipc',
+        read: async (offset, length) => {
+          if (offset + length > stallFrom) {
+            if (stalledAt === 0) {
+              stalledAt = performance.now();
+              setTimeout(() => {
+                abortedAt = performance.now();
+                controller.abort();
+              }, 100);
+            }
+            return new Promise<Uint8Array>(() => undefined);
+          }
+          return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());
+        },
+      };
+      const outcome = await exportProject(
+        {
+          project: project([clip('long.mp4', 1, 2), clip('long.mp4', 22, 23)]),
+          access: new Map([['long.mp4', access]]),
+          platform: 'windows',
+        },
+        { signal: controller.signal },
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      const rejectedAt = performance.now();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(stalledAt).toBeGreaterThan(0);
+      expect(outcome).toBeInstanceOf(ExportCancelledError);
+      expect(rejectedAt - abortedAt).toBeLessThan(250);
       expect(unhandled).toEqual([]);
     });
   });

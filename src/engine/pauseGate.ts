@@ -5,7 +5,7 @@
 export interface PauseGate {
   /** Whether the export should wait now. */
   readonly paused: boolean;
-  /** How many times the gate has paused since it was made. */
+  /** How many times the gate has paused since it was made, counting a start in the paused state. */
   readonly interruptions: number;
   /**
    * Waits until the gate is open.
@@ -26,7 +26,8 @@ export function createVisibilityPauseGate(
   doc: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>,
 ): PauseGate & { dispose(): void } {
   let paused = doc.visibilityState === 'hidden';
-  let interruptions = 0;
+  // Starting hidden counts as an interruption: the export waits from its first step.
+  let interruptions = paused ? 1 : 0;
   let waiters: (() => void)[] = [];
 
   const onChange = (): void => {
@@ -71,4 +72,36 @@ export function createVisibilityPauseGate(
       }
     },
   };
+}
+
+/**
+ * Waits until a gate opens or a signal aborts, whichever comes first. A signal that has already
+ * aborted ends the wait at once.
+ *
+ * @param gate - The gate.
+ * @param signal - The signal, if any.
+ * @returns A promise that settles when the gate is open or the signal has aborted; the caller
+ * checks which.
+ */
+export async function whenResumedOrAborted(
+  gate: PauseGate,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (!signal) {
+    await gate.whenResumed();
+    return;
+  }
+  if (signal.aborted) {
+    return;
+  }
+  let onAbort: () => void = () => undefined;
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = resolve;
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    await Promise.race([gate.whenResumed(), aborted]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
 }

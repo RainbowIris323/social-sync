@@ -23,9 +23,11 @@ import {
   EXPORT_CHANNELS,
   EXPORT_SAMPLE_RATE,
   EXPORT_VIDEO_BITRATE,
-  type ExportPlan,
   findH264CodecString,
   planExport,
+  type RunnablePlan,
+  UNSUPPORTED_MESSAGES,
+  type UnsupportedReason,
 } from './capabilities';
 import { audioWindow, frameCount, frameTime } from './timing';
 
@@ -35,7 +37,10 @@ export interface ProofInputs {
   video: Blob;
   /** The image, drawn contained in the slot above the speaker's head. */
   image: Blob;
-  /** The audio track of the clip, padded with silence when it is shorter than the clip. */
+  /**
+   * The file whose audio track becomes the clip's audio, padded with silence when it is shorter
+   * than the clip. An audio file or a video file; a file with no audio track gives a silent clip.
+   */
   audio: Blob;
 }
 
@@ -44,8 +49,16 @@ export interface ProofResult {
   /** The exported MP4 file. */
   file: Blob;
   /** The plan the export ran with, including which AAC encoder was used. */
-  plan: ExportPlan;
+  plan: RunnablePlan;
 }
+
+/**
+ * What an export is doing, in words that can be shown beside the progress percentage:
+ * checking the device's encoders, loading the bundled AAC encoder (only on devices without a
+ * native one), opening the input files, encoding frames and audio, and writing the MP4 file.
+ */
+export type ExportStage =
+  'checking the device' | 'loading the AAC encoder' | 'opening inputs' | 'encoding' | 'finalising';
 
 /** The facts about an MP4 file that the proof checks. */
 export interface Mp4Summary {
@@ -61,23 +74,17 @@ export interface Mp4Summary {
   audioCodec: string | null;
 }
 
-/** Why a device cannot export, as a sentence a person can read. */
-const UNSUPPORTED_MESSAGES = {
-  'no-webcodecs': 'This device cannot export video: its web view has no WebCodecs video encoder.',
-  'no-h264-encoder': 'This device cannot encode H.264 video.',
-} as const;
-
 /** Thrown by {@link exportProofClip} when the device lacks an encoder that export needs. */
 export class ExportUnsupportedError extends Error {
-  /** The named reason, as in {@link ExportPlan}. */
-  readonly reason: 'no-webcodecs' | 'no-h264-encoder';
+  /** The named reason, as in `ExportPlan`. */
+  readonly reason: UnsupportedReason;
 
   /**
    * Creates the error for a named reason.
    *
    * @param reason - Why the device cannot export.
    */
-  constructor(reason: 'no-webcodecs' | 'no-h264-encoder') {
+  constructor(reason: UnsupportedReason) {
     super(UNSUPPORTED_MESSAGES[reason]);
     this.name = 'ExportUnsupportedError';
     this.reason = reason;
@@ -88,8 +95,13 @@ export class ExportUnsupportedError extends Error {
 export interface ProofOptions {
   /** The clip length in seconds: 5 for the proof clip (the default) or 60 for the stress run. */
   durationSeconds?: 5 | 60;
-  /** Called as the export advances, with a fraction from 0 to 1; the last call is always 1. */
-  onProgress?: (fraction: number) => void;
+  /**
+   * Called as the export advances, with a fraction from 0 to 1 that never decreases, and the
+   * current stage. It is also called, with an unchanged fraction, whenever the stage changes. The
+   * last call on success is always `(1, 'finalising')`. A callback that takes only the fraction
+   * works as before.
+   */
+  onProgress?: (fraction: number, stage: ExportStage) => void;
 }
 
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
@@ -176,22 +188,44 @@ async function openInput(
 }
 
 /**
- * Checks that the device can decode a track.
+ * Checks that the device can decode the base video's video track.
  *
- * @param track - The track.
- * @param label - What the file is, used in the error message.
+ * @param track - The video track.
  * @throws Error naming the codec when the device cannot decode it.
  */
-async function assertDecodable(
-  track: InputVideoTrack | InputAudioTrack,
-  label: string,
-): Promise<void> {
+async function assertVideoDecodable(track: InputVideoTrack): Promise<void> {
   if (!(await track.canDecode())) {
     const codec = (await track.getCodec()) ?? 'unknown';
     throw new Error(
-      `This device cannot decode the ${label} file's ${codec} codec. Convert it to H.264/AAC (MP4) and try again.`,
+      `This device cannot decode the video file's ${codec} codec. Convert it to H.264 (MP4) and try again.`,
     );
   }
+}
+
+/**
+ * Checks that the device can decode the audio track. Without a WebCodecs audio decoder only
+ * uncompressed (PCM) audio can be read, and the message says so rather than blaming the file.
+ *
+ * @param track - The audio track.
+ * @param hasAudioDecoder - Whether the web view has the WebCodecs `AudioDecoder` API.
+ * @throws Error explaining what audio the device can read when it cannot decode this track.
+ */
+async function assertAudioDecodable(
+  track: InputAudioTrack,
+  hasAudioDecoder: boolean,
+): Promise<void> {
+  if (await track.canDecode()) {
+    return;
+  }
+  const codec = (await track.getCodec()) ?? 'unknown';
+  if (!hasAudioDecoder) {
+    throw new Error(
+      `This device can only read uncompressed WAV audio: its web view has no audio decoder, so the audio file's ${codec} audio cannot be read. Choose a WAV file as the audio.`,
+    );
+  }
+  throw new Error(
+    `This device cannot decode the audio file's ${codec} codec. Convert it to AAC (M4A) or WAV and try again.`,
+  );
 }
 
 /**
@@ -417,8 +451,9 @@ async function writeAudio(
 
 /**
  * Exports the proof clip: a 1080×1920, 30 fps H.264/AAC MP4 with the base video cover-cropped to
- * the full canvas, the image contained in ABOVE_HEAD_SLOT, and audio from `audio` only, padded
- * with silence. Inputs are read in chunks and frames are processed one at a time.
+ * the full canvas, the image contained in ABOVE_HEAD_SLOT, and the audio track of `audio` only
+ * (an audio or a video file), padded with silence. Inputs are read in chunks and frames are
+ * processed one at a time.
  *
  * @param inputs - The video, image and audio files.
  * @param options - Clip length (5 s by default, or 60 s) and a progress callback.
@@ -431,7 +466,27 @@ export async function exportProofClip(
   options: ProofOptions = {},
 ): Promise<ProofResult> {
   const clipSeconds = options.durationSeconds ?? 5;
-  const plan = planExport(await detectCapabilities());
+
+  let lastFraction = 0;
+  let stage: ExportStage = 'checking the device';
+  let videoFraction = 0;
+  let audioFraction = 0;
+  const enter = (next: ExportStage) => {
+    stage = next;
+    options.onProgress?.(lastFraction, stage);
+  };
+  const report = () => {
+    // Held just below 1 until the file is finalised, and never moves backwards.
+    const fraction = Math.min(0.99, (videoFraction + audioFraction) / 2);
+    if (fraction > lastFraction) {
+      lastFraction = fraction;
+      options.onProgress?.(fraction, stage);
+    }
+  };
+
+  enter('checking the device');
+  const caps = await detectCapabilities();
+  const plan = planExport(caps);
   if (!plan.ok) {
     throw new ExportUnsupportedError(plan.reason);
   }
@@ -440,30 +495,28 @@ export async function exportProofClip(
     throw new ExportUnsupportedError('no-h264-encoder');
   }
   if (plan.audioEncoder === 'addon') {
-    // Loaded only when needed: the add-on carries a WebAssembly build of FFmpeg's AAC encoder.
-    const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
-    registerAacEncoder();
-  }
-
-  let lastFraction = 0;
-  let videoFraction = 0;
-  let audioFraction = 0;
-  const report = () => {
-    // Held just below 1 until the file is finalised, and never moves backwards.
-    const fraction = Math.min(0.99, (videoFraction + audioFraction) / 2);
-    if (fraction > lastFraction) {
-      lastFraction = fraction;
-      options.onProgress?.(fraction);
+    enter('loading the AAC encoder');
+    try {
+      // Loaded only when needed: the add-on carries a WebAssembly build of FFmpeg's AAC encoder.
+      const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+      registerAacEncoder();
+    } catch (error) {
+      throw failure('Loading the bundled AAC encoder', error);
     }
-  };
+  }
 
   const opened: Input[] = [];
   let output: Output<Mp4OutputFormat, BufferTarget> | null = null;
   try {
+    enter('opening inputs');
     // Settle all three before acting, so every input that did open is disposed if another fails.
     const [videoOpen, audioOpen, imageReady] = await Promise.allSettled([
       openInput(inputs.video, 'video', 'an MP4, MOV or WebM file'),
-      openInput(inputs.audio, 'audio', 'an MP3, M4A, WAV, OGG or FLAC file'),
+      openInput(
+        inputs.audio,
+        'audio',
+        'an audio file (MP3, M4A, WAV, OGG or FLAC) or a video file with sound (MP4 or MOV)',
+      ),
       prepareImage(inputs.image),
     ]);
     for (const result of [videoOpen, audioOpen]) {
@@ -477,30 +530,38 @@ export async function exportProofClip(
     if (!video.video) {
       throw new Error('The video file has no video track. Choose a file that contains video.');
     }
-    await assertDecodable(video.video, 'video');
+    await assertVideoDecodable(video.video);
     if (audio.audio) {
-      await assertDecodable(audio.audio, 'audio');
+      // `caps` is non-null here: planExport returns a failed plan for null.
+      await assertAudioDecodable(audio.audio, caps?.audioDecoderPresent ?? false);
     }
 
     const canvas = createCanvas(CANVAS.width, CANVAS.height);
-    const videoSource = new CanvasSource(canvas, {
-      codec: 'avc',
-      fullCodecString: codecString,
-      quality: new Quality({ bitrate: EXPORT_VIDEO_BITRATE }),
-    });
-    const audioSource = new AudioSampleSource({
-      codec: 'aac',
-      quality: new Quality({ bitrate: EXPORT_AUDIO_BITRATE }),
-      transform: { numberOfChannels: EXPORT_CHANNELS, sampleRate: EXPORT_SAMPLE_RATE },
-    });
-    output = new Output({
-      format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
-      target: new BufferTarget(),
-    });
-    output.addVideoTrack(videoSource, { frameRate: FPS });
-    output.addAudioTrack(audioSource);
-    await output.start();
+    let videoSource: CanvasSource;
+    let audioSource: AudioSampleSource;
+    try {
+      videoSource = new CanvasSource(canvas, {
+        codec: 'avc',
+        fullCodecString: codecString,
+        quality: new Quality({ bitrate: EXPORT_VIDEO_BITRATE }),
+      });
+      audioSource = new AudioSampleSource({
+        codec: 'aac',
+        quality: new Quality({ bitrate: EXPORT_AUDIO_BITRATE }),
+        transform: { numberOfChannels: EXPORT_CHANNELS, sampleRate: EXPORT_SAMPLE_RATE },
+      });
+      output = new Output({
+        format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+        target: new BufferTarget(),
+      });
+      output.addVideoTrack(videoSource, { frameRate: FPS });
+      output.addAudioTrack(audioSource);
+      await output.start();
+    } catch (error) {
+      throw failure('Starting the encoders', error);
+    }
 
+    enter('encoding');
     // Video and audio run side by side so the muxer can interleave them as they arrive.
     const run: Run = { failed: false };
     let firstFailure: unknown = null;
@@ -532,6 +593,7 @@ export async function exportProofClip(
       throw firstFailure;
     }
 
+    enter('finalising');
     try {
       await output.finalize();
     } catch (error) {
@@ -541,7 +603,7 @@ export async function exportProofClip(
     if (!buffer) {
       throw new Error('Writing the MP4 file failed: the file came out empty.');
     }
-    options.onProgress?.(1);
+    options.onProgress?.(1, stage);
     return { file: new Blob([buffer], { type: 'video/mp4' }), plan };
   } catch (error) {
     if (output && output.state !== 'finalized' && output.state !== 'canceled') {

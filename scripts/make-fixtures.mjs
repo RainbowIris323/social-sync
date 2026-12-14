@@ -96,6 +96,19 @@ try {
     rotated,
   ]);
 
+  // 1 s, 320×180, no audio: red left quarter, green middle half, blue right quarter. Cover-cropped
+  // to 9:16 only the green middle survives; stretched, red and blue would show at the sides.
+  const bands = join(outDir, 'bands.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=1'],
+    ...[
+      '-vf',
+      'drawbox=x=80:y=0:w=160:h=180:color=lime:t=fill,drawbox=x=240:y=0:w=80:h=180:color=blue:t=fill',
+    ],
+    ...['-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30'],
+    ...['-movflags', '+faststart', bands],
+  ]);
+
   // 320×180 still image.
   const card = join(outDir, 'card.png');
   ffmpeg(['-f', 'lavfi', '-i', 'smptebars=size=320x180', '-frames:v', '1', card]);
@@ -118,7 +131,7 @@ try {
     'landscape.mp4 must have an AAC audio track',
   );
 
-  for (const file of [landscape, rotated, card, tone]) {
+  for (const file of [landscape, rotated, bands, card, tone]) {
     const { size } = statSync(file);
     check(
       size < maxBytes,

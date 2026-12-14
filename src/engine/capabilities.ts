@@ -1,27 +1,49 @@
 import { CANVAS, FPS } from '../project/layout';
 
-/** What the device's built-in WebCodecs encoders can do for an export. */
+/** What the device's built-in WebCodecs encoders and decoders can do for an export. */
 export interface ExportCapabilities {
   /** Whether H.264 video can be encoded at 1080×1920, 30 fps. */
   h264Encode: boolean;
   /** Whether AAC-LC audio can be encoded in stereo at 48 kHz. */
   aacEncode: boolean;
+  /** Whether the web view has the WebCodecs `AudioEncoder` API at all. */
+  audioEncoderPresent: boolean;
+  /**
+   * Whether the web view has the WebCodecs `AudioDecoder` API. Without it, only uncompressed
+   * (PCM, as in most WAV files) audio can be read; MP3, AAC and other compressed audio cannot.
+   */
+  audioDecoderPresent: boolean;
+}
+
+/** Why a device cannot export at all. */
+export type UnsupportedReason = 'no-webcodecs' | 'no-h264-encoder';
+
+/** Which AAC encoder an export uses: the device's own, or Mediabunny's bundled add-on. */
+export type AudioEncoderChoice = 'native' | 'addon';
+
+/** A plan for an export that can run. */
+export interface RunnablePlan {
+  /** The export can run. */
+  ok: true;
+  /** `native` uses the device's AAC encoder; `addon` uses Mediabunny's bundled AAC encoder. */
+  audioEncoder: AudioEncoderChoice;
 }
 
 /** How an export will run on this device, or the named reason it cannot. */
 export type ExportPlan =
-  | {
-      /** The export can run. */
-      ok: true;
-      /** `native` uses the device's AAC encoder; `addon` uses Mediabunny's bundled AAC encoder. */
-      audioEncoder: 'native' | 'addon';
-    }
+  | RunnablePlan
   | {
       /** The export cannot run. */
       ok: false;
       /** `no-webcodecs` when the WebCodecs video encoder is missing, `no-h264-encoder` when it rejects H.264. */
-      reason: 'no-webcodecs' | 'no-h264-encoder';
+      reason: UnsupportedReason;
     };
+
+/** Why a device cannot export, as a sentence a person can read, for each {@link UnsupportedReason}. */
+export const UNSUPPORTED_MESSAGES: Readonly<Record<UnsupportedReason, string>> = {
+  'no-webcodecs': 'This device cannot export video: its web view has no WebCodecs video encoder.',
+  'no-h264-encoder': 'This device cannot encode H.264 video.',
+};
 
 /** The video bitrate used for exports, in bits per second. */
 export const EXPORT_VIDEO_BITRATE = 8_000_000;
@@ -122,8 +144,9 @@ async function canEncodeAacNatively(): Promise<boolean> {
 }
 
 /**
- * Detects what the device's built-in WebCodecs encoders can do. Returns null when the WebCodecs
- * video encoder API is absent. Checks H.264 at 1080×1920\@30 and AAC-LC stereo 48 kHz.
+ * Detects what the device's built-in WebCodecs encoders and decoders can do. Returns null when the
+ * WebCodecs video encoder API is absent. Checks H.264 at 1080×1920\@30, AAC-LC stereo 48 kHz, and
+ * whether the audio encoder and decoder APIs exist.
  *
  * @returns The detected capabilities, or `null` without WebCodecs video encoding.
  */
@@ -132,7 +155,12 @@ export async function detectCapabilities(): Promise<ExportCapabilities | null> {
     return null;
   }
   const [h264, aac] = await Promise.all([findH264CodecString(), canEncodeAacNatively()]);
-  return { h264Encode: h264 !== null, aacEncode: aac };
+  return {
+    h264Encode: h264 !== null,
+    aacEncode: aac,
+    audioEncoderPresent: audioEncoderApi() !== undefined,
+    audioDecoderPresent: (globalThis as { AudioDecoder?: unknown }).AudioDecoder !== undefined,
+  };
 }
 
 /**

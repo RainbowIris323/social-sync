@@ -1,0 +1,34 @@
+/* A plain developer screen in the app's colours */
+.diag {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(16px + var(--sat)) calc(16px + var(--sar)) calc(24px + var(--sab))
+    calc(16px + var(--sal));
+}
+.diag a {
+  color: var(--c-accent);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+.diag h1 {
+  font: 700 var(--t-xl) / 1.2 var(--f-display);
+  margin: 8px 0;
+}
+.diag h2 {
+  font: 700 var(--t-lg) / 1.2 var(--f-display);
+  margin: 24px 0 8px;
+}
+.diag p {
+  color: var(--c-text-2);
+}
+.diag ol {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 8px;
+  user-select: text;
+}
+.diag time {
+  color: var(--c-text-3);
+}

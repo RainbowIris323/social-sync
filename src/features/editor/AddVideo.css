@@ -1,0 +1,36 @@
+/* "Add video": the mockup's .btn.ghost at clip height, at the end of the Video row. */
+.lane .btn.add-video {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  min-height: 0;
+  padding: 0;
+}
+/* The touch area reaches --tap, taller than the clip-height button. */
+.lane .btn.add-video::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+/* The copy card, where the toast stands. */
+.add-status {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--sab) + 340px);
+  z-index: 50;
+  display: grid;
+  gap: 8px;
+  max-width: 480px;
+  margin-inline: auto;
+}
+.add-status .grp {
+  margin-top: 0;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+@container app (min-width: 900px) {
+  .add-status {
+    bottom: 240px;
+  }
+}

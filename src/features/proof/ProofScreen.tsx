@@ -7,9 +7,16 @@ import {
 } from '../../engine/capabilities';
 import { type ExportStage, exportProofClip, probeMp4 } from '../../engine/proofExport';
 import { type AppInfo, DESKTOP_PLATFORMS, getAppInfo } from '../../platform/appInfo';
+import { holdWakeLock } from '../../platform/wakeLock';
+import { shareableFile } from '../common/shareableFile';
+import {
+  messageOf,
+  STALL_SECONDS,
+  useStallNotice,
+  useWindowErrors,
+} from '../common/useDiagnostics';
 import { DeviceSection } from './DeviceSection';
-import { type ProofOutcome, ResultSection, shareableFile } from './ResultSection';
-import { messageOf, STALL_SECONDS, useStallNotice, useWindowErrors } from './useDiagnostics';
+import { PROOF_FILE_NAME, type ProofOutcome, ResultSection } from './ResultSection';
 import './ProofScreen.css';
 
 /** How far the running export has got. */
@@ -20,23 +27,6 @@ interface Progress {
   stage: ExportStage | null;
   /** Changes on every report and at each export's start, for the stall notice. */
   tick: number;
-}
-
-/**
- * Requests a screen wake lock so a phone does not sleep mid-export. Failures are ignored.
- *
- * @returns A function that releases the lock.
- */
-async function holdWakeLock(): Promise<() => void> {
-  try {
-    const wakeLock = (navigator as { wakeLock?: WakeLock }).wakeLock;
-    const sentinel = await wakeLock?.request('screen');
-    return () => {
-      void sentinel?.release().catch(() => undefined);
-    };
-  } catch {
-    return () => undefined;
-  }
 }
 
 /** The developer screen that exports a proof clip from three chosen files and reports the result. */
@@ -134,7 +124,7 @@ export function ProofScreen() {
         summary,
         audioEncoder: result.plan.audioEncoder,
         elapsedSeconds,
-        shareFile: shareableFile(result.file),
+        shareFile: shareableFile(result.file, PROOF_FILE_NAME),
       });
     } catch (caught) {
       // Appended, so an uncaught error reported during the export stays visible beside it.

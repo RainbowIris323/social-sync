@@ -1,0 +1,301 @@
+/* Resets and the controls every screen shares, ported from the mockup
+   (docs/design/mockups/editor.html). The app root is the mockup's #app: the container that the
+   desktop layout queries, from an app width of 900 px. */
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  /* The mockup paints --c-desk behind its device frame; the app itself is --c-bg. */
+  background: var(--c-bg);
+  color: var(--c-text);
+  font: var(--t-md) / 1.45 var(--f-ui);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+svg.ic {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.num {
+  font-family: var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+#root {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  background: var(--c-bg);
+  container: app / inline-size;
+}
+
+/* A screen of the app (the mockup's .view.on). */
+.view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+/* Shared controls */
+.btn {
+  min-height: var(--tap);
+  padding: 0 18px;
+  border-radius: var(--r-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease);
+  text-decoration: none;
+}
+.btn.pri {
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+}
+.btn.pri:hover,
+.btn.pri:active {
+  background: var(--c-accent-hi);
+}
+.btn.sec {
+  background: var(--c-raised);
+  color: var(--c-text);
+}
+.btn.sec:hover,
+.btn.sec:active {
+  background: #343c42;
+}
+.btn.ghost {
+  color: var(--c-text-2);
+}
+.btn.block {
+  width: 100%;
+}
+.btn.danger {
+  color: var(--c-danger);
+}
+.btn[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.pri[disabled] {
+  background: var(--c-accent);
+}
+.btn.sec[disabled] {
+  background: var(--c-raised);
+}
+.ib {
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  color: var(--c-text);
+}
+.ib:hover,
+.ib:active {
+  background: var(--c-raised);
+}
+.ib[disabled] {
+  color: var(--c-text-3);
+  background: none;
+  cursor: default;
+}
+.field {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 10px 14px;
+  border-radius: var(--r-sm);
+  background: var(--c-sunken);
+  border: 1px solid var(--c-line);
+  font-size: var(--t-md);
+}
+.field:focus {
+  outline: none;
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 3px var(--c-accent-soft);
+}
+label.lab,
+.lab {
+  display: block;
+  font-size: var(--t-sm);
+  color: var(--c-text-2);
+  margin: 0 0 6px;
+}
+.hint {
+  font-size: var(--t-sm);
+  color: var(--c-text-2);
+  margin: 8px 0 0;
+}
+
+/* A progress row (the mockup's .gen, from the Captions sheet) */
+.gen {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--c-raised);
+}
+.gen .gi {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+  flex: none;
+}
+.gen .gt {
+  flex: 1;
+}
+.gen b {
+  display: block;
+}
+.gen small {
+  display: block;
+  color: var(--c-text-2);
+  font-size: var(--t-sm);
+}
+.gen .btn {
+  margin-left: auto;
+  background: var(--c-surface);
+}
+.gen.bad .gi {
+  background: rgba(255, 116, 104, 0.15);
+  color: var(--c-danger);
+}
+.bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--c-line);
+  overflow: hidden;
+  margin-top: 10px;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--c-accent);
+  border-radius: 3px;
+}
+
+/* Developer screens scroll in their own frame and keep the browser's own controls. */
+.dev-view {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+/* Chips and the range slider, from the mockup; the editor's sheets share them. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The mockup's chip is 36 px high; its touch area is --tap. */
+.chip {
+  min-height: var(--tap);
+  padding: 0 14px;
+  border-radius: 22px;
+  border: 1px solid var(--c-line-strong);
+  font-size: var(--t-sm);
+  color: var(--c-text-2);
+}
+.chip[aria-pressed='true'] {
+  background: var(--c-accent-soft);
+  border-color: var(--c-accent);
+  color: var(--c-text);
+}
+.chip[disabled] {
+  opacity: 0.38;
+  cursor: default;
+}
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: var(--tap);
+  background: transparent;
+  touch-action: pan-y;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background:
+    linear-gradient(var(--c-accent), var(--c-accent)) 0 / var(--p, 50%) 100% no-repeat,
+    var(--c-line-strong);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  margin-top: -9px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--c-line-strong);
+}
+input[type='range']::-moz-range-progress {
+  height: 4px;
+  background: var(--c-accent);
+}
+input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.dev-view button,
+.dev-view input,
+.dev-view progress {
+  all: revert;
+}

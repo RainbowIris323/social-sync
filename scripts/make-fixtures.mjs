@@ -3,12 +3,15 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
 
 const outDir = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
-const maxBytes = 100_000;
+// Each fixture's size limit in bytes; a file not listed has the default.
+const defaultMaxBytes = 100_000;
+const maxBytesFor = { 'long.mp4': 200_000 };
 
 /**
  * Runs ffmpeg quietly, overwriting outputs.
@@ -120,6 +123,52 @@ try {
     ...['-ac', '1', '-c:a', 'pcm_s16le', tone],
   ]);
 
+  // 30 s, 320×180: red for 0–10 s, lime for 10–20 s, blue for 20–30 s, with a 440 Hz mono AAC tone
+  // at 44.1 kHz (unlike landscape.mp4's 48 kHz stereo, so exports mix sound formats). A keyframe
+  // every second keeps seeks short, as a phone's footage would.
+  const long = join(outDir, 'long.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=30'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=30'],
+    ...[
+      '-vf',
+      "drawbox=x=0:y=0:w=320:h=180:color=lime:t=fill:enable='between(t,10,20)'," +
+        "drawbox=x=0:y=0:w=320:h=180:color=blue:t=fill:enable='gte(t,20)'",
+    ],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30', '-g', '30'],
+    ...['-c:a', 'aac', '-ac', '1', '-b:a', '32k'],
+    ...['-shortest', '-movflags', '+faststart', long],
+  ]);
+
+  // 2 s, 320×180, variable frame rate: the gaps between frames alternate 1/30 s and 1/10 s (30
+  // frames, 15 a second on average), as phone footage's timing drifts. Sound is a stereo 48 kHz
+  // AAC tone, so an export must keep it in step at a constant 30 fps.
+  const vfr = join(outDir, 'vfr.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2'],
+    ...['-vf', "setpts='(floor(N/2)*4+mod(N,2))/(30*TB)'", '-fps_mode', 'vfr', '-frames:v', '30'],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30'],
+    ...['-c:a', 'aac', '-ac', '2', '-b:a', '64k'],
+    ...['-t', '2', '-movflags', '+faststart', vfr],
+  ]);
+
+  // 2 s, 320×180, whose video track starts 0.4 s after its sound, as phone footage without an
+  // edit list starting at zero can: red until 1 s, then blue. The sound is silent until 1 s, then
+  // a stereo 48 kHz 440 Hz tone, so the picture changes and the tone starts together at 1 s.
+  // -itsoffset makes ffmpeg write an empty edit before the video, which readers honour.
+  const offset = join(outDir, 'offset.mp4');
+  ffmpeg([
+    ...['-itsoffset', '0.4', '-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=1.6'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2'],
+    ...['-map', '0:v', '-map', '1:a'],
+    ...['-vf', "drawbox=x=0:y=0:w=320:h=180:color=blue:t=fill:enable='gte(t,1)'"],
+    ...['-af', "volume=volume=0:enable='lt(t,1)'"],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30', '-g', '30'],
+    ...['-c:a', 'aac', '-ac', '2', '-b:a', '64k'],
+    ...['-movflags', '+faststart', offset],
+  ]);
+
   const rotatedVideo = probe(rotated, 'v:0', 'stream=width,height:stream_side_data=rotation');
   check(
     rotatedVideo.split(/\r?\n/).join(' ') === 'width=320 height=180 rotation=-90',
@@ -130,9 +179,47 @@ try {
     probe(landscape, 'a', 'stream=codec_name') === 'codec_name=aac',
     'landscape.mp4 must have an AAC audio track',
   );
+  const longAudio = probe(long, 'a', 'stream=codec_name,sample_rate,channels');
+  check(
+    longAudio.split(/\r?\n/).join(' ') === 'codec_name=aac sample_rate=44100 channels=1',
+    `long.mp4 must have a mono 44.1 kHz AAC track, got: ${longAudio}`,
+  );
 
-  for (const file of [landscape, rotated, bands, card, tone]) {
+  const vfrRates = probe(vfr, 'v:0', 'stream=r_frame_rate,avg_frame_rate');
+  const rate = (name) => new RegExp(`^${name}=(.*)$`, 'm').exec(vfrRates)?.[1];
+  check(
+    rate('r_frame_rate') !== undefined && rate('r_frame_rate') !== rate('avg_frame_rate'),
+    `vfr.mp4 must have a variable frame rate (r_frame_rate ≠ avg_frame_rate), got: ${vfrRates}`,
+  );
+  const vfrAudio = probe(vfr, 'a', 'stream=codec_name,sample_rate,channels');
+  check(
+    vfrAudio.split(/\r?\n/).join(' ') === 'codec_name=aac sample_rate=48000 channels=2',
+    `vfr.mp4 must have a stereo 48 kHz AAC track, got: ${vfrAudio}`,
+  );
+
+  // Checked as the app reads it: Mediabunny must see the video start about 0.4 s after the sound
+  // (whose first timestamp is a little below 0: the AAC encoder's priming).
+  const offsetInput = new Input({ source: new FilePathSource(offset), formats: ALL_FORMATS });
+  try {
+    const videoStart = await (await offsetInput.getPrimaryVideoTrack())?.getFirstTimestamp();
+    const audioStart = await (await offsetInput.getPrimaryAudioTrack())?.getFirstTimestamp();
+    check(
+      videoStart !== undefined &&
+        audioStart !== undefined &&
+        Math.abs(videoStart - 0.4) < 0.02 &&
+        Math.abs(audioStart) < 0.05,
+      `offset.mp4 must start its video at 0.4 s and its sound at 0 s, got: ${String(videoStart)} and ${String(audioStart)}`,
+    );
+    process.stdout.write(
+      `offset.mp4 starts: video ${String(videoStart)} s, audio ${String(audioStart)} s\n`,
+    );
+  } finally {
+    offsetInput.dispose();
+  }
+
+  for (const file of [landscape, rotated, bands, card, tone, long, vfr, offset]) {
     const { size } = statSync(file);
+    const maxBytes = maxBytesFor[basename(file)] ?? defaultMaxBytes;
     check(
       size < maxBytes,
       `${file} is ${String(size)} bytes, over the ${String(maxBytes)}-byte limit`,

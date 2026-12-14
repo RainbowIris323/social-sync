@@ -1,0 +1,113 @@
+/* The editor (the mockup's #v-ed): a column on a phone, a grid from an app width of 900 px. */
+.top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: calc(var(--sat) + 4px) calc(8px + var(--sar)) 4px calc(4px + var(--sal));
+  height: calc(56px + var(--sat));
+  flex: none;
+  grid-area: top;
+  /* Above the stage's overflow: a selection handle's touch area reaches 44 px outside the canvas. */
+  position: relative;
+  z-index: 2;
+}
+.top .name {
+  flex: 1;
+  padding: 0 6px;
+  line-height: 1.2;
+}
+.top .name b {
+  display: block;
+  font-weight: 600;
+  font-size: var(--t-md);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top .name small {
+  display: block;
+  font-size: var(--t-xs);
+  color: var(--c-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The mockup's 40 px, raised to the touch target; the 56 px bar has 48 px inside its padding. */
+.top .btn {
+  min-height: var(--tap);
+  padding: 0 16px;
+  margin-left: 6px;
+}
+.stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 4px 16px 6px;
+  grid-area: stage;
+  position: relative;
+  overflow: clip;
+}
+
+/* Half sheets keep the preview visible above them (the mockup's .ed.halfsheet). */
+.ed:has(.sheet.half) .stage {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(56px + var(--sat));
+  height: calc(40% - 56px - var(--sat));
+  z-index: 21;
+  padding: 0 16px 10px;
+}
+.ed:has(.sheet.half) .scrim {
+  background: var(--c-bg);
+}
+
+/* The editor's loading and failure states (the projects home's empty-state layout). */
+.ed-msg {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: calc(24px + var(--sat)) calc(16px + var(--sar)) calc(40px + var(--sab))
+    calc(16px + var(--sal));
+}
+.ed-msg h2 {
+  margin: 0 0 8px;
+  font: 700 var(--t-xl) / 1.15 var(--f-display);
+  letter-spacing: -0.015em;
+}
+.ed-msg p {
+  margin: 0 0 22px;
+  color: var(--c-text-2);
+  max-width: 40ch;
+}
+
+@container app (min-width: 900px) {
+  .top {
+    height: 56px;
+    padding: 0 14px 0 8px;
+    border-bottom: 1px solid var(--c-line);
+  }
+  .top .name {
+    text-align: center;
+  }
+  .ed {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr) 352px;
+    grid-template-rows: 56px minmax(0, 1fr) 52px 214px;
+    grid-template-areas:
+      'top top top'
+      'tools stage insp'
+      'tools trans insp'
+      'tl tl tl';
+  }
+  .stage {
+    padding: 18px 24px 6px;
+  }
+  .ed:has(.sheet.half) .stage {
+    position: relative;
+    top: auto;
+    height: auto;
+    z-index: auto;
+    padding: 18px 24px 6px;
+  }
+}

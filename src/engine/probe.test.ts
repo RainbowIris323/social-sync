@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { checkImportable, IMPORT_WARNING_TEXT, type MediaProbe } from './probe';
+
+/** A decodable 1080p video with sound, to vary in each test. */
+const VIDEO: MediaProbe = {
+  kind: 'video',
+  durationSeconds: 12,
+  codedSize: { width: 1920, height: 1080 },
+  rotation: 0,
+  hasAudio: true,
+  videoCodec: 'avc',
+  audioCodec: 'aac',
+  videoDecodable: true,
+  audioDecodable: true,
+  hdr: false,
+};
+
+describe('checkImportable', () => {
+  it('refuses a video the device cannot decode, naming the codec', () => {
+    const probe: MediaProbe = { ...VIDEO, videoCodec: 'hevc', videoDecodable: false };
+    expect(checkImportable(probe, 'base')).toEqual({
+      ok: false,
+      reason: 'undecodable-video',
+      message:
+        "This device cannot decode the video's hevc codec. Convert it to H.264 (MP4) and try again.",
+    });
+  });
+
+  it('refuses a file without a video track', () => {
+    const verdict = checkImportable({ ...VIDEO, videoCodec: null, videoDecodable: false }, 'base');
+    expect(verdict).toMatchObject({ ok: false, reason: 'no-video-track' });
+  });
+
+  it('refuses a video shorter than a clip may be, as a clip or an overlay, but not an image', () => {
+    const refusal = {
+      ok: false,
+      reason: 'too-short',
+      message: 'This video is too short to use. Choose one at least 0.2 seconds long.',
+    };
+    const tiny: MediaProbe = { ...VIDEO, durationSeconds: 0.133 };
+    expect(checkImportable(tiny, 'base')).toEqual(refusal);
+    expect(checkImportable(tiny, 'overlay')).toEqual(refusal);
+    expect(checkImportable({ ...VIDEO, durationSeconds: 0 }, 'base')).toEqual(refusal);
+    expect(checkImportable({ ...VIDEO, durationSeconds: 0.2 }, 'base')).toEqual({
+      ok: true,
+      warnings: [],
+    });
+  });
+
+  it('accepts HDR with a warning', () => {
+    expect(checkImportable({ ...VIDEO, hdr: true }, 'base')).toEqual({
+      ok: true,
+      warnings: ['hdr'],
+    });
+  });
+
+  it('warns about a silent base video but not a silent overlay', () => {
+    const silent: MediaProbe = {
+      ...VIDEO,
+      hasAudio: false,
+      audioCodec: null,
+      audioDecodable: false,
+    };
+    expect(checkImportable(silent, 'base')).toEqual({ ok: true, warnings: ['no-audio'] });
+    expect(checkImportable(silent, 'overlay')).toEqual({ ok: true, warnings: [] });
+  });
+
+  it('warns when the base video has sound the device cannot read', () => {
+    expect(checkImportable({ ...VIDEO, audioDecodable: false }, 'base')).toEqual({
+      ok: true,
+      warnings: ['audio-undecodable'],
+    });
+  });
+
+  it('accepts a plain video and an image without warnings', () => {
+    expect(checkImportable(VIDEO, 'base')).toEqual({ ok: true, warnings: [] });
+    const image: MediaProbe = {
+      ...VIDEO,
+      kind: 'image',
+      durationSeconds: 0,
+      hasAudio: false,
+      videoCodec: null,
+      audioCodec: null,
+      audioDecodable: false,
+    };
+    expect(checkImportable(image, 'overlay')).toEqual({ ok: true, warnings: [] });
+  });
+});
+
+describe('IMPORT_WARNING_TEXT', () => {
+  it('says each warning in a sentence', () => {
+    expect(IMPORT_WARNING_TEXT.hdr).toBe(
+      'This is an HDR video. Its colours may look flatter here than in your gallery.',
+    );
+    expect(IMPORT_WARNING_TEXT['no-audio']).toBe('This video has no sound.');
+    expect(IMPORT_WARNING_TEXT['audio-undecodable']).toBe(
+      "This device cannot read this video's sound. The export will be silent.",
+    );
+  });
+});

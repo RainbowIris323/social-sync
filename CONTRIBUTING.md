@@ -32,7 +32,11 @@ because Playwright's own Chromium has no H.264 or AAC encoder. CI runs it in the
 Windows job of the Build workflow, whose runner has Edge; run it locally too
 when you change `src/engine/`. Its fixtures in
 `tests/fixtures/` are rebuilt with `node scripts/make-fixtures.mjs`, which needs
-`ffmpeg` and `ffprobe` on your `PATH`.
+`ffmpeg` and `ffprobe` on your `PATH`. `tests/support/` holds code the browser
+tests share: `assetSim.ts` is a Vite plugin, loaded by
+`vitest.browser.config.ts`, that serves the fixtures at `/asset-sim/` the way
+Tauri's asset protocol serves media (byte ranges of at most 4096 bytes, `416`,
+`404`) and logs every request at `/asset-sim/__log`.
 
 ## Commits
 

@@ -1,0 +1,264 @@
+/* The projects home (the mockup's #v-home) */
+.hm-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(var(--sat) + 10px) calc(16px + var(--sar)) 6px calc(16px + var(--sal));
+  /* The height the mockup's settings button gave the bar; the app has no settings screen. */
+  min-height: calc(var(--sat) + 10px + var(--tap) + 6px);
+  flex: none;
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 20px/1 var(--f-display);
+  letter-spacing: -0.01em;
+}
+.mark svg {
+  width: 30px;
+  height: 30px;
+}
+.hm-body {
+  flex: 1;
+  overflow: auto;
+  padding: 8px calc(16px + var(--sar)) calc(24px + var(--sab)) calc(16px + var(--sal));
+}
+.newbtn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+  text-align: left;
+}
+.newbtn .plus {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(5, 36, 30, 0.14);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.newbtn b {
+  display: block;
+  font: 700 19px/1.2 var(--f-display);
+}
+.newbtn small {
+  display: block;
+  font-size: var(--t-sm);
+  opacity: 0.8;
+}
+.newbtn:hover,
+.newbtn:active {
+  background: var(--c-accent-hi);
+}
+.newbtn[disabled] {
+  opacity: 0.45;
+  cursor: default;
+  background: var(--c-accent);
+}
+.hm-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 26px 0 10px;
+}
+.hm-head h2 {
+  margin: 0;
+  font: 700 var(--t-lg) / 1.2 var(--f-display);
+}
+.hm-head button {
+  font-size: var(--t-sm);
+  color: var(--c-text-2);
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.hm-head svg.ic.sm {
+  width: 18px;
+  height: 18px;
+}
+.plist {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.proj {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 8px;
+  border-radius: var(--r-md);
+}
+.proj:hover,
+.proj:active {
+  background: var(--c-surface);
+}
+.proj-open {
+  flex: 1;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+  text-align: left;
+}
+.thumb {
+  position: relative;
+  width: 62px;
+  aspect-ratio: 9/16;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.proj .meta {
+  flex: 1;
+}
+.proj b {
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.proj small {
+  display: block;
+  color: var(--c-text-2);
+  font-size: var(--t-sm);
+  margin-top: 3px;
+}
+.proj .dur {
+  font-family: var(--f-num);
+  color: var(--c-text);
+}
+.proj .more {
+  color: var(--c-text-3);
+  /* The mockup draws the bare icon at the row's edge; the button's touch area grows round it. */
+  margin-right: -11px;
+}
+
+/* The empty state */
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px 8px 40px;
+}
+.empty .art {
+  width: 150px;
+  height: 200px;
+  margin-bottom: 22px;
+}
+.empty h2 {
+  margin: 0 0 8px;
+  font: 700 var(--t-2xl) / 1.05 var(--f-display);
+  letter-spacing: -0.015em;
+  max-width: 12ch;
+}
+.empty p {
+  margin: 0 0 22px;
+  color: var(--c-text-2);
+  max-width: 32ch;
+}
+.empty .acts {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 320px);
+}
+.empty .acts:empty {
+  display: none;
+}
+.empty .gen {
+  text-align: left;
+}
+
+/* Developer screens, kept small at the foot */
+.dev-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 18px;
+  margin-top: 32px;
+  font-size: var(--t-xs);
+}
+.dev-links a {
+  color: var(--c-text-3);
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+}
+
+@container app (min-width: 900px) {
+  .hm-top {
+    padding: 20px 32px 6px;
+    min-height: calc(20px + var(--tap) + 6px);
+  }
+  .hm-body {
+    padding: 12px 32px 32px;
+  }
+  .newbtn {
+    width: auto;
+    display: inline-flex;
+    padding: 12px 22px 12px 12px;
+  }
+  .newbtn .plus {
+    width: 40px;
+    height: 40px;
+  }
+  .hm-grid-wrap .plist {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 22px 18px;
+  }
+  .proj {
+    display: block;
+    padding: 0;
+  }
+  .proj:hover,
+  .proj:active {
+    background: none;
+  }
+  .proj-open {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .proj:hover .thumb {
+    box-shadow: 0 0 0 2px var(--c-accent);
+  }
+  .proj .thumb {
+    width: 100%;
+  }
+  /* The mockup hides "More" here; the app keeps it, since rename and delete have no other way. */
+  .proj .meta {
+    padding-right: 34px;
+  }
+  .proj .more {
+    position: absolute;
+    right: -11px;
+    bottom: -12px;
+    margin: 0;
+  }
+}

@@ -1,0 +1,131 @@
+/* Sheets: bottom sheets on a phone, the inspector on the desktop (the mockup's .sheets). */
+.sheets {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  grid-area: insp;
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 7, 8, 0.55);
+  opacity: 0;
+  transition: opacity var(--dur);
+  pointer-events: none;
+}
+.sheets.has-open .scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: min(84%, 700px);
+  display: flex;
+  flex-direction: column;
+  background: var(--c-surface);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  animation: sheet-in 260ms var(--ease);
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(104%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
+}
+.sheet.half {
+  max-height: 60%;
+}
+.grab {
+  width: 38px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--c-line-strong);
+  margin: 8px auto 0;
+  flex: none;
+}
+.sh-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 20px;
+  flex: none;
+}
+.sh-h h3 {
+  flex: 1;
+  margin: 0;
+  font: 700 var(--t-lg) / 1.2 var(--f-display);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-b {
+  overflow: auto;
+  padding: 6px 20px 16px;
+  flex: 1;
+}
+.sh-f {
+  padding: 12px 20px calc(14px + var(--sab));
+  border-top: 1px solid var(--c-line);
+  display: flex;
+  gap: 10px;
+  flex: none;
+}
+.sh-f .btn {
+  flex: 1;
+}
+.grp {
+  margin-top: 18px;
+}
+.grp:first-child {
+  margin-top: 6px;
+}
+
+/* Desktop: the editor's sheets become the inspector column; other screens keep a bottom sheet,
+   centred and no wider than the inspector's content would read well. */
+@container app (min-width: 900px) {
+  .ed .sheets {
+    position: relative;
+    inset: auto;
+    pointer-events: auto;
+    border-left: 1px solid var(--c-line);
+    background: var(--c-surface);
+    z-index: 1;
+  }
+  .ed .scrim {
+    display: none;
+  }
+  .ed .sheet.half {
+    max-height: none;
+  }
+  .ed .sheet {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+  }
+  .ed .grab {
+    display: none;
+  }
+  .ed .sh-h {
+    padding: 12px 8px 4px 20px;
+  }
+  .ed .sh-f {
+    padding: 12px 20px 14px;
+  }
+  .modal .sheet {
+    margin-inline: auto;
+    max-width: 520px;
+  }
+}

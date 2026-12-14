@@ -1,0 +1,34 @@
+/* The mockup's .cvwrap: the 9:16 area that holds the canvas and the selection layer. The layer is
+   not inside .canvas, which clips, so a handle at the canvas edge keeps its whole touch area. */
+.cvwrap {
+  position: relative;
+  height: 100%;
+  aspect-ratio: 9/16;
+  max-width: 100%;
+}
+/* The stage clips its content (overflow: clip) at its padding box: let the handles, which reach
+   up to 44 px outside the canvas, show and take touches there. */
+.stage:has(.cvwrap) {
+  overflow-clip-margin: 44px;
+}
+/* The mockup's .canvas: the 9:16 preview, the brightest thing on screen. */
+.canvas {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+}
+.canvas canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* The layer that takes taps on the preview and holds the selection box over the canvas. */
+.canvas-tap {
+  position: absolute;
+  inset: 0;
+}

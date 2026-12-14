@@ -1,0 +1,11 @@
+/* The mockup's zoom row (the slider itself is in base.css). */
+.zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+.zoom-row .lab {
+  margin: 0;
+  width: 48px;
+}

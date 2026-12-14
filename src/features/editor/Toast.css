@@ -1,0 +1,43 @@
+/* The mockup's .toast */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--sab) + 340px);
+  transform: translate(-50%, 10px);
+  background: #eef2f3;
+  color: #121517;
+  padding: 10px 8px 10px 16px;
+  border-radius: 12px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur),
+    transform var(--dur) var(--ease);
+  z-index: 50;
+  max-width: calc(100% - 32px);
+  width: max-content;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.toast.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.toast button {
+  color: #0b6d5d;
+  padding: 0 10px;
+  /* The mockup's 32 px button, with its touch area grown to --tap inside the same toast height. */
+  min-height: var(--tap);
+  margin: -6px 0;
+  font-weight: 700;
+}
+@container app (min-width: 900px) {
+  .toast {
+    bottom: 240px;
+  }
+}

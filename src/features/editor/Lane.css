@@ -1,0 +1,90 @@
+/* The mockup's .lane and .clip */
+.lane {
+  height: var(--th);
+  position: relative;
+  border-top: 1px solid rgba(255, 255, 255, 0.03);
+  touch-action: pan-x;
+}
+.lane.v,
+.head.v {
+  --tc: var(--c-tr-video);
+}
+.lane.o,
+.head.o {
+  --tc: var(--c-tr-overlay);
+}
+.lane.t,
+.head.t {
+  --tc: var(--c-tr-text);
+}
+.clip {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: var(--r-xs);
+  background: var(--tc);
+  color: #0d1012;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  padding: 0 8px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  opacity: 0.88;
+}
+.clip:hover,
+.clip:active {
+  opacity: 1;
+}
+.clip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.clip.v {
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.28) 1px, transparent 1px) 0 0/34px 100%,
+    linear-gradient(#6d8aa6, var(--tc));
+  color: #f3f6f8;
+}
+.clip.sel {
+  opacity: 1;
+  box-shadow:
+    0 0 0 2px var(--c-accent),
+    0 0 0 4px rgba(63, 208, 180, 0.25);
+  z-index: 2;
+}
+.clip.sel::before,
+.clip.sel::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  background: var(--c-accent);
+}
+.clip.sel::before {
+  left: 0;
+}
+.clip.sel::after {
+  right: 0;
+}
+/* A selected clip that can be dragged by its body keeps the page from scrolling under the drag. */
+.clip.sel.mv {
+  touch-action: none;
+}
+/* A trim handle: an invisible touch area (--tap wide at most) over one of the accent end bars. */
+.trim {
+  position: absolute;
+  top: calc((var(--th) - var(--tap)) / 2);
+  height: var(--tap);
+  z-index: 3;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}

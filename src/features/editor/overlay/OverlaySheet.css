@@ -1,0 +1,88 @@
+/* The mockup's "Add overlay" sheet: .drop and .recent (the range is in RangeSlider.css). */
+.drop {
+  display: block;
+  width: 100%;
+  border: 1.5px dashed var(--c-line-strong);
+  border-radius: var(--r-lg);
+  padding: 22px;
+  text-align: center;
+  color: var(--c-text-2);
+  font-size: var(--t-md);
+}
+.drop:disabled {
+  opacity: 0.5;
+}
+.drop svg.ic {
+  width: 30px;
+  height: 30px;
+  color: var(--c-text);
+  margin-bottom: 6px;
+}
+.drop b {
+  display: block;
+  color: var(--c-text);
+  font-size: var(--t-md);
+}
+.recent {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+}
+.recent button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  text-align: left;
+}
+.recent button:active,
+.recent button:focus-visible {
+  background: var(--c-raised);
+}
+@media (hover: hover) {
+  .recent button:hover {
+    background: var(--c-raised);
+  }
+}
+.recent button:disabled {
+  opacity: 0.5;
+}
+/* The mockup draws a picture here; the recent list shows a plain tile with the kind's icon. */
+.recent .sw16 {
+  width: 64px;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--c-raised);
+  color: var(--c-text-2);
+}
+.recent small {
+  display: block;
+  color: var(--c-text-2);
+  font-size: var(--t-xs);
+}
+/* The readouts under the range. */
+.rread {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--t-sm);
+  color: var(--c-text-2);
+  margin-top: 8px;
+}
+.rread b {
+  color: var(--c-text);
+  font-weight: 600;
+}
+/* Bring forward and Send backward, side by side. */
+.layer-row {
+  display: flex;
+  gap: 10px;
+}
+.layer-row .btn {
+  flex: 1;
+}

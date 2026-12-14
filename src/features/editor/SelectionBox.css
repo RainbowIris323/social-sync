@@ -1,0 +1,64 @@
+/* The selection box on the preview. The mockup's .win: a 2 px accent border with a 3 px radius
+   (drawn as an inside outline so the box keeps the frame's size), and the knob of .crop .knob:
+   a 14 px white circle on each corner. */
+.sbox {
+  position: absolute;
+  pointer-events: none;
+  outline: 2px solid var(--c-accent);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+.sbox button {
+  pointer-events: auto;
+  touch-action: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+}
+.sbox-body {
+  position: absolute;
+  inset: 0;
+}
+/* The touch area's size and place are set inline (SelectionBox.tsx): 44 px, reaching only part of
+   the way into the box. --out is how far it lies outside the corner's inside, so the knob sits
+   on the corner. */
+.sbox-h {
+  position: absolute;
+}
+.sbox-h::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+}
+.sbox-h.nw::after {
+  left: calc(var(--out) - 7px);
+  top: calc(var(--out) - 7px);
+}
+.sbox-h.ne::after {
+  right: calc(var(--out) - 7px);
+  top: calc(var(--out) - 7px);
+}
+.sbox-h.sw::after {
+  left: calc(var(--out) - 7px);
+  bottom: calc(var(--out) - 7px);
+}
+.sbox-h.se::after {
+  right: calc(var(--out) - 7px);
+  bottom: calc(var(--out) - 7px);
+}
+.sbox-h.nw,
+.sbox-h.se {
+  cursor: nwse-resize;
+}
+.sbox-h.ne,
+.sbox-h.sw {
+  cursor: nesw-resize;
+}
+.sbox button:focus-visible {
+  outline: 2px solid var(--c-accent-hi);
+  outline-offset: 2px;
+}

@@ -35,6 +35,66 @@ hot reload instead.
 
 The checks that CI runs are listed in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
+### Driving the built app from a script
+
+Scripts that drive the built app (the milestone proofs) cannot click through a
+native file dialog. When the environment variable
+`SOCIAL_SYNC_AUTOMATION_PICKS` holds a `;`-separated list of absolute paths,
+each "choose a file" on desktop (the `media_pick` command) returns the next
+path from the list without showing the dialog, and returns nothing once the
+list is used up. The path is still recorded in the grants registry and allowed
+in the asset protocol, exactly as a picked file is. Leave the variable unset in
+normal use.
+
+To let a script reach the web view, start the app with
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and connect
+with Playwright's `chromium.connectOverCDP('http://127.0.0.1:9333')`.
+
+### The Milestone 1 proof script
+
+`scripts/proof-m1.mjs` drives the release build through the editor from end to
+end, the way the [Milestone 1 proof](proofs/2026-12-milestone-1-editor.md)
+records. Before running it you need:
+
+- Windows;
+- the dependencies installed with `npm ci`, which brings Playwright;
+- a release build from `npm run tauri build`;
+- FFmpeg's `ffprobe` on the `PATH`, to check the result;
+- port 9333 free, so close any running copy of the app first.
+
+Run it from the repository's root:
+
+```sh
+node scripts/proof-m1.mjs --base <16:9 recording, at least 2 minutes> --base2 <second video> --clip <video> --out <directory>
+```
+
+`--base2` should be a video of another size or orientation than `--base`.
+The script starts `src-tauri/target/release/social-sync.exe` with the two
+environment variables above; the pick queue holds `--base`, `--base2` and
+`--clip`, in that order. It makes and edits a short, exports it, stops the app,
+starts it again and checks that the project reopens as it was left. It prints
+one line per step and exits with a non-zero code at the first check that does
+not hold. It writes these files to the output directory:
+
+- `m1-windows.mp4`: the exported short;
+- `description.txt`: the description the export sheet shows;
+- `run.json`: the step timings, the export time, the diagnostics log at the
+  start and end of each launch, and the clips before and after the restart (file
+  names only, no paths);
+- `preview-3s.png`: the middle of the preview at 3 s, the part whose colours
+  the script counts, and a screenshot of the page for a step that failed.
+
+It always stops the app it started, also on Ctrl+C, and every wait has a time
+limit. It never deletes projects, so each run leaves its project in the app.
+Then, from the output directory, check the file with:
+
+```sh
+ffprobe -v error -show_entries stream=codec_name,profile,width,height,r_frame_rate,duration,sample_rate,channels -of compact m1-windows.mp4
+```
+
+"Save copy", "Show in folder" and watching the result for lip sync need a
+person; the proof lists them.
+
 ## How CI builds the apps
 
 Two workflows live in `.github/workflows/`:

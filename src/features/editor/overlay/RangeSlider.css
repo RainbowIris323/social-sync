@@ -1,0 +1,52 @@
+/* The side margin (24 px, with the sheet's 20 px padding) keeps a handle at either end, with its
+   whole 44 px touch area, inside the sheet body. The mockup's .range: the strip, the lit part and the two handles. The strip clips the shadow
+   that dims the rest; the handles sit outside it so that their 44 px touch areas are whole. */
+.range {
+  position: relative;
+  height: 52px;
+  margin: 8px 24px 0;
+  touch-action: none;
+}
+.range .strip {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.4) 1px, transparent 1px) 0 0 / 40px 100%,
+    linear-gradient(90deg, #3d4c57, #5d6f5a 30%, #7a5a44 55%, #3f5a6e 80%, #2c3942);
+}
+.range .sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 3px solid var(--c-accent);
+  border-radius: 8px;
+  box-shadow: 0 0 0 999px rgba(10, 12, 14, 0.62);
+}
+.range .hd {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--tap);
+  cursor: ew-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.range .hd::before {
+  content: '';
+  position: absolute;
+  top: 15px;
+  left: var(--line);
+  margin-left: -2.5px;
+  width: 5px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--c-accent-ink);
+  box-shadow: 0 0 0 3px var(--c-accent);
+}
+.range .hd:focus-visible {
+  outline: 2px solid var(--c-text);
+  outline-offset: -2px;
+  border-radius: 8px;
+}

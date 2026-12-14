@@ -1,0 +1,71 @@
+/* The mockup's .transport */
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 calc(12px + var(--sar)) 0 calc(12px + var(--sal));
+  height: 52px;
+  flex: none;
+  grid-area: trans;
+  /* Above the stage's overflow, as the top bar is (EditorScreen.css). */
+  position: relative;
+  z-index: 2;
+}
+.play {
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 50%;
+  background: var(--c-text);
+  color: #111;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.play:active {
+  background: #fff;
+}
+.play svg.ic {
+  fill: currentColor;
+  stroke: none;
+  width: 20px;
+  height: 20px;
+}
+.tc {
+  font-size: 15px;
+  color: var(--c-text-2);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.tc b {
+  color: var(--c-text);
+  font-weight: 600;
+}
+.transport .sp {
+  flex: 1;
+}
+.zoomlbl {
+  font-size: var(--t-xs);
+  color: var(--c-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.zoomlbl {
+  min-height: var(--tap);
+  padding: 0 8px;
+  max-width: 45%;
+  border-radius: var(--r-md);
+}
+button.zoomlbl:hover,
+button.zoomlbl[aria-pressed='true'] {
+  color: var(--c-text);
+}
+@container app (min-width: 900px) {
+  .transport {
+    justify-content: center;
+    border: 0;
+  }
+  .transport .sp {
+    flex: 0 0 24px;
+  }
+}

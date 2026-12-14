@@ -37,3 +37,21 @@ version 3 or nonfree components.
   development" and "Provenance") names the unmodified FFmpeg commit, the
   Emscripten version and the exact commands, so the encoder can be rebuilt
   from source or replaced with a modified FFmpeg.
+
+## Tauri opener plugin
+
+- Packages: [`tauri-plugin-opener`](https://crates.io/crates/tauri-plugin-opener)
+  (Rust crate, checked at 2.7.3, desktop builds only) and
+  [`@tauri-apps/plugin-opener`](https://www.npmjs.com/package/@tauri-apps/plugin-opener)
+  (checked at 2.7.3)
+- Use: showing a saved export in its folder on desktop
+- Licence: MIT or Apache-2.0, at your option (the app uses it under the MIT
+  licence)
+- Source: <https://github.com/tauri-apps/plugins-workspace>
+
+## Zod
+
+- Package: [`zod`](https://www.npmjs.com/package/zod) (checked at 4.6.7)
+- Use: checking project files when they are opened and before they are saved
+- Licence: MIT
+- Source: <https://github.com/colinhacks/zod>

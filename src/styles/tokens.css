@@ -1,0 +1,90 @@
+/* Design tokens, copied unchanged from the approved mockup, docs/design/mockups/editor.html.
+   Change them there first, then copy them here. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest to lightest */
+  --c-desk: #0f1214; /* page behind the device frame (mockup only) */
+  --c-sunken: #121618; /* timeline well, inputs */
+  --c-bg: #181c1f; /* app background */
+  --c-surface: #20262a; /* bars, sheets, cards */
+  --c-raised: #2a3136; /* hovered rows, chips, segmented controls */
+  --c-line: #323a40; /* hairlines, dividers */
+  --c-line-strong: #4a545b; /* control outlines */
+
+  /* Text */
+  --c-text: #eef2f3; /* primary text */
+  --c-text-2: #aab4b9; /* secondary text, timecodes */
+  --c-text-3: #7f8a90; /* hints, disabled labels */
+
+  /* Accent: "cue teal". One accent, used for the primary action,
+     selection, the playhead and the active state. Never decoration. */
+  --c-accent: #3fd0b4;
+  --c-accent-hi: #66e0c8; /* hover/pressed */
+  --c-accent-ink: #05241e; /* text on accent */
+  --c-accent-soft: rgba(63, 208, 180, 0.15);
+
+  /* Status */
+  --c-danger: #ff7468; /* delete, errors */
+
+  /* Timeline track colours: muted so the preview stays brightest */
+  --c-tr-video: #5a7894;
+  --c-tr-overlay: #b98552;
+  --c-tr-text: #c56b88;
+  --c-tr-cap: #b9a759;
+  --c-tr-music: #8a80c8;
+
+  /* Spacing (4 px grid) */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+
+  /* Radii: small for clips, larger for sheets and frames */
+  --r-xs: 4px; /* timeline clips */
+  --r-sm: 8px; /* chips, inputs */
+  --r-md: 12px; /* buttons, cards */
+  --r-lg: 18px; /* tiles, preview */
+  --r-xl: 26px; /* bottom sheets */
+
+  /* Type. The shipped app should bundle one open-licence UI face;
+     the mockup uses system faces so it makes no network requests. */
+  --f-ui:
+    'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'SF Pro Text', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --f-display:
+    'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'SF Pro Display', Roboto,
+    Arial, sans-serif;
+  --f-num:
+    Bahnschrift, 'DIN Alternate', 'Roboto Condensed', 'Arial Narrow', sans-serif; /* timecodes, in-video titles */
+  --t-xs: 13px; /* timeline labels, meta */
+  --t-sm: 14px; /* secondary text */
+  --t-md: 16px; /* body, inputs */
+  --t-lg: 19px; /* sheet titles */
+  --t-xl: 26px; /* screen titles */
+  --t-2xl: 34px; /* empty-state headline */
+
+  /* Touch and motion */
+  --tap: 44px; /* minimum touch target */
+  --dur: 200ms; /* standard transition */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Safe areas (framed phone overrides these) */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+:root[data-theme='light'],
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+}

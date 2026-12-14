@@ -17,8 +17,14 @@ export interface MediaImport {
   problem: string | null;
   /** Chooses a file and imports it; one press at a time. */
   start: () => void;
-  /** Imports a file the person pasted or dropped; ignored while another import runs. */
-  importFile: (file: File) => void;
+  /**
+   * Imports a file the person pasted or dropped; ignored while another import runs (or a chooser
+   * is open), and after the component using the hook has gone.
+   *
+   * @param file - The file.
+   * @returns Whether the import started; `false` when it was ignored.
+   */
+  importFile: (file: File) => boolean;
   /** Stops the copy in progress. */
   cancel: () => void;
   /** Hides the refusal. */
@@ -132,10 +138,11 @@ export function useMediaImport(options: {
       },
       importFile: (file) => {
         if (busy.current || gone.current) {
-          return;
+          return false;
         }
         busy.current = true;
         void add(file);
+        return true;
       },
       cancel: () => {
         abort.current?.abort();

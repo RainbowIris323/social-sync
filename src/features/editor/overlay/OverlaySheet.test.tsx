@@ -13,6 +13,7 @@ import { probeImage, probeVideo } from '../../../engine/probe';
 import { createMemoryStorage } from '../../../platform/memoryStorage';
 import { createMemorySources } from '../../../platform/memorySources';
 import type { ImageResult, ImageSearchPage } from '../../../platform/sources';
+import { installDropGuard } from '../../../platform/dropGuard';
 import { abortError, type FetchOptions, StorageError } from '../../../platform/storage';
 import { sampleProject } from '../../../project/sampleProject';
 import type { MediaEntry, OverlayItem, Project } from '../../../project/schema';
@@ -900,16 +901,27 @@ describe('OverlaySheet: from an image search', () => {
  *
  * @returns The event, to see whether its default was prevented.
  */
-function arrive(type: 'paste' | 'drop', files: File[]): Event {
+function arrive(type: 'paste' | 'dragover' | 'drop', files: File[]): Event {
   const event = new Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', {
-    value: { files, items: [], types: files.length > 0 ? ['Files'] : [] },
+    value: { files, items: [], types: files.length > 0 ? ['Files'] : [], dropEffect: 'none' },
   });
   fireEvent(document.body, event);
   return event;
 }
 
 describe('OverlaySheet: paste and drop', () => {
+  let removeGuard: () => void = () => undefined;
+
+  beforeEach(() => {
+    // As `main.tsx` installs it before the app renders.
+    removeGuard = installDropGuard();
+  });
+
+  afterEach(() => {
+    removeGuard();
+  });
+
   const png = new File(['p'], 'photo.png', { type: 'image/png' });
   const mp4 = new File(['v'], 'b-roll.mp4', { type: 'video/mp4' });
   const pdf = new File(['d'], 'notes.pdf', { type: 'application/pdf' });
@@ -951,6 +963,7 @@ describe('OverlaySheet: paste and drop', () => {
     vi.mocked(importMedia).mockResolvedValue({ ok: true, media: BROLL, warnings: [] });
     await openEditor();
     seek(3);
+    expect(arrive('dragover', [mp4]).defaultPrevented).toBe(true);
     expect(arrive('drop', [mp4]).defaultPrevented).toBe(true);
     const sheet = screen.getByRole('dialog', { name: 'Add overlay' });
     expect(await within(sheet).findByRole('group', { name: 'Part to use' })).toBeInTheDocument();
@@ -1059,7 +1072,21 @@ describe('OverlaySheet: paste and drop', () => {
   it('stops listening when the editor closes', async () => {
     await openEditor();
     cleanup();
-    expect(arrive('drop', [png]).defaultPrevented).toBe(false);
+    arrive('paste', [png]);
+    arrive('drop', [png]);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(importMedia).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('waits for a file being chosen rather than losing a pasted one', async () => {
+    vi.mocked(chooseFile).mockReturnValue(new Promise(() => undefined));
+    const sheet = await openSheet(3);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Choose a video or image' }));
+    arrive('paste', [png]);
+    expect(await screen.findByText('Wait for the current file to finish.')).toBeInTheDocument();
     expect(importMedia).not.toHaveBeenCalled();
   });
 });
@@ -1134,6 +1161,40 @@ describe('OverlaySheet: the Paste an image button', () => {
       expect(vi.mocked(importMedia)).toHaveBeenCalledTimes(2);
     });
     expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('is disabled while the clipboard is read, and drops an answer that comes after the pane went', async () => {
+    let answer: (items: ClipboardItem[]) => void = () => undefined;
+    stubClipboard(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const sheet = await openSheet(3);
+    fireEvent.click(pasteButton(sheet));
+    expect(pasteButton(sheet)).toBeDisabled();
+    fireEvent.click(ways(sheet, 'Images'));
+    await act(async () => {
+      answer([item('image/png')]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(importMedia).not.toHaveBeenCalled();
+    fireEvent.click(ways(sheet, 'From file'));
+    expect(pasteButton(sheet)).toBeEnabled();
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says to wait when a file is being chosen', async () => {
+    stubClipboard(() => Promise.resolve([item('image/png')]));
+    vi.mocked(chooseFile).mockReturnValue(new Promise(() => undefined));
+    const sheet = await openSheet(3);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Choose a video or image' }));
+    fireEvent.click(pasteButton(sheet));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(
+      'Wait for the current file to finish.',
+    );
+    expect(importMedia).not.toHaveBeenCalled();
   });
 
   it('disables the button while a file is copied', async () => {

@@ -64,8 +64,8 @@ export function incomingFrom(data: DataTransfer | null): Incoming {
 /**
  * Listens on the window for paste and drop while the editor is open. A paste that carries a file
  * is taken from whatever has the focus (its default is prevented); a paste of text is left alone.
- * The default of every `dragover` and `drop` is prevented, so that the window never opens a
- * dropped file in place of the app. The listeners are removed when the editor closes.
+ * A drop's file is acted on; whether a drag's default is prevented is the drop guard's choice
+ * (`installDropGuard`, on every screen). The listeners are removed when the editor closes.
  *
  * @param onFile - Called with the one image or video a paste or a drop carried.
  * @param onRefused - Called with the sentence to show when what arrived cannot be added.
@@ -95,26 +95,14 @@ export function useIncomingFiles(
       event.preventDefault();
       act(incoming);
     };
-    const onDragOver = (event: DragEvent): void => {
-      event.preventDefault();
-      if (event.dataTransfer) {
-        try {
-          event.dataTransfer.dropEffect = 'copy';
-        } catch {
-          // Read-only in some web views; the cursor is all it changes.
-        }
-      }
-    };
+    // The drop guard has already kept the drop from opening anything.
     const onDrop = (event: DragEvent): void => {
-      event.preventDefault();
       act(incomingFrom(event.dataTransfer));
     };
     window.addEventListener('paste', onPaste);
-    window.addEventListener('dragover', onDragOver);
     window.addEventListener('drop', onDrop);
     return () => {
       window.removeEventListener('paste', onPaste);
-      window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('drop', onDrop);
     };
   }, []);

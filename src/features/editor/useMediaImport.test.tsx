@@ -70,14 +70,16 @@ describe('useMediaImport', () => {
       { wrapper },
     );
 
+    let started: boolean[] = [];
     act(() => {
-      result.current.importFile(new File(['v'], 'dropped.mp4', { type: 'video/mp4' }));
+      started = [result.current.importFile(new File(['v'], 'dropped.mp4', { type: 'video/mp4' }))];
     });
     expect(result.current.importing).toEqual({ fraction: 0, what: 'video' });
     act(() => {
       // Ignored: an import is running.
-      result.current.importFile(new File(['w'], 'second.mp4', { type: 'video/mp4' }));
+      started.push(result.current.importFile(new File(['w'], 'second.mp4', { type: 'video/mp4' })));
     });
+    expect(started).toEqual([true, false]);
     await act(async () => {
       finishProbe(VIDEO);
       await Promise.resolve();

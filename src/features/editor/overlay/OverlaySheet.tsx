@@ -143,12 +143,12 @@ export function OverlaySheet(): JSX.Element {
       }
       if (editId !== null) {
         toast(CLOSE_FIRST);
-      } else if (busy) {
+      } else if (busy || !fileImport.importFile(file)) {
+        // Also when a chooser is open: the import does not start, and says so.
         toast(WAIT_FOR_FILE);
       } else {
         showWay('file');
         setArrivals((n) => n + 1);
-        fileImport.importFile(file);
       }
     };
   });

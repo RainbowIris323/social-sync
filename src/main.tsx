@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/base.css';
 import App from './App';
+import { installDropGuard } from './platform/dropGuard';
 import { recordError } from './platform/errorLog';
 import { messageOf } from './features/common/useDiagnostics';
 
@@ -15,6 +16,9 @@ window.addEventListener('error', (event) => {
 window.addEventListener('unhandledrejection', (event) => {
   recordError(`Unexpected error: ${messageOf(event.reason)}`);
 });
+
+// A file or link dropped anywhere must not replace the app, on any screen.
+installDropGuard();
 
 const root = document.getElementById('root');
 if (!root) {

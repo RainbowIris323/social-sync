@@ -116,27 +116,22 @@ describe('useIncomingFiles', () => {
     expect(onFile).not.toHaveBeenCalled();
   });
 
-  it('always prevents the default of dragover and drop', () => {
+  it('acts on what a drop carried and leaves the defaults to the drop guard', () => {
     const { onFile, onRefused } = listen();
-    expect(send('dragover', carrying([pdf])).defaultPrevented).toBe(true);
-    expect(send('dragover', carrying([], 'https://example.com/')).defaultPrevented).toBe(true);
-    // A refused drop, and a drop of text, still do not let the window open what was dropped.
-    expect(send('drop', carrying([pdf])).defaultPrevented).toBe(true);
+    const over = carrying([png]);
+    // The drop guard alone decides the defaults and the cursor (see `installDropGuard`).
+    expect(send('dragover', over).defaultPrevented).toBe(false);
+    expect(over.dropEffect).toBe('none');
+    send('drop', carrying([pdf]));
     expect(onRefused).toHaveBeenCalledExactlyOnceWith(
       'Only a video or an image can be added this way.',
     );
-    expect(send('drop', carrying([], 'https://example.com/')).defaultPrevented).toBe(true);
+    // A drop of text or a link is nothing to tell.
+    send('drop', carrying([], 'https://example.com/'));
     expect(onRefused).toHaveBeenCalledTimes(1);
     expect(onFile).not.toHaveBeenCalled();
-    expect(send('drop', carrying([mp4])).defaultPrevented).toBe(true);
+    send('drop', carrying([mp4]));
     expect(onFile).toHaveBeenCalledExactlyOnceWith(mp4);
-  });
-
-  it('shows a copy cursor while a file is dragged over', () => {
-    listen();
-    const data = carrying([png]);
-    send('dragover', data);
-    expect(data.dropEffect).toBe('copy');
   });
 
   it('calls the latest callbacks', () => {
@@ -158,8 +153,7 @@ describe('useIncomingFiles', () => {
     const { onFile, onRefused, unmount } = listen();
     unmount();
     expect(send('paste', carrying([png])).defaultPrevented).toBe(false);
-    expect(send('dragover', carrying([png])).defaultPrevented).toBe(false);
-    expect(send('drop', carrying([png])).defaultPrevented).toBe(false);
+    send('drop', carrying([png]));
     expect(onFile).not.toHaveBeenCalled();
     expect(onRefused).not.toHaveBeenCalled();
   });

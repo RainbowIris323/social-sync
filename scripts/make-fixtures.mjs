@@ -3,12 +3,14 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
 const outDir = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
-const maxBytes = 100_000;
+// Each fixture's size limit in bytes; a file not listed has the default.
+const defaultMaxBytes = 100_000;
+const maxBytesFor = { 'long.mp4': 200_000 };
 
 /**
  * Runs ffmpeg quietly, overwriting outputs.
@@ -120,6 +122,23 @@ try {
     ...['-ac', '1', '-c:a', 'pcm_s16le', tone],
   ]);
 
+  // 30 s, 320×180: red for 0–10 s, lime for 10–20 s, blue for 20–30 s, with a 440 Hz mono AAC tone
+  // at 44.1 kHz (unlike landscape.mp4's 48 kHz stereo, so exports mix sound formats). A keyframe
+  // every second keeps seeks short, as a phone's footage would.
+  const long = join(outDir, 'long.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'color=c=red:size=320x180:rate=30:duration=30'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=30'],
+    ...[
+      '-vf',
+      "drawbox=x=0:y=0:w=320:h=180:color=lime:t=fill:enable='between(t,10,20)'," +
+        "drawbox=x=0:y=0:w=320:h=180:color=blue:t=fill:enable='gte(t,20)'",
+    ],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30', '-g', '30'],
+    ...['-c:a', 'aac', '-ac', '1', '-b:a', '32k'],
+    ...['-shortest', '-movflags', '+faststart', long],
+  ]);
+
   const rotatedVideo = probe(rotated, 'v:0', 'stream=width,height:stream_side_data=rotation');
   check(
     rotatedVideo.split(/\r?\n/).join(' ') === 'width=320 height=180 rotation=-90',
@@ -130,9 +149,15 @@ try {
     probe(landscape, 'a', 'stream=codec_name') === 'codec_name=aac',
     'landscape.mp4 must have an AAC audio track',
   );
+  const longAudio = probe(long, 'a', 'stream=codec_name,sample_rate,channels');
+  check(
+    longAudio.split(/\r?\n/).join(' ') === 'codec_name=aac sample_rate=44100 channels=1',
+    `long.mp4 must have a mono 44.1 kHz AAC track, got: ${longAudio}`,
+  );
 
-  for (const file of [landscape, rotated, bands, card, tone]) {
+  for (const file of [landscape, rotated, bands, card, tone, long]) {
     const { size } = statSync(file);
+    const maxBytes = maxBytesFor[basename(file)] ?? defaultMaxBytes;
     check(
       size < maxBytes,
       `${file} is ${String(size)} bytes, over the ${String(maxBytes)}-byte limit`,

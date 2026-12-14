@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import type { Project } from '../project/schema';
+import { sampleProject } from '../project/sampleProject';
+import { defined } from '../project/testHelpers';
+import { playbackTargets } from './previewSync';
+
+/**
+ * Appends a clip s3 of m2, 0 to 2 s, to the sample project: it plays from 5 to 7 s.
+ *
+ * @returns The project.
+ */
+function withSecondFile(): Project {
+  const project = sampleProject();
+  project.segments.push({
+    id: 's3',
+    mediaId: 'm2',
+    sourceStart: 0,
+    sourceEnd: 2,
+    reframe: defined(project.segments[0]).reframe,
+  });
+  return project;
+}
+
+describe('playbackTargets', () => {
+  it('plays the current clip with sound and prepares an overlay about to start', () => {
+    expect(playbackTargets(sampleProject(), 0.5)).toEqual({
+      active: [{ key: 'base:m1', mediaId: 'm1', sourceTime: 2.5, audible: true }],
+      upcoming: [{ key: 'o1', mediaId: 'm2', sourceTime: 4, audible: false }],
+    });
+  });
+
+  it('plays an active video overlay without sound', () => {
+    const { active, upcoming } = playbackTargets(sampleProject(), 2);
+    expect(active).toEqual([
+      { key: 'base:m1', mediaId: 'm1', sourceTime: 4, audible: true },
+      { key: 'o1', mediaId: 'm2', sourceTime: 5, audible: false },
+    ]);
+    expect(upcoming).toEqual([]);
+  });
+
+  it('prepares nothing for a next clip from the same media', () => {
+    expect(playbackTargets(sampleProject(), 2.9).upcoming).toEqual([]);
+  });
+
+  it('plays the second clip alone', () => {
+    expect(playbackTargets(sampleProject(), 4)).toEqual({
+      active: [{ key: 'base:m1', mediaId: 'm1', sourceTime: 9, audible: true }],
+      upcoming: [],
+    });
+  });
+
+  it('never plays an image overlay', () => {
+    const project = sampleProject();
+    project.overlays = project.overlays.map((o) => ({ ...o, mediaId: 'm3', sourceStart: 0 }));
+    for (const time of [0.5, 2]) {
+      const { active, upcoming } = playbackTargets(project, time);
+      expect([...active, ...upcoming].map((t) => t.key)).toEqual(['base:m1']);
+    }
+  });
+
+  it('prepares the next clip from another file at its start', () => {
+    const project = withSecondFile();
+    expect(playbackTargets(project, 4).upcoming).toEqual([
+      { key: 'base:m2', mediaId: 'm2', sourceTime: 0, audible: false },
+    ]);
+    expect(playbackTargets(project, 5.5)).toEqual({
+      active: [{ key: 'base:m2', mediaId: 'm2', sourceTime: 0.5, audible: true }],
+      upcoming: [],
+    });
+  });
+
+  it('plays every active video overlay, lowest layer first', () => {
+    const project = sampleProject();
+    project.overlays.push({
+      ...defined(project.overlays[0]),
+      id: 'o2',
+      layer: 1,
+      start: 2,
+      end: 4,
+      sourceStart: 0,
+    });
+    const { active } = playbackTargets(project, 2.5);
+    expect(active.map((t) => t.key)).toEqual(['base:m1', 'o1', 'o2']);
+    expect(active[2]).toEqual({ key: 'o2', mediaId: 'm2', sourceTime: 0.5, audible: false });
+  });
+
+  it('holds the last frame at the end', () => {
+    const { active } = playbackTargets(sampleProject(), 99);
+    expect(active).toHaveLength(1);
+    expect(active[0]?.key).toBe('base:m1');
+    expect(active[0]?.sourceTime).toBeCloseTo(10 - 1 / 30, 9);
+  });
+});

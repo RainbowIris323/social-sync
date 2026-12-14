@@ -64,6 +64,39 @@ The developer storage check (`#storage`, `src/features/dev/`) imports a file,
 checks it reads back five ways, and "Check again" repeats the checks after a
 restart.
 
+## Rendering
+
+The preview and the export draw the same scene, decided in
+[ADR 0007](adr/0007-one-scene-for-preview-and-export.md):
+
+```
+project + time ──buildScene──▶ draw ops ──drawScene──▶ canvas
+                  (scene.ts)              (paint.ts)     ▲
+                                                         │ frames
+                       preview: <video> elements ────────┤
+                       export:  decoded frames ──────────┘
+```
+
+- **`buildScene(project, time)`** (`src/engine/scene.ts`) is pure. It returns a
+  black fill, the Video row's clip by its reframe (fill, fit over a blurred or
+  dark background, or two stacked windows), the active overlays lowest layer
+  first with their credits, and the active text. A time at or past the end
+  shows the last frame.
+- **`drawScene(ctx, ops, frames)`** (`src/engine/paint.ts`) paints the ops on a
+  1080×1920 canvas. Source rectangles are fractions of the upright frame; the
+  blur scales down and up instead of using `ctx.filter`; a missing picture
+  becomes a "Missing media" placeholder. `textOpBox` gives the unrotated box of
+  a text item for hit-testing, and `wrapText`/`textBox` (`textLayout.ts`) lay
+  text out.
+- **The preview player** (`previewPlayer.ts`) keeps one hidden `<video>` per
+  playback target (`previewSync.ts`): one per Video-row media that is playing
+  or starts within `PREROLL_SECONDS`, and one per video overlay. Its clock
+  advances from `performance.now()` and holds while the current clip's video
+  seeks or buffers; each animation frame it seeks any video that drifted more
+  than `SYNC_TOLERANCE_SECONDS`, plays or pauses it, and paints. Only the
+  current clip is heard. `play()` starts the clip's video inside the tap that
+  called it.
+
 ## Maintainability rules
 
 1. `src/project` and the layout maths are pure functions with no browser or

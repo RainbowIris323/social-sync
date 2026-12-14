@@ -1,0 +1,250 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { displaySize } from '../project/geometry';
+import { defaultReframe } from '../project/reframe';
+import type { MediaEntry, Project } from '../project/schema';
+import { defined } from '../project/testHelpers';
+import { createPreviewPlayer, type PreviewPlayer, type PreviewSource } from './previewPlayer';
+
+type Rgb = readonly [number, number, number];
+
+/**
+ * Describes a fixture video as a media entry.
+ *
+ * @param name - The fixture's file name, which is also its media id.
+ * @param durationSeconds - Its length.
+ * @param rotation - Its rotation metadata.
+ * @returns The entry; every fixture video is coded 320 by 180.
+ */
+function fixture(name: string, durationSeconds: number, rotation: 0 | 90 = 0): MediaEntry {
+  return {
+    id: name,
+    kind: 'video',
+    name,
+    durationSeconds,
+    codedSize: { width: 320, height: 180 },
+    rotation,
+    hasAudio: name === 'long.mp4',
+    storage: { kind: 'stored', file: name },
+  };
+}
+
+/**
+ * Makes a project of clips in series, each with its media's default reframe.
+ *
+ * @param clips - The clips: a media entry and its source range.
+ * @returns The project.
+ */
+function projectOf(clips: { media: MediaEntry; start: number; end: number }[]): Project {
+  const media = [...new Map(clips.map((c) => [c.media.id, c.media])).values()];
+  return {
+    version: 1,
+    id: 'p',
+    name: 'Player',
+    createdAt: 0,
+    updatedAt: 0,
+    canvas: { width: 1080, height: 1920, fps: 30 },
+    media,
+    segments: clips.map((c, i) => ({
+      id: `s${String(i + 1)}`,
+      mediaId: c.media.id,
+      sourceStart: c.start,
+      sourceEnd: c.end,
+      reframe: defaultReframe(displaySize(c.media.codedSize, c.media.rotation)),
+    })),
+    overlays: [],
+    texts: [],
+  };
+}
+
+/**
+ * Serves each of a project's media from the asset simulator.
+ *
+ * @param project - The project.
+ * @returns The sources, by media id.
+ */
+function sourcesOf(project: Project): Map<string, PreviewSource> {
+  return new Map(
+    project.media.map((m) => [m.id, { kind: 'video', url: `/asset-sim/${m.name}` } as const]),
+  );
+}
+
+let player: PreviewPlayer | null = null;
+let canvas: HTMLCanvasElement | null = null;
+
+/**
+ * Makes a player on a 1080 by 1920 canvas, showing a project with its media served.
+ *
+ * @param project - The project.
+ * @returns The player.
+ */
+function playerFor(project: Project): PreviewPlayer {
+  canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1920;
+  document.body.append(canvas);
+  player = createPreviewPlayer();
+  player.attach(canvas);
+  player.setProject(project);
+  player.setSources(sourcesOf(project));
+  return player;
+}
+
+afterEach(() => {
+  player?.dispose();
+  player = null;
+  canvas?.remove();
+  canvas = null;
+  // dispose() releases every element the player made.
+  expect(document.querySelectorAll('video')).toHaveLength(0);
+});
+
+/**
+ * Waits until a condition holds, checking every few milliseconds.
+ *
+ * @param condition - The condition.
+ * @param what - What is awaited, for the failure message.
+ * @param timeoutMs - How long to wait before failing.
+ */
+async function waitUntil(condition: () => boolean, what: string, timeoutMs = 15_000) {
+  const deadline = performance.now() + timeoutMs;
+  while (!condition()) {
+    if (performance.now() > deadline) {
+      throw new Error(`Timed out after ${String(timeoutMs)} ms waiting for ${what}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/**
+ * Waits a fixed time.
+ *
+ * @param ms - The time, in milliseconds.
+ */
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Reads one pixel of the canvas.
+ *
+ * @param x - The column.
+ * @param y - The row.
+ * @returns Its red, green and blue.
+ */
+function pixel(x: number, y: number): Rgb {
+  const ctx = defined(defined(canvas).getContext('2d'));
+  const [r = 0, g = 0, b = 0] = ctx.getImageData(x, y, 1, 1).data;
+  return [r, g, b];
+}
+
+const isRed = ([r, g, b]: Rgb): boolean => r > 180 && g < 90 && b < 90;
+const isGreen = ([r, g, b]: Rgb): boolean => g > 180 && r < 90 && b < 90;
+const isBlue = ([r, g, b]: Rgb): boolean => b > 180 && r < 90 && g < 90;
+const isPlaceholder = (rgb: Rgb): boolean =>
+  [0x2a, 0x2a, 0x2e].every((want, i) => Math.abs((rgb[i] ?? 0) - want) <= 6);
+
+const BANDS = fixture('bands.mp4', 1);
+const LONG = fixture('long.mp4', 30);
+
+describe('the preview player', () => {
+  it('paints after a seek', async () => {
+    const p = playerFor(projectOf([{ media: BANDS, start: 0, end: 1 }]));
+    p.seek(0.5);
+    expect(p.getSnapshot().time).toBe(0.5);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the seek');
+    expect(isGreen(pixel(540, 960))).toBe(true);
+  });
+
+  it('plays and stops', async () => {
+    const p = playerFor(projectOf([{ media: BANDS, start: 0, end: 1 }]));
+    p.seek(0);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the first frame');
+    let notified = 0;
+    const unsubscribe = p.subscribe(() => {
+      notified += 1;
+    });
+
+    const started = p.play();
+    await sleep(500);
+    await started;
+    const playing = p.getSnapshot();
+    expect(playing.playing).toBe(true);
+    expect(playing.time).toBeGreaterThan(0.3);
+    expect(playing.time).toBeLessThan(0.7);
+    expect(notified).toBeGreaterThan(0);
+
+    p.pause();
+    const paused = p.getSnapshot();
+    expect(paused.playing).toBe(false);
+    await sleep(200);
+    expect(p.getSnapshot().time).toBe(paused.time);
+    unsubscribe();
+  });
+
+  it('crosses a cut within one file', async () => {
+    const p = playerFor(
+      projectOf([
+        { media: LONG, start: 1, end: 2 },
+        { media: LONG, start: 22, end: 23 },
+      ]),
+    );
+    p.seek(0.9);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the seek');
+    expect(isRed(pixel(540, 960))).toBe(true);
+    await p.play();
+    await waitUntil(() => p.getSnapshot().time >= 1.2, 'the time to pass 1.2 s');
+    expect(isBlue(pixel(540, 960))).toBe(true);
+  });
+
+  it('pauses at the end, and plays again from the start', async () => {
+    const p = playerFor(
+      projectOf([
+        { media: LONG, start: 1, end: 2 },
+        { media: LONG, start: 22, end: 23 },
+      ]),
+    );
+    p.seek(1.6);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the seek');
+    await p.play();
+    await waitUntil(() => !p.getSnapshot().playing, 'the end');
+    expect(p.getSnapshot()).toMatchObject({ playing: false, time: 2, duration: 2 });
+
+    await p.play();
+    expect(p.getSnapshot().playing).toBe(true);
+    expect(p.getSnapshot().time).toBeLessThan(0.5);
+    p.pause();
+  });
+
+  it('crosses to another file', async () => {
+    const p = playerFor(
+      projectOf([
+        { media: LONG, start: 1, end: 2 },
+        { media: BANDS, start: 0, end: 1 },
+      ]),
+    );
+    p.seek(0.9);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the seek');
+    await p.play();
+    await waitUntil(() => p.getSnapshot().time >= 1.2, 'the time to pass 1.2 s', 2_000);
+    expect(isGreen(pixel(540, 960))).toBe(true);
+  });
+
+  it('shows a portrait video upright', async () => {
+    const p = playerFor(projectOf([{ media: fixture('rotated.mp4', 1, 90), start: 0, end: 1 }]));
+    p.seek(0.5);
+    await waitUntil(() => !p.getSnapshot().waiting, 'the seek');
+    expect(isRed(pixel(540, 200))).toBe(true);
+    expect(isBlue(pixel(540, 1700))).toBe(true);
+  });
+
+  it('paints a placeholder for a missing source', async () => {
+    const p = playerFor(projectOf([{ media: BANDS, start: 0, end: 1 }]));
+    p.setSources(new Map());
+    p.seek(0.5);
+    // The centred label "Missing media" covers (540, 960); the colour is read just above it.
+    await waitUntil(() => isPlaceholder(pixel(540, 900)), 'the placeholder');
+    expect(p.getSnapshot().waiting).toBe(false);
+    await expect(p.play()).resolves.toBeUndefined();
+    p.pause();
+  });
+});

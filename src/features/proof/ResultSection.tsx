@@ -2,10 +2,11 @@ import { useState } from 'react';
 import type { AudioEncoderChoice } from '../../engine/capabilities';
 import type { Mp4Summary } from '../../engine/proofExport';
 import { saveFile } from '../../platform/saveFile';
-import { messageOf } from './useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
+import { shareFile } from '../common/shareableFile';
 
 /** The file name the exported clip is saved and shared under. */
-const FILE_NAME = 'social-sync-proof.mp4';
+export const PROOF_FILE_NAME = 'social-sync-proof.mp4';
 
 /** What the export produced and how long it took. */
 export interface ProofOutcome {
@@ -21,20 +22,6 @@ export interface ProofOutcome {
   elapsedSeconds: number;
   /** The file to hand to the share sheet, or `null` when the device cannot share it. */
   shareFile: File | null;
-}
-
-/** The Web Share API, which not every web view has. */
-type MaybeShare = Partial<Pick<Navigator, 'canShare' | 'share'>>;
-
-/**
- * Wraps the exported clip as a named MP4 file if the device can share it.
- *
- * @param blob - The exported clip.
- * @returns The file, or `null` when `navigator.canShare` is missing or refuses it.
- */
-export function shareableFile(blob: Blob): File | null {
-  const file = new File([blob], FILE_NAME, { type: 'video/mp4' });
-  return (navigator as MaybeShare).canShare?.({ files: [file] }) === true ? file : null;
 }
 
 /** What {@link ResultSection} shows and how it reports problems. */
@@ -62,7 +49,7 @@ export function ResultSection({ outcome, canSave, onError }: ResultSectionProps)
   async function runSave() {
     onError(null);
     try {
-      setSavedPath(await saveFile(FILE_NAME, outcome.file));
+      setSavedPath(await saveFile(PROOF_FILE_NAME, outcome.file));
     } catch (caught) {
       onError(`Could not save: ${messageOf(caught)}`);
     }
@@ -73,10 +60,8 @@ export function ResultSection({ outcome, canSave, onError }: ResultSectionProps)
     if (!outcome.shareFile) return;
     onError(null);
     try {
-      await navigator.share({ files: [outcome.shareFile] });
+      await shareFile(outcome.shareFile);
     } catch (caught) {
-      // Closing the share sheet without choosing anything is not an error.
-      if (caught instanceof DOMException && caught.name === 'AbortError') return;
       onError(`Could not share: ${messageOf(caught)}`);
     }
   }

@@ -2,7 +2,7 @@ import { type CSSProperties, type JSX, type ReactNode, useEffect, useRef, useSta
 import { grabFrame } from '../../engine/grabFrame';
 import { recordError } from '../../platform/errorLog';
 import { mediaDisplaySize, type NormRect } from '../../project/schema';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 import { useEditorContext } from './EditorContext';
 import { usePointerDrag } from './usePointerDrag';
 import './SourceFrame.css';

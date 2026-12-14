@@ -54,14 +54,15 @@ describe('saveFile', () => {
     expect(mocks.writeFile).not.toHaveBeenCalled();
   });
 
-  it('writes the bytes to the chosen path and returns it', async () => {
+  it('streams the bytes to the chosen path and returns it, never reading the Blob whole', async () => {
     const saveFile = await loadSaveFile('windows');
     mocks.save.mockResolvedValue('C:/Videos/clip.mp4');
-    expect(await saveFile('clip.mp4', new Blob([new Uint8Array([1, 2, 3])]))).toBe(
-      'C:/Videos/clip.mp4',
-    );
+    const blob = new Blob([new Uint8Array([1, 2, 3])]);
+    const arrayBuffer = vi.spyOn(blob, 'arrayBuffer');
+    expect(await saveFile('clip.mp4', blob)).toBe('C:/Videos/clip.mp4');
     expect(mocks.dialogImported).toHaveBeenCalled();
     expect(mocks.fsImported).toHaveBeenCalled();
-    expect(mocks.writeFile).toHaveBeenCalledWith('C:/Videos/clip.mp4', new Uint8Array([1, 2, 3]));
+    expect(mocks.writeFile).toHaveBeenCalledWith('C:/Videos/clip.mp4', expect.any(ReadableStream));
+    expect(arrayBuffer).not.toHaveBeenCalled();
   });
 });

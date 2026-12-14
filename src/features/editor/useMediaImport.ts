@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ImportWarning } from '../../engine/probe';
 import type { MediaEntry } from '../../project/schema';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 import { chooseFile } from './chooseFile';
 import { useEditorContext } from './EditorContext';
 import { importMedia } from './importFlow';

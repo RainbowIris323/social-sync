@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { recordError } from '../../platform/errorLog';
 import type { Storage } from '../../platform/storage';
 import type { Project } from '../../project/schema';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 import { holdWhileEditorCloses } from './editorClosing';
 
 /** How long after the last change the project is saved, in milliseconds. */

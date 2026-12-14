@@ -2,7 +2,7 @@ import { type JSX, type ReactNode, useState } from 'react';
 import type { ProjectSummary, Storage } from '../../platform/storage';
 import { Icon } from '../common/Icon';
 import { Sheet } from '../editor/Sheet';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 
 /**
  * The sheet a project's "More" button opens: rename it, or delete it after asking. A project that

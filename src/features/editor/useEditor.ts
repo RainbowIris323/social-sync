@@ -16,7 +16,7 @@ import {
   initialEditorState,
 } from '../../project/editorState';
 import { parseProject, type Project } from '../../project/schema';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 import { clipRange } from './clipActions';
 import { holdWhileEditorCloses } from './editorClosing';
 import { useSteadyPreview } from './previewSnapshot';

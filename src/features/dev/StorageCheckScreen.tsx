@@ -3,7 +3,7 @@ import type { MediaStorage } from '../../project/schema';
 import { getAppInfo } from '../../platform/appInfo';
 import { type ImportedFile, type Storage, StorageError } from '../../platform/storage';
 import { createTauriStorage } from '../../platform/tauriStorage';
-import { messageOf, useWindowErrors } from '../proof/useDiagnostics';
+import { messageOf, useWindowErrors } from '../common/useDiagnostics';
 import { type CheckResult, runStorageChecks, STORAGE_CHECK_PROJECT_ID } from './storageChecks';
 
 /** The media id the checked file is copied under. */

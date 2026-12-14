@@ -11,10 +11,11 @@ scheduling; the app produces the video and a ready-to-copy description.
 
 ## Status
 
-Pre-release. The project is at Milestone 0: the app shell, standards and
-build pipeline, followed by a proof that video, image and audio can be
-composited and exported as MP4 on every platform. There is nothing to install
-yet.
+Pre-release. Milestone 1 is built: the editor turns local videos into a 1080×1920
+short with a reframe per clip, overlays with credits, a title and text, saved
+projects and an MP4 export, with a ready-to-copy description. Captions, music
+and clips from links come in later milestones. There is nothing to install yet.
+[Using the editor](docs/using-the-editor.md) explains how it works.
 
 ## Platforms
 

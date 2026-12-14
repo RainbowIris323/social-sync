@@ -7,18 +7,20 @@ import './Sheet.css';
  * the inspector on the right. Its close button and the Escape key call `onClose`. An editor sheet
  * that holds a gesture dispatches `gestureCancel` there, then `openSheet(null)`.
  *
- * @param props - The title (also the dialog's name), whether it is a half sheet that keeps the
+ * @param props - The title, the dialog's name when it differs from the title (as in the Export
+ *   sheet, whose title changes while its name stays), whether it is a half sheet that keeps the
  *   preview in view on a phone, the footer's buttons, what closing does, and the content.
  * @returns The sheet.
  */
 export function Sheet(props: {
   title: string;
+  label?: string;
   half?: boolean;
   footer?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }): JSX.Element {
-  const { title, half = false, footer, onClose, children } = props;
+  const { title, label = title, half = false, footer, onClose, children } = props;
   const closeButton = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
 
@@ -41,7 +43,7 @@ export function Sheet(props: {
   }, []);
 
   return (
-    <section className={half ? 'sheet open half' : 'sheet open'} role="dialog" aria-label={title}>
+    <section className={half ? 'sheet open half' : 'sheet open'} role="dialog" aria-label={label}>
       <div className="grab" aria-hidden="true" />
       <div className="sh-h">
         <h3>{title}</h3>

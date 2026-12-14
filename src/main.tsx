@@ -5,7 +5,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import App from './App';
 import { recordError } from './platform/errorLog';
-import { messageOf } from './features/proof/useDiagnostics';
+import { messageOf } from './features/common/useDiagnostics';
 
 // Every uncaught error and unhandled rejection is kept for the diagnostics screen: a phone has no
 // console to read them in.

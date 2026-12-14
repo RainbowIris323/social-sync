@@ -4,7 +4,7 @@ import { loadImageLayer } from '../../engine/probe';
 import { recordError } from '../../platform/errorLog';
 import type { MediaAccess, Storage } from '../../platform/storage';
 import type { MediaEntry, Project } from '../../project/schema';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 
 /**
  * Whether a project's media can be read now: how to read it and show it; `missing` when the file

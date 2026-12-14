@@ -5,7 +5,7 @@ import { DESKTOP_PLATFORMS, getAppInfo } from './appInfo';
  * nothing is shown and nothing is written.
  *
  * @param suggestedName - The file name the save dialog starts with.
- * @param data - The file contents. Read fully into memory, which suits small files.
+ * @param data - The file contents. Streamed to the file, so nothing reads the Blob whole a second time.
  * @returns The path written, or `null` when the dialog was cancelled or the platform is mobile.
  */
 export async function saveFile(suggestedName: string, data: Blob): Promise<string | null> {
@@ -24,6 +24,6 @@ export async function saveFile(suggestedName: string, data: Blob): Promise<strin
   if (path === null) {
     return null;
   }
-  await writeFile(path, new Uint8Array(await data.arrayBuffer()));
+  await writeFile(path, data.stream());
   return path;
 }

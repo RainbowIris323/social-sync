@@ -11,7 +11,7 @@ import { editorClosing } from '../editor/editorClosing';
 import { holdImportWarnings, importMedia } from '../editor/importFlow';
 import { EmptyArt, ImportStatus } from './HomeParts';
 import { ProjectSheet } from './ProjectSheet';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 import './ProjectsHome.css';
 
 /** How the projects are ordered. */

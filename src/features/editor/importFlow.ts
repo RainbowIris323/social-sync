@@ -8,7 +8,7 @@ import {
 } from '../../engine/probe';
 import type { ImportedFile, Storage } from '../../platform/storage';
 import { type MediaEntry, newId } from '../../project/schema';
-import { messageOf } from '../proof/useDiagnostics';
+import { messageOf } from '../common/useDiagnostics';
 
 /** The outcome of an import: the new media entry with its warnings, a refusal, or a cancel. */
 export type ImportOutcome =

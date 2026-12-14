@@ -1,0 +1,204 @@
+/* The Export sheet's content, from the mockup's Export section. */
+.exp-prog {
+  text-align: center;
+  padding: 14px 0 8px;
+}
+.ring {
+  width: 132px;
+  height: 132px;
+  margin: 4px auto 14px;
+  position: relative;
+}
+.ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+.ring-track {
+  stroke: var(--c-line);
+}
+.ring-arc {
+  stroke: var(--c-accent);
+  stroke-linecap: round;
+}
+.ring b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 600 30px/1 var(--f-num);
+}
+.exp-size {
+  color: var(--c-text-2);
+  font-size: var(--t-sm);
+}
+.steps {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  text-align: left;
+  display: grid;
+  gap: 2px;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  color: var(--c-text-3);
+}
+.steps li::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--c-line-strong);
+  flex: none;
+}
+.steps li.done {
+  color: var(--c-text-2);
+}
+.steps li.done::before {
+  border-color: var(--c-accent);
+  background: var(--c-accent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2305241e' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+.steps li.now {
+  color: var(--c-text);
+  font-weight: 600;
+}
+.steps li.now::before {
+  border-color: var(--c-accent);
+  border-right-color: transparent;
+  animation: exp-spin 1s linear infinite;
+}
+@keyframes exp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps li.now::before {
+    animation: none;
+  }
+}
+
+/* Failure and stall notices; the mockup has none, so they borrow the file-row error tint. */
+.exp-problem {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: rgba(255, 116, 104, 0.15);
+  color: var(--c-text);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+.exp-fail {
+  display: grid;
+  gap: 14px;
+  padding-top: 8px;
+}
+.exp-fail .exp-problem {
+  margin: 0;
+}
+
+/* The finished short. */
+.res-top {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.res-video {
+  width: 108px;
+  flex: none;
+  aspect-ratio: 9 / 16;
+  border-radius: 10px;
+  background: #000;
+  object-fit: contain;
+}
+.res-top > div {
+  min-width: 0;
+}
+.res-top b {
+  display: block;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.res-top small {
+  display: block;
+  color: var(--c-text-2);
+  font-size: var(--t-sm);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-accent);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.ok svg.ic {
+  width: 18px;
+  height: 18px;
+}
+.share {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+}
+.res-reveal {
+  margin-top: 10px;
+}
+.desc {
+  margin-top: 18px;
+  border-radius: var(--r-md);
+  background: var(--c-sunken);
+  border: 1px solid var(--c-line);
+}
+.desc-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 6px 14px;
+  border-bottom: 1px solid var(--c-line);
+}
+.desc-h b {
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+/* The mockup's copy button is 38 px high; its touch area is --tap. */
+.desc-h .btn {
+  padding: 0 12px;
+  font-size: var(--t-sm);
+}
+.desc-h .btn svg.ic {
+  width: 18px;
+  height: 18px;
+}
+.desc pre {
+  margin: 0;
+  padding: 12px 14px;
+  font: var(--t-sm) / 1.5 var(--f-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--c-text-2);
+  max-height: 220px;
+  overflow: auto;
+  user-select: text;
+}
+.ccount {
+  font-size: var(--t-xs);
+  color: var(--c-text-3);
+  padding: 0 14px 10px;
+}

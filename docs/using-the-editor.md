@@ -8,7 +8,7 @@ online to do its work.
 
 The home screen lists your projects, newest edit first. Each one has a picture
 from its first clip, its length and when you last changed it. Open one to keep
-editing. The "more" button on a project lets you rename or delete it.
+editing. The "More" button on a project lets you rename or delete it.
 
 Everything you do is saved as you go on this device. The top bar says "Saved on
 this device" when it is safe. You do not press Save.

@@ -57,33 +57,60 @@ export function ExportSheet(): JSX.Element {
     latest.current = { project: source, media, platform, player };
   });
 
+  // The media the project uses that has not been looked for yet; the export waits for them.
+  const waiting = source.segments
+    .map((segment) => segment.mediaId)
+    .concat(source.overlays.map((overlay) => overlay.mediaId))
+    .some((id) => !media.has(id));
+  // Latched, so that statuses changing during the export never restart it.
+  const [go, setGo] = useState(!waiting);
+  if (!waiting && !go) {
+    setGo(true);
+  }
+
   useEffect(() => {
+    if (!go) {
+      return undefined;
+    }
     const controller = new AbortController();
     const cancelled = (): boolean => controller.signal.aborted;
+    let gate: ReturnType<typeof createVisibilityPauseGate> | null = null;
+    let release: (() => void) | null = null;
+    /** Lets go of the wake lock and the gate, whatever the export is doing. Safe to repeat. */
+    const letGo = (): void => {
+      const [oldGate, oldRelease] = [gate, release];
+      gate = null;
+      release = null;
+      oldGate?.dispose();
+      oldRelease?.();
+    };
     /**
      * Exports, then shows the result or the failure. A cancel the person asked for shows nothing.
      */
     async function run(): Promise<void> {
-      const snapshot = latest.current;
-      snapshot.player.pause();
-      const available = new Set(accessOf(snapshot.media).keys());
-      const verdict = checkExportable(snapshot.project, available, snapshot.platform);
-      if (!verdict.ok) {
-        setPhase({ kind: 'failed', message: verdict.message });
-        return;
-      }
-      const gate = createVisibilityPauseGate(document);
-      const release = await holdWakeLock();
       try {
-        if (cancelled()) {
+        const snapshot = latest.current;
+        snapshot.player.pause();
+        const access = accessOf(snapshot.media);
+        const verdict = checkExportable(
+          snapshot.project,
+          new Set(access.keys()),
+          snapshot.platform,
+        );
+        if (!verdict.ok) {
+          setPhase({ kind: 'failed', message: verdict.message });
           return;
         }
+        gate = createVisibilityPauseGate(document);
+        const lock = await holdWakeLock();
+        if (cancelled()) {
+          // The sheet closed while the lock was being asked for.
+          lock();
+          return;
+        }
+        release = lock;
         const output = await exportProject(
-          {
-            project: snapshot.project,
-            access: accessOf(snapshot.media),
-            platform: snapshot.platform,
-          },
+          { project: snapshot.project, access, platform: snapshot.platform },
           {
             signal: controller.signal,
             pauseGate: gate,
@@ -104,13 +131,12 @@ export function ExportSheet(): JSX.Element {
         }
       } catch (caught) {
         if (!cancelled()) {
-          const message = describeFailure(caught, gate.interruptions).message;
+          const message = describeFailure(caught, gate?.interruptions ?? 0).message;
           recordError(`The export failed: ${message}`);
           setPhase({ kind: 'failed', message });
         }
       } finally {
-        release();
-        gate.dispose();
+        letGo();
       }
     }
 
@@ -126,8 +152,9 @@ export function ExportSheet(): JSX.Element {
     return () => {
       live = false;
       controller.abort();
+      letGo();
     };
-  }, [attempt]);
+  }, [attempt, go]);
 
   const close = useCallback(() => {
     openSheet(null);

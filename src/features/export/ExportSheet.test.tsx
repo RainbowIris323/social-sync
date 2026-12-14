@@ -10,6 +10,7 @@ import {
   exportProject,
 } from '../../engine/exportProject';
 import { createPreviewPlayer } from '../../engine/previewPlayer';
+import { recordError } from '../../platform/errorLog';
 import { createMemoryStorage } from '../../platform/memoryStorage';
 import { revealFile } from '../../platform/revealFile';
 import { saveFile } from '../../platform/saveFile';
@@ -31,6 +32,10 @@ vi.mock('../../engine/proofExport', () => ({ probeMp4: vi.fn() }));
 vi.mock('../../engine/exportProject', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../engine/exportProject')>()),
   exportProject: vi.fn(),
+}));
+vi.mock('../../platform/errorLog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../platform/errorLog')>()),
+  recordError: vi.fn(),
 }));
 vi.mock('../../platform/wakeLock', () => ({ holdWakeLock: vi.fn() }));
 vi.mock('../../platform/saveFile', () => ({ saveFile: vi.fn() }));
@@ -75,6 +80,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'share');
   Reflect.deleteProperty(navigator, 'canShare');
   Reflect.deleteProperty(navigator, 'clipboard');
+  Reflect.deleteProperty(document, 'visibilityState');
 });
 
 /**
@@ -83,7 +89,13 @@ afterEach(() => {
  * @param options - The platform, any media files to leave out, and whether to use `StrictMode`.
  */
 async function openEditor(
-  options: { platform?: string; without?: string[]; strict?: boolean } = {},
+  options: {
+    platform?: string;
+    without?: string[];
+    strict?: boolean;
+    /** Keeps every media lookup pending until this promise settles. */
+    hold?: Promise<void>;
+  } = {},
 ): Promise<void> {
   const storage = createMemoryStorage({ urlFor: (file) => `blob:${file.name}` });
   for (const [name, title] of [
@@ -95,11 +107,22 @@ async function openEditor(
     }
   }
   await storage.saveProject('p1', sampleProject());
+  const { hold } = options;
+  if (hold) {
+    const lookup = storage.accessMedia.bind(storage);
+    storage.accessMedia = async (...args) => {
+      await hold;
+      return lookup(...args);
+    };
+  }
   const screenEl = (
     <EditorScreen projectId="p1" storage={storage} platform={options.platform ?? 'windows'} />
   );
   render(options.strict ? <StrictMode>{screenEl}</StrictMode> : screenEl);
   await screen.findByRole('group', { name: 'Timeline' });
+  if (hold) {
+    return;
+  }
   const present = 2 - (options.without?.length ?? 0);
   await waitFor(() => {
     const sources = thePlayer().setSources.mock.calls.at(-1)?.[0];
@@ -321,6 +344,7 @@ describe('ExportSheet', () => {
       expect(releaseWakeLock).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(recordError).not.toHaveBeenCalled();
   });
 
   it('cancels when Escape is pressed', async () => {
@@ -432,5 +456,118 @@ describe('ExportSheet', () => {
     await startExport();
     const [request] = defined(vi.mocked(exportProject).mock.calls.at(-1));
     expect(request.project.texts).toHaveLength(1);
+  });
+
+  it('lets go of the wake lock and the gate on close even if the export never settles', async () => {
+    vi.mocked(exportProject).mockImplementation(() => new Promise(() => undefined));
+    const removed = vi.spyOn(document, 'removeEventListener');
+    await openEditor();
+    await startExport();
+    fireEvent.click(inDialog('Close'));
+    expect(releaseWakeLock).toHaveBeenCalledTimes(1);
+    expect(removed).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(releaseWakeLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases a wake lock that arrives after the sheet closed', async () => {
+    let arrive: (release: () => void) => void = () => undefined;
+    vi.mocked(holdWakeLock).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+    );
+    await openEditor();
+    fireEvent.click(topBarExport());
+    await waitFor(() => {
+      expect(holdWakeLock).toHaveBeenCalled();
+    });
+    fireEvent.click(inDialog('Close'));
+    expect(releaseWakeLock).not.toHaveBeenCalled();
+    await act(async () => {
+      arrive(releaseWakeLock);
+      await Promise.resolve();
+    });
+    expect(releaseWakeLock).toHaveBeenCalledTimes(1);
+    expect(exportProject).not.toHaveBeenCalled();
+  });
+
+  it('shows a failure before the export starts, and disposes the gate', async () => {
+    vi.mocked(holdWakeLock).mockRejectedValue(new Error('no lock today'));
+    const removed = vi.spyOn(document, 'removeEventListener');
+    await openEditor();
+    fireEvent.click(topBarExport());
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('no lock today');
+    expect(removed).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    expect(exportProject).not.toHaveBeenCalled();
+  });
+
+  describe('while the media is still being looked for', () => {
+    /** Opens the editor with every media lookup held, and presses Export. */
+    async function pressExportEarly(without: string[] = []): Promise<() => void> {
+      let letThrough: () => void = () => undefined;
+      const hold = new Promise<void>((resolve) => {
+        letThrough = resolve;
+      });
+      holdExport();
+      await openEditor({ hold, without });
+      fireEvent.click(topBarExport());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return letThrough;
+    }
+
+    it('waits, saying nothing is missing, then exports once when the media is ready', async () => {
+      const letThrough = await pressExportEarly();
+      expect(within(dialog()).getByRole('heading', { name: 'Exporting' })).toBeInTheDocument();
+      expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument();
+      expect(exportProject).not.toHaveBeenCalled();
+      letThrough();
+      await waitFor(() => {
+        expect(exportProject).toHaveBeenCalledTimes(1);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(exportProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the missing message when a file turns out to be missing', async () => {
+      const letThrough = await pressExportEarly(['m2.mp4']);
+      letThrough();
+      expect(await within(dialog()).findByRole('alert')).toHaveTextContent('"clip.mp4" is missing');
+      expect(exportProject).not.toHaveBeenCalled();
+    });
+
+    it('never exports when the sheet is closed during the wait', async () => {
+      const letThrough = await pressExportEarly();
+      fireEvent.click(inDialog('Close'));
+      letThrough();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(exportProject).not.toHaveBeenCalled();
+      expect(holdWakeLock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('puts a failure after a trip to the background down to the interruption', async () => {
+    const held = holdExport();
+    await openEditor();
+    await startExport();
+    for (const state of ['hidden', 'visible'] as const) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    }
+    await held.fail(new Error('The encoder stopped'));
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent(
+      'The export was interrupted when Social Sync went to the background. Keep the app open and try again.',
+    );
   });
 });

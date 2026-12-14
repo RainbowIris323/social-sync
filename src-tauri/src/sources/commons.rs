@@ -4,11 +4,9 @@
 //! thumbnail and licence metadata; the file request asks for one file's rendering at
 //! [`COMMONS_PICK_WIDTH`] pixels, which is what a picked result fetches.
 
+use super::json::{lenient, present, read_answer, records, unreadable};
 use super::text::{attribution_line, credit_line, plain_text};
-use super::{
-    COMMONS_PICK_WIDTH, COMMONS_THUMB_WIDTH, FetchFrom, ImageResult, PAGE_SIZE, Source, lenient,
-    present, read_answer, records, unreadable,
-};
+use super::{COMMONS_PICK_WIDTH, COMMONS_THUMB_WIDTH, FetchFrom, ImageResult, PAGE_SIZE, Source};
 use crate::storage::Result;
 use reqwest::Url;
 use serde::Deserialize;

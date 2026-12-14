@@ -6,20 +6,20 @@
 //! requests at a time, and none while a service has asked the app to wait.
 
 mod commons;
+mod json;
 mod openverse;
 mod text;
+mod throttle;
 
 use crate::net::download::get_bytes;
 use crate::net::sniff::{FileKind, sniff};
 use crate::net::{API_USER_AGENT, MAX_API_BYTES, MAX_THUMBNAIL_BYTES, NetConfig};
 use crate::storage::{ErrorCode, Result, StorageError};
 use reqwest::Url;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
-use tokio::sync::Semaphore;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::Instant;
+use throttle::{Clock, Gate, OPENVERSE_SLOTS, WIKIMEDIA_SLOTS};
 
 /// How many results each service is asked for per page.
 pub const PAGE_SIZE: u32 = 20;
@@ -131,20 +131,8 @@ const OPENVERSE_HOST: &str = "api.openverse.org";
 /// The hosts of Wikimedia's files and thumbnails.
 const WIKIMEDIA_FILE_HOSTS: [&str; 2] = ["upload.wikimedia.org", "thumb.wikimedia.org"];
 
-/// The most requests to Openverse in flight at once.
-const OPENVERSE_SLOTS: usize = 4;
-
-/// The most requests to Wikimedia's hosts in flight at once.
-const WIKIMEDIA_SLOTS: usize = 3;
-
 /// The longest Commons page title asked for, in characters.
 const MAX_TITLE_CHARS: usize = 255;
-
-/// How long a service is left alone after a busy answer that gave no wait, and the shortest and
-/// longest wait taken from one that did, in seconds.
-const DEFAULT_WAIT: u64 = 60;
-const MIN_WAIT: u64 = 5;
-const MAX_WAIT: u64 = 600;
 
 const BAD_QUERY: &str = "Type what to look for, in at most 200 characters.";
 const NOT_A_LINK: &str = "This is not a link the app can read.";
@@ -153,25 +141,6 @@ const NOT_A_PICTURE: &str = "The picture could not be shown.";
 /// A `refused` error with a sentence.
 fn refused(message: &str) -> StorageError {
     StorageError::new(ErrorCode::Refused, message)
-}
-
-/// The `busy` error for a service, naming it.
-fn busy(source: Source, retry_after: Option<u64>) -> StorageError {
-    StorageError::new(
-        ErrorCode::Busy,
-        format!("{} is busy. Try again in a minute.", source.name()),
-    )
-    .with_retry_after(retry_after)
-}
-
-/// How long a service is left alone after a busy answer: the seconds it asked for, kept between
-/// 5 and 600, or 60 when it did not say.
-fn busy_wait(retry_after: Option<u64>) -> Duration {
-    Duration::from_secs(
-        retry_after
-            .unwrap_or(DEFAULT_WAIT)
-            .clamp(MIN_WAIT, MAX_WAIT),
-    )
 }
 
 /// The error for a service address that cannot be built, which only a broken automation origin
@@ -190,45 +159,6 @@ fn is_plain_https(url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
 }
-
-/// One service's share of the requests: how many may be in flight at once, and until when it is
-/// left alone after a busy answer.
-struct Gate {
-    source: Source,
-    slots: Semaphore,
-    blocked_until: Mutex<Option<Instant>>,
-}
-
-impl Gate {
-    fn new(source: Source, slots: usize) -> Self {
-        Self {
-            source,
-            slots: Semaphore::new(slots),
-            blocked_until: Mutex::new(None),
-        }
-    }
-
-    /// Whether the service asked to be left alone until after `now`.
-    fn is_blocked(&self, now: Instant) -> bool {
-        let blocked_until = self
-            .blocked_until
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        blocked_until.is_some_and(|until| now < until)
-    }
-
-    /// Leaves the service alone until `until`, or later if it already was.
-    fn block_until(&self, until: Instant) {
-        let mut blocked_until = self
-            .blocked_until
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *blocked_until = Some(blocked_until.map_or(until, |current| current.max(until)));
-    }
-}
-
-/// What tells the time for the throttle; tests replace it to move time by hand.
-type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// A search's results from one service, and whether it has another page.
 type Found = (Vec<ImageResult>, bool);
@@ -368,24 +298,13 @@ impl Sources {
         }
     }
 
-    /// Sends one request to a service, keeping to its limits: it waits for one of the service's
-    /// slots, and fails as `busy` without a request while the service is left alone. A busy
-    /// answer leaves the service alone for [`busy_wait`] of its `Retry-After`.
+    /// Sends one request to a service, keeping to its limits (see [`Gate`]). A busy answer leaves
+    /// the service alone for the wait it asked for.
     async fn ask(&self, gate: &Gate, url: &Url, max_bytes: u64) -> Result<Vec<u8>> {
-        // The semaphore is never closed, so waiting for a slot cannot fail.
-        let _slot = gate
-            .slots
-            .acquire()
-            .await
-            .map_err(|_| busy(gate.source, None))?;
-        if gate.is_blocked((self.now)()) {
-            return Err(busy(gate.source, None));
-        }
+        let _slot = gate.enter(&self.now).await?;
         match get_bytes(&self.client, &self.config, url, max_bytes).await {
             Err(error) if error.code == ErrorCode::Busy => {
-                let retry_after = error.retry_after_seconds;
-                gate.block_until((self.now)() + busy_wait(retry_after));
-                Err(busy(gate.source, retry_after))
+                Err(gate.note_busy((self.now)(), error.retry_after_seconds))
             }
             answer => answer,
         }
@@ -442,48 +361,6 @@ fn interleave(first: Vec<ImageResult>, second: Vec<ImageResult>) -> Vec<ImageRes
             (one, other) => merged.extend(one.into_iter().chain(other)),
         }
     }
-}
-
-/// The `network` error for an answer a service sent that is not the JSON expected.
-fn unreadable(source: Source) -> StorageError {
-    StorageError::new(
-        ErrorCode::Network,
-        format!("{} sent an answer the app could not read.", source.name()),
-    )
-}
-
-/// Reads an answer that must be a JSON object, then its expected shape.
-fn read_answer<T: DeserializeOwned>(bytes: &[u8], source: Source) -> crate::storage::Result<T> {
-    serde_json::from_slice::<Value>(bytes)
-        .ok()
-        .filter(Value::is_object)
-        .and_then(|answer| T::deserialize(answer).ok())
-        .ok_or_else(|| unreadable(source))
-}
-
-/// Reads the records of an answer, leaving out each one that is not an object.
-fn records<T: DeserializeOwned>(values: Vec<Value>) -> impl Iterator<Item = T> {
-    values
-        .into_iter()
-        .filter(Value::is_object)
-        .filter_map(|value| T::deserialize(value).ok())
-}
-
-/// Reads one field of a record, taking a value of the wrong type as missing, so one odd field
-/// never costs the record or the page. Used with `#[serde(default, deserialize_with = …)]`.
-fn lenient<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: DeserializeOwned,
-{
-    let value = Value::deserialize(deserializer)?;
-    Ok(T::deserialize(value).ok())
-}
-
-/// A text field that is there and not blank, trimmed.
-fn present(text: Option<String>) -> Option<String> {
-    text.map(|text| text.trim().to_string())
-        .filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]
@@ -707,15 +584,6 @@ mod tests {
         assert_eq!(server.requests_to(COMMONS_PATH), 1);
     }
 
-    #[test]
-    fn the_wait_after_a_busy_answer_is_clamped() {
-        assert_eq!(busy_wait(None), Duration::from_secs(60));
-        assert_eq!(busy_wait(Some(0)), Duration::from_secs(5));
-        assert_eq!(busy_wait(Some(1)), Duration::from_secs(5));
-        assert_eq!(busy_wait(Some(120)), Duration::from_secs(120));
-        assert_eq!(busy_wait(Some(9999)), Duration::from_secs(600));
-    }
-
     #[tokio::test]
     async fn thumbnail_takes_only_the_services_hosts() {
         let server = start(vec![
@@ -849,7 +717,7 @@ mod tests {
         let (results, _) = openverse::parse_search(ragged).unwrap();
         assert_eq!(
             serde_json::to_value(&results[0]).unwrap()["creator"],
-            Value::Null
+            serde_json::Value::Null
         );
         // A link to fetch travels both ways.
         let link: FetchFrom =

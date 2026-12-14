@@ -11,6 +11,7 @@ import {
   createPreviewAudio,
   type OpenMix,
   type PreviewAudio,
+  REBUILD_SETTLE_SECONDS,
   START_LEAD_SECONDS,
   START_TIMEOUT_SECONDS,
 } from './previewAudio';
@@ -264,6 +265,8 @@ describe('createPreviewAudio', () => {
     // The clock is 11 s; the start was anchored at 10.05 s, so 2.95 s is heard.
     expect(audio.position()).toBeCloseTo(2.95, 9);
     audio.setProject(unmuted(project));
+    // The rebuild waits until the edits have settled; the clock stands still meanwhile.
+    await vi.advanceTimersByTimeAsync(REBUILD_SETTLE_SECONDS * 1000);
     expect(output.clear).toHaveBeenCalled();
     expect(defined(mixers[0]).close).toHaveBeenCalled();
     // The new mix starts where the time heard will be when its first block plays.
@@ -439,9 +442,91 @@ describe('createPreviewAudio, on an edit while running', () => {
     await audio.start(2);
     await advance(0.3);
     audio.setProject(edit(base));
+    await vi.advanceTimersByTimeAsync(REBUILD_SETTLE_SECONDS * 1000);
     await vi.advanceTimersByTimeAsync(0);
     expect(output.clear).toHaveBeenCalledTimes(1);
     expect(openMix).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * Moves the music items of a project later: an edit that changes what is heard, as a drag does.
+ *
+ * @param p - The project.
+ * @param seconds - How far.
+ * @returns The project with its music moved.
+ */
+function musicMoved(p: Project, seconds: number): Project {
+  return { ...p, music: p.music.map((m) => ({ ...m, start: m.start + seconds })) };
+}
+
+describe('createPreviewAudio, on edits of the sound in quick succession', () => {
+  const base = sampleProjectWithMusic();
+
+  beforeEach(async () => {
+    audio.setProject(base);
+    await audio.start(2);
+    await advance(0.3);
+  });
+
+  it('plays the mix on and rebuilds once, when the edits have settled', async () => {
+    for (let i = 1; i <= 10; i++) {
+      audio.setProject(musicMoved(base, i * 0.01));
+      await advance(0.02);
+    }
+    // The last edit was 20 ms ago: the mix it replaces plays on meanwhile.
+    expect(openMix).toHaveBeenCalledTimes(1);
+    expect(output.clear).not.toHaveBeenCalled();
+    expect(ahead()).toBeGreaterThanOrEqual(0.5);
+    await advance(REBUILD_SETTLE_SECONDS - 0.03);
+    expect(openMix).toHaveBeenCalledTimes(1);
+    expect(output.clear).not.toHaveBeenCalled();
+    await advance(0.02);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(output.clear).toHaveBeenCalledTimes(1);
+    expect(openMix.mock.calls[1]?.[0]).toEqual(musicMoved(base, 0.1));
+    await advance(1);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(ahead()).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('changes the volumes at once while a rebuild waits', async () => {
+    const moved = musicMoved(base, 0.5);
+    audio.setProject(moved);
+    const mix = { ...moved.mix, music: 0.5 };
+    audio.setProject({ ...moved, mix });
+    expect(defined(mixers[0]).setSettings).toHaveBeenCalledWith(mix);
+    expect(openMix).toHaveBeenCalledTimes(1);
+    await advance(REBUILD_SETTLE_SECONDS + 0.05);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(openMix.mock.calls[1]?.[0].mix).toEqual(mix);
+  });
+
+  it('rebuilds nothing when an edit brings back the sound being played', async () => {
+    audio.setProject(musicMoved(base, 0.5));
+    await advance(0.05);
+    audio.setProject(base);
+    await advance(REBUILD_SETTLE_SECONDS + 0.2);
+    expect(openMix).toHaveBeenCalledTimes(1);
+    expect(output.clear).not.toHaveBeenCalled();
+  });
+
+  it('drops a waiting rebuild on a stop', async () => {
+    audio.setProject(musicMoved(base, 0.5));
+    audio.stop();
+    await advance(REBUILD_SETTLE_SECONDS + 0.2);
+    expect(openMix).toHaveBeenCalledTimes(1);
+    expect(audio.position()).toBeNull();
+  });
+
+  it('drops a waiting rebuild on a new start, as a seek makes', async () => {
+    audio.setProject(musicMoved(base, 0.5));
+    await audio.start(4);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(openMix.mock.calls[1]?.[2]).toBe(4 * RATE);
+    await advance(REBUILD_SETTLE_SECONDS + 0.2);
+    expect(openMix).toHaveBeenCalledTimes(2);
+    expect(audio.position()).toBeCloseTo(4 + REBUILD_SETTLE_SECONDS + 0.2 - START_LEAD_SECONDS, 9);
   });
 });
 

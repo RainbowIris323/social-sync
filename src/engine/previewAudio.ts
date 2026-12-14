@@ -22,6 +22,12 @@ export const START_LEAD_SECONDS = 0.05;
  */
 export const START_TIMEOUT_SECONDS = 3;
 
+/**
+ * How long, in seconds, what a running mix plays must stay unchanged before the mix is rebuilt
+ * for it: a drag or trim that changes the sound rebuilds once it settles, not on every move.
+ */
+export const REBUILD_SETTLE_SECONDS = 0.15;
+
 /** How long, in milliseconds, the device may take to start the sound before the start gives up. */
 const RESUME_TIMEOUT_MS = 1000;
 
@@ -35,8 +41,11 @@ const PUMP_INTERVAL_MS = 50;
 export interface PreviewAudio {
   /**
    * Shows a project, or a new version of it after an edit. While running, a change of `mix` only
-   * changes the mixer's settings; a change of what is heard (the mix parts, or the timeline's
-   * length) rebuilds the mix from the time heard; a change only to what is seen does neither.
+   * changes the mixer's settings, at once; a change of what is heard (the mix parts, or the
+   * timeline's length) rebuilds the mix from the time heard, once what is heard has stayed
+   * unchanged for `REBUILD_SETTLE_SECONDS` (the mix playing meanwhile, so a drag is not silent);
+   * before the first block is scheduled it rebuilds at once. A change only to what is seen does
+   * neither. A stop, a start or a project that sounds as the mix again drops a waiting rebuild.
    *
    * @param project - The project, or `null`.
    */
@@ -343,7 +352,17 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
   let held = false;
   /** Whether the output's clock was stopped for the hold. */
   let suspended = false;
+  /** The rebuild waiting for the edits to settle, or `null`. */
+  let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+
+  /** Drops a rebuild that waits for the edits to settle. */
+  const cancelRebuild = (): void => {
+    if (rebuildTimer !== null) {
+      clearTimeout(rebuildTimer);
+      rebuildTimer = null;
+    }
+  };
 
   /**
    * Brings the output in line with the hold: stops its clock for a hold, or runs it again once
@@ -391,6 +410,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
   };
 
   const stop = (): void => {
+    cancelRebuild();
     const run = current;
     current = null;
     // The output's clock may stay stopped: the next start runs it again.
@@ -518,6 +538,7 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
    * @param run - The run to replace.
    */
   const rebuild = (run: Run): void => {
+    cancelRebuild();
     const { startClock } = run;
     let fromFrame = run.fromFrame;
     if (startClock !== null) {
@@ -555,14 +576,30 @@ export function createPreviewAudio(output: AudioOutput, openMix?: OpenMix): Prev
       }
       if (next === null) {
         stop();
-      } else if (soundKey(next) !== run.mixedKey) {
+        return;
+      }
+      if (run.mixed.mix !== next.mix) {
+        // The volumes change at once, even while a rebuild waits.
+        run.mixer?.setSettings(next.mix);
+      }
+      if (soundKey(next) === run.mixedKey) {
+        // Sounds as the mix does: any rebuild waiting is no longer needed.
+        cancelRebuild();
+        run.mixed = next;
+      } else if (run.startClock === null) {
+        // Nothing is heard yet: the start waits for the rebuilt mix.
         rebuild(run);
       } else {
-        const changed = run.mixed.mix !== next.mix;
-        run.mixed = next;
-        if (changed) {
-          run.mixer?.setSettings(next.mix);
-        }
+        // The mix keeps its project, as its key does, with the volumes now applied.
+        run.mixed = { ...run.mixed, mix: next.mix };
+        cancelRebuild();
+        rebuildTimer = setTimeout(() => {
+          rebuildTimer = null;
+          const playing = current;
+          if (playing?.mixed && project && soundKey(project) !== playing.mixedKey) {
+            rebuild(playing);
+          }
+        }, REBUILD_SETTLE_SECONDS * 1000);
       }
     },
 

@@ -8,6 +8,7 @@ import {
   TEXT_STYLES,
   UI_FONT_FAMILY,
 } from '../project/textStyles';
+import { createCanvas, type ExportCanvas } from './exportCore';
 import type { DrawOp, MediaOp, TextOp } from './scene';
 import { textBox, wrapText } from './textLayout';
 
@@ -49,10 +50,8 @@ const CREDIT = {
   bottom: 0.87,
 };
 
-type ScratchCanvas = HTMLCanvasElement | OffscreenCanvas;
-
 /** Small canvases reused by the blur, by size. */
-const scratchCanvases = new Map<string, { canvas: ScratchCanvas; ctx: Context2D }>();
+const scratchCanvases = new Map<string, { canvas: ExportCanvas; ctx: Context2D }>();
 
 /** The most scratch canvases kept; the blur needs two per destination size. */
 const MAX_SCRATCH_CANVASES = 8;
@@ -65,18 +64,11 @@ const MAX_SCRATCH_CANVASES = 8;
  * @returns The canvas and its context.
  * @throws Error if the web view cannot provide a 2D canvas context.
  */
-function scratch(width: number, height: number): { canvas: ScratchCanvas; ctx: Context2D } {
+function scratch(width: number, height: number): { canvas: ExportCanvas; ctx: Context2D } {
   const key = `${String(width)}x${String(height)}`;
   let entry = scratchCanvases.get(key);
   if (!entry) {
-    let canvas: ScratchCanvas;
-    if (typeof OffscreenCanvas === 'undefined') {
-      canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-    } else {
-      canvas = new OffscreenCanvas(width, height);
-    }
+    const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('This device could not create a drawing canvas.');

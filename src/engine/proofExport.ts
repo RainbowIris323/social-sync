@@ -1,35 +1,36 @@
 import {
   ALL_FORMATS,
-  AudioSample,
   AudioSampleSink,
-  AudioSampleSource,
+  type AudioSampleSource,
   BlobSource,
-  BufferTarget,
+  type BufferTarget,
   CanvasSink,
-  CanvasSource,
+  type CanvasSource,
   Input,
   type InputAudioTrack,
   type InputVideoTrack,
-  Mp4OutputFormat,
-  Output,
-  Quality,
+  type Mp4OutputFormat,
+  type Output,
   UnsupportedInputFormatError,
 } from 'mediabunny';
 import { containRect, coverCrop, displaySize, type Rect } from '../project/geometry';
 import { ABOVE_HEAD_SLOT, CANVAS, FPS } from '../project/layout';
+import { EXPORT_CHANNELS, EXPORT_SAMPLE_RATE, type RunnablePlan } from './capabilities';
 import {
-  detectCapabilities,
-  EXPORT_AUDIO_BITRATE,
-  EXPORT_CHANNELS,
-  EXPORT_SAMPLE_RATE,
-  EXPORT_VIDEO_BITRATE,
-  findH264CodecString,
-  planExport,
-  type RunnablePlan,
-  UNSUPPORTED_MESSAGES,
-  type UnsupportedReason,
-} from './capabilities';
+  cancelOutput,
+  context2d,
+  createCanvas,
+  type ExportCanvas,
+  type ExportStage,
+  failure,
+  finishOutput,
+  prepareEncoders,
+  silence,
+  startOutput,
+} from './exportCore';
 import { audioWindow, frameCount, frameTime } from './timing';
+
+export { type ExportStage, ExportUnsupportedError } from './exportCore';
 
 /** The three media files the proof clip is made from. */
 export interface ProofInputs {
@@ -52,14 +53,6 @@ export interface ProofResult {
   plan: RunnablePlan;
 }
 
-/**
- * What an export is doing, in words that can be shown beside the progress percentage:
- * checking the device's encoders, loading the bundled AAC encoder (only on devices without a
- * native one), opening the input files, encoding frames and audio, and writing the MP4 file.
- */
-export type ExportStage =
-  'checking the device' | 'loading the AAC encoder' | 'opening inputs' | 'encoding' | 'finalising';
-
 /** The facts about an MP4 file that the proof checks. */
 export interface Mp4Summary {
   /** Display width in pixels, after rotation. */
@@ -74,23 +67,6 @@ export interface Mp4Summary {
   audioCodec: string | null;
 }
 
-/** Thrown by {@link exportProofClip} when the device lacks an encoder that export needs. */
-export class ExportUnsupportedError extends Error {
-  /** The named reason, as in `ExportPlan`. */
-  readonly reason: UnsupportedReason;
-
-  /**
-   * Creates the error for a named reason.
-   *
-   * @param reason - Why the device cannot export.
-   */
-  constructor(reason: UnsupportedReason) {
-    super(UNSUPPORTED_MESSAGES[reason]);
-    this.name = 'ExportUnsupportedError';
-    this.reason = reason;
-  }
-}
-
 /** Options for {@link exportProofClip}. */
 export interface ProofOptions {
   /** The clip length in seconds: 5 for the proof clip (the default) or 60 for the stress run. */
@@ -102,55 +78,6 @@ export interface ProofOptions {
    * works as before.
    */
   onProgress?: (fraction: number, stage: ExportStage) => void;
-}
-
-type Canvas = HTMLCanvasElement | OffscreenCanvas;
-type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
-/**
- * Creates a canvas, preferring an `OffscreenCanvas` and falling back to a detached `<canvas>`.
- *
- * @param width - Width in pixels.
- * @param height - Height in pixels.
- * @returns The canvas.
- */
-function createCanvas(width: number, height: number): Canvas {
-  if (typeof OffscreenCanvas !== 'undefined') {
-    return new OffscreenCanvas(width, height);
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  return canvas;
-}
-
-/**
- * Returns an opaque 2D context for a canvas.
- *
- * @param canvas - The canvas.
- * @returns The context.
- * @throws Error if the web view cannot provide a 2D canvas context.
- */
-function context2d(canvas: Canvas): Context2D {
-  const context = canvas.getContext('2d', { alpha: false });
-  if (!context) {
-    throw new Error(
-      'This device could not create a drawing canvas. Close other apps and try again.',
-    );
-  }
-  return context;
-}
-
-/**
- * Rewraps a failure with a sentence saying which part of the export failed.
- *
- * @param what - The part of the export, for example "Reading the video".
- * @param error - The failure.
- * @returns An error whose message starts with `what` and whose cause is the original failure.
- */
-function failure(what: string, error: unknown): Error {
-  const detail = error instanceof Error ? error.message : String(error);
-  return new Error(`${what} failed: ${detail}`, { cause: error });
 }
 
 /**
@@ -235,7 +162,7 @@ async function assertAudioDecodable(
  * @param blob - The image file.
  * @returns The scaled image and where to draw it on the canvas.
  */
-async function prepareImage(blob: Blob): Promise<{ layer: Canvas; rect: Rect }> {
+async function prepareImage(blob: Blob): Promise<{ layer: ExportCanvas; rect: Rect }> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(blob);
@@ -292,10 +219,10 @@ interface Run {
  */
 async function writeVideo(
   track: InputVideoTrack,
-  image: { layer: Canvas; rect: Rect },
+  image: { layer: ExportCanvas; rect: Rect },
   clipSeconds: number,
   source: CanvasSource,
-  canvas: Canvas,
+  canvas: ExportCanvas,
   run: Run,
   onFraction: (fraction: number) => void,
 ): Promise<void> {
@@ -346,30 +273,6 @@ async function writeVideo(
     index++;
     onFraction(index / frames);
   }
-}
-
-/**
- * Creates a block of silence matching the source audio's sample rate and channel count.
- *
- * @param frames - The number of audio frames.
- * @param sampleRate - Sample rate in hertz.
- * @param channels - Number of channels.
- * @param startFrame - Where the silence starts, in frames from the start of the clip.
- * @returns The silent sample; the caller closes it.
- */
-function silence(
-  frames: number,
-  sampleRate: number,
-  channels: number,
-  startFrame: number,
-): AudioSample {
-  return new AudioSample({
-    data: new Float32Array(frames * channels),
-    format: 'f32-planar',
-    numberOfChannels: channels,
-    sampleRate,
-    timestamp: startFrame / sampleRate,
-  });
 }
 
 /**
@@ -485,25 +388,7 @@ export async function exportProofClip(
   };
 
   enter('checking the device');
-  const caps = await detectCapabilities();
-  const plan = planExport(caps);
-  if (!plan.ok) {
-    throw new ExportUnsupportedError(plan.reason);
-  }
-  const codecString = await findH264CodecString();
-  if (codecString === null) {
-    throw new ExportUnsupportedError('no-h264-encoder');
-  }
-  if (plan.audioEncoder === 'addon') {
-    enter('loading the AAC encoder');
-    try {
-      // Loaded only when needed: the add-on carries a WebAssembly build of FFmpeg's AAC encoder.
-      const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
-      registerAacEncoder();
-    } catch (error) {
-      throw failure('Loading the bundled AAC encoder', error);
-    }
-  }
+  const { plan, caps, codecString } = await prepareEncoders(enter);
 
   const opened: Input[] = [];
   let output: Output<Mp4OutputFormat, BufferTarget> | null = null;
@@ -532,34 +417,14 @@ export async function exportProofClip(
     }
     await assertVideoDecodable(video.video);
     if (audio.audio) {
-      // `caps` is non-null here: planExport returns a failed plan for null.
-      await assertAudioDecodable(audio.audio, caps?.audioDecoderPresent ?? false);
+      await assertAudioDecodable(audio.audio, caps.audioDecoderPresent);
     }
 
     const canvas = createCanvas(CANVAS.width, CANVAS.height);
-    let videoSource: CanvasSource;
-    let audioSource: AudioSampleSource;
-    try {
-      videoSource = new CanvasSource(canvas, {
-        codec: 'avc',
-        fullCodecString: codecString,
-        quality: new Quality({ bitrate: EXPORT_VIDEO_BITRATE }),
-      });
-      audioSource = new AudioSampleSource({
-        codec: 'aac',
-        quality: new Quality({ bitrate: EXPORT_AUDIO_BITRATE }),
-        transform: { numberOfChannels: EXPORT_CHANNELS, sampleRate: EXPORT_SAMPLE_RATE },
-      });
-      output = new Output({
-        format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
-        target: new BufferTarget(),
-      });
-      output.addVideoTrack(videoSource, { frameRate: FPS });
-      output.addAudioTrack(audioSource);
-      await output.start();
-    } catch (error) {
-      throw failure('Starting the encoders', error);
-    }
+    const started = await startOutput(canvas, codecString, true);
+    output = started.output;
+    const videoSource = started.video;
+    const audioSource = started.audio;
 
     enter('encoding');
     // Video and audio run side by side so the muxer can interleave them as they arrive.
@@ -594,22 +459,12 @@ export async function exportProofClip(
     }
 
     enter('finalising');
-    try {
-      await output.finalize();
-    } catch (error) {
-      throw failure('Writing the MP4 file', error);
-    }
-    const buffer = output.target.buffer;
-    if (!buffer) {
-      throw new Error('Writing the MP4 file failed: the file came out empty.');
-    }
+    const file = await finishOutput(output);
     options.onProgress?.(1, stage);
-    return { file: new Blob([buffer], { type: 'video/mp4' }), plan };
+    return { file, plan };
   } catch (error) {
-    if (output && output.state !== 'finalized' && output.state !== 'canceled') {
-      // Release the encoders; a failure here must not hide the error that caused it.
-      await output.cancel().catch(() => undefined);
-    }
+    // Release the encoders; a failure here must not hide the error that caused it.
+    await cancelOutput(output);
     throw error;
   } finally {
     for (const input of opened) {

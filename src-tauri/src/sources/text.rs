@@ -189,13 +189,13 @@ mod tests {
     fn plain_text_strips_markup_and_entities() {
         assert_eq!(
             plain_text(
-                "<a href=\"//commons.wikimedia.org/wiki/User:Gorgo\" title=\"User:Gorgo\">Gorgo</a>"
+                "<a href=\"//commons.wikimedia.org/wiki/User:Ann_Example\" title=\"User:Ann Example\">Ann Example</a>"
             ),
-            "Gorgo"
+            "Ann Example"
         );
         assert_eq!(
-            plain_text("Jerrye &amp; Roy  Klotz,\n MD"),
-            "Jerrye & Roy Klotz, MD"
+            plain_text("Ann &amp; Bo  Example,\n MD"),
+            "Ann & Bo Example, MD"
         );
         assert_eq!(plain_text("<span>A</span>&nbsp;&#66;&#x43; <br/>"), "A BC");
         assert_eq!(plain_text("<script>"), "");
@@ -297,7 +297,7 @@ mod tests {
     #[test]
     fn plain_text_keeps_a_lone_angle_bracket_and_drops_an_unclosed_tag() {
         assert_eq!(plain_text("I <3 lakes, 2 < 3"), "I <3 lakes, 2 < 3");
-        assert_eq!(plain_text("Kenny <a href=\"x"), "Kenny");
+        assert_eq!(plain_text("Ann <a href=\"x"), "Ann");
         assert_eq!(plain_text("A<!-- note -->B</p>"), "AB");
         assert_eq!(plain_text("   \t\n "), "");
     }
@@ -316,8 +316,8 @@ mod tests {
     #[test]
     fn credit_and_attribution_lines() {
         assert_eq!(
-            credit_line(Some("Kenny Muir"), Source::Commons, "CC BY 2.0"),
-            "Kenny Muir · CC BY 2.0"
+            credit_line(Some("Ann Example"), Source::Commons, "CC BY 2.0"),
+            "Ann Example · CC BY 2.0"
         );
         assert_eq!(
             credit_line(None, Source::Commons, "CC BY-SA 3.0"),
@@ -329,21 +329,21 @@ mod tests {
         );
         assert_eq!(
             credit_line(
-                Some("Onasill - Bill Badzo - 149 Million Views - Thank Y"),
+                Some("Ann Example and the Lakeside Camera Club - Thank You"),
                 Source::Openverse,
                 "Public domain"
             ),
-            "Onasill - Bill Badzo - 149 Million Views… · Public domain"
+            "Ann Example and the Lakeside Camera Club… · Public domain"
         );
         assert_eq!(
             attribution_line(
                 "Jokulsarlon lake, Iceland",
-                Some("Kenny Muir"),
+                Some("Ann Example"),
                 "CC BY 2.0",
                 Some("https://creativecommons.org/licenses/by/2.0"),
                 "https://commons.wikimedia.org/wiki/File:Jokulsarlon_lake,_Iceland.jpg"
             ),
-            "\"Jokulsarlon lake, Iceland\" by Kenny Muir. Licence: CC BY 2.0 (https://creativecommons.org/licenses/by/2.0). Source: https://commons.wikimedia.org/wiki/File:Jokulsarlon_lake,_Iceland.jpg"
+            "\"Jokulsarlon lake, Iceland\" by Ann Example. Licence: CC BY 2.0 (https://creativecommons.org/licenses/by/2.0). Source: https://commons.wikimedia.org/wiki/File:Jokulsarlon_lake,_Iceland.jpg"
         );
         assert_eq!(
             attribution_line(
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn the_attribution_never_cuts_the_creator() {
-        let long = "Onasill - Bill Badzo - 149 Million Views - Thank Y";
+        let long = "Ann Example and the Lakeside Camera Club - Thank You";
         let line = attribution_line("T", Some(long), "CC BY 2.0", None, "https://example.org/t");
         assert_eq!(
             line,

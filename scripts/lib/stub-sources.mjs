@@ -7,7 +7,8 @@
 // It answers:
 //
 // - `/openverse/v1/images/`: the saved Openverse search, every `thumbnail` and `url` rewritten
-//   to `<origin>/files/card.png`;
+//   to `<origin>/files/card.png`, and the first result's `title`, `creator` and
+//   `foreign_landing_url` rewritten to made-up values (`FIRST_OPENVERSE`);
 // - `/commons/w/api.php`: for a `generator=search` request the saved Commons search, for a
 //   `titles=` request the saved Commons file answer, each `thumburl` rewritten the same way;
 // - `/files/card.png`, `/files/clip.mp4`: test fixtures (`tests/fixtures/card.png`,
@@ -44,7 +45,18 @@ const PAGE = `<!DOCTYPE html>
 `;
 
 /**
- * Rewrites the saved Openverse search: every result's `thumbnail` and `url` point at the stub.
+ * The made-up title, creator and landing page the first Openverse result is given in place of the
+ * saved ones, so that neither the proof nor its record carries a real person's name or account.
+ */
+export const FIRST_OPENVERSE = {
+  title: 'Mountain lake at dawn',
+  creator: 'Ann Example',
+  landing: 'https://example.org/photos/1',
+};
+
+/**
+ * Rewrites the saved Openverse search: every result's `thumbnail` and `url` point at the stub,
+ * and the first result's title, creator and landing page become {@link FIRST_OPENVERSE}'s.
  *
  * @param saved - The saved answer's bytes.
  * @param file - The link every result gets.
@@ -56,6 +68,10 @@ function openverseAnswer(saved, file) {
     result.thumbnail = file;
     result.url = file;
   }
+  const [first] = answer.results;
+  first.title = FIRST_OPENVERSE.title;
+  first.creator = FIRST_OPENVERSE.creator;
+  first.foreign_landing_url = FIRST_OPENVERSE.landing;
   return JSON.stringify(answer);
 }
 

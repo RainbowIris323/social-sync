@@ -112,7 +112,7 @@ pub struct ImageResult {
     pub creator: Option<String>,
     /// Its licence's short name, such as `CC BY 2.0`.
     pub licence: String,
-    /// The short credit shown under it, such as `Kenny Muir · CC BY 2.0`.
+    /// The short credit shown under it, such as `Ann Example · CC BY 2.0`.
     pub credit: String,
     /// The full attribution kept with it in the project.
     pub attribution: String,

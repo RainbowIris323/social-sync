@@ -404,9 +404,8 @@ mod tests {
                 "\"{cut_title}\" by {cut_creator}. Licence: CC BY 4.0. Source: https://example.org/r"
             )
         );
-        let hidden =
-            parse_one(r#""creator": "Gael\u200b \u2066Varoquaux\u2069 &#x202E;""#).unwrap();
-        assert_eq!(hidden.creator.as_deref(), Some("Gael Varoquaux"));
+        let hidden = parse_one(r#""creator": "Ann\u200b \u2066Example\u2069 &#x202E;""#).unwrap();
+        assert_eq!(hidden.creator.as_deref(), Some("Ann Example"));
     }
 
     #[test]

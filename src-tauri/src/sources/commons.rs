@@ -395,14 +395,14 @@ mod tests {
         let results = page(
             "File:\u{202e}Evil\u{200b}.jpg",
             LANDING,
-            r#""Artist": {"value": "<b>Kenny</b>\u2066 Muir\u0000"},
+            r#""Artist": {"value": "<b>Ann</b>\u2066 Example\u0000"},
                "LicenseShortName": {"value": "CC BY\u202e 4.0&#x200F;"}"#,
         );
         let result = &results[0];
         assert_eq!(result.title, "Evil");
-        assert_eq!(result.creator.as_deref(), Some("Kenny Muir"));
+        assert_eq!(result.creator.as_deref(), Some("Ann Example"));
         assert_eq!(result.licence, "CC BY 4.0");
-        assert_eq!(result.credit, "Kenny Muir · CC BY 4.0");
+        assert_eq!(result.credit, "Ann Example · CC BY 4.0");
 
         let long = format!(
             r#""ObjectName": {{"value": "{}"}}, "Artist": {{"value": "{}"}}"#,

@@ -10,8 +10,9 @@
 // Wikimedia Commons, lets links to exactly that origin through its https-only and public-address
 // rules, and reports the origin to the link pane, which then takes an `http` link on it. No
 // request goes to a real site: the stub's answers are the saved ones in
-// `src-tauri/tests/fixtures/sources/`, with every thumbnail and file link rewritten to the stub,
-// and the one outside link typed (`http://example.com/a.mp4`) must be refused before any request.
+// `src-tauri/tests/fixtures/sources/`, with every thumbnail and file link rewritten to the stub
+// and the first Openverse result's title, creator and landing page made up (so no real person's
+// name reaches the run or its record), and the one outside link typed (`http://example.com/a.mp4`) must be refused before any request.
 //
 // It drives the interface by accessible name through Playwright, with these exceptions:
 //
@@ -112,13 +113,15 @@ const OPENVERSE_SEARCH = '/openverse/v1/images/';
 const COMMONS_API = '/commons/w/api.php';
 /**
  * The first result: the first Openverse record of the saved answer (results take turns,
- * Openverse first). Its credit is the one the core's parser tests pin; its attribution follows the
- * core's form, `"<title>" by <creator>. Licence: <licence> (<licence link>). Source: <page>`.
+ * Openverse first), whose title, creator and landing page the stub replaces with made-up ones
+ * (`FIRST_OPENVERSE` in `scripts/lib/stub-sources.mjs`); its licence is the saved record's. Its
+ * credit is `<creator> · <licence>`, and its attribution follows the core's form,
+ * `"<title>" by <creator>. Licence: <licence> (<licence link>). Source: <page>`.
  */
-const FIRST_TITLE = 'Adirondack Mountains - Whiteface Mountain - Lake Placid - New York -';
-const FIRST_CREDIT = 'Onasill - Bill Badzo - 149 Million Views… · Public domain';
+const FIRST_TITLE = 'Mountain lake at dawn';
+const FIRST_CREDIT = 'Ann Example · Public domain';
 const FIRST_ATTRIBUTION =
-  '"Adirondack Mountains - Whiteface Mountain - Lake Placid - New York -" by Onasill - Bill Badzo - 149 Million Views - Thank Y. Licence: Public domain (https://creativecommons.org/publicdomain/mark/1.0/). Source: https://www.flickr.com/photos/7156765@N05/51461034500';
+  '"Mountain lake at dawn" by Ann Example. Licence: Public domain (https://creativecommons.org/publicdomain/mark/1.0/). Source: https://example.org/photos/1';
 /** The credit of an overlay fetched from the stub: the link's host. */
 const LINK_CREDIT = '127.0.0.1';
 /** The outside link that must be refused without a request. */

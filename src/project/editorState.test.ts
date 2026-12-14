@@ -448,9 +448,12 @@ describe('editorReducer', () => {
 describe('edits keep the project valid', () => {
   const target = { track: 'overlay', id: 'o1' } as const;
 
-  /** Asserts that a project still passes the schema. */
+  /** Asserts that a project, written out and read back, passes the schema with nothing to repair. */
   function expectValid(project: Project): void {
-    expect(parseProject(project).ok).toBe(true);
+    expect(parseProject(JSON.parse(JSON.stringify(project)))).toMatchObject({
+      ok: true,
+      repairs: [],
+    });
   }
 
   it('clamps an updated overlay end to the timeline, the neighbour, the media and the minimum', () => {
@@ -539,6 +542,96 @@ describe('edits keep the project valid', () => {
     const result = applyEdit(project, { type: 'trimItem', target, edge: 'start', time: 0 });
     expect(overlayOf(result, 'o1')).toMatchObject({ start: 0.5, sourceStart: 0 });
     expectValid(result);
+  });
+
+  // The four ways the final review found to save a project the loader then refused.
+
+  it('keeps the source start at exactly 0, not a rounding error below, at the far left of a start trim', () => {
+    // 0.8 - 0.3 is 0.5 but 0.3 + (0.5 - 0.8) is -5.6e-17.
+    const project = {
+      ...sampleProject(),
+      overlays: [{ ...o1, start: 0.8, end: 1.3, sourceStart: 0.3 }],
+    };
+    const result = applyEdit(project, { type: 'trimItem', target, edge: 'start', time: 0 });
+    expect(overlayOf(result, 'o1')).toMatchObject({ start: 0.5, sourceStart: 0 });
+    expectValid(result);
+  });
+
+  it('keeps two overlays apart through two trims of the clip end between them', () => {
+    // m1 is 60 s; clip 1 is its first 10 s. a is early in clip 1 and b spans the cut.
+    const base = sampleProject();
+    const project: Project = {
+      ...base,
+      media: base.media.map((m) => (m.id === 'm1' ? { ...m, durationSeconds: 60 } : m)),
+      segments: [
+        { id: 's1', mediaId: 'm1', sourceStart: 0, sourceEnd: 10, reframe },
+        { id: 's2', mediaId: 'm1', sourceStart: 0, sourceEnd: 10, reframe },
+      ],
+      overlays: [overlay('a', 0, 1, 3), overlay('b', 0, 8, 12)],
+      texts: [],
+    };
+    const trim = (p: Project, sourceTime: number) =>
+      applyEdit(p, { type: 'trim', index: 0, edge: 'end', sourceTime });
+    const once = trim(project, 3.6);
+    expectValid(once);
+    const twice = trim(once, 1.1);
+    expect(overlayOf(twice, 'a').end).toBeLessThanOrEqual(overlayOf(twice, 'b').start);
+    expectValid(twice);
+  });
+
+  it('stops a moved overlay exactly at its neighbour, not a rounding error into it', () => {
+    // 1.7 - 0.6 is 1.1 but 1.1 + 0.6 is 1.7000000000000002.
+    const project = withOverlays();
+    project.overlays = [overlay('a', 0, 0, 0.6), overlay('b', 0, 1.7, 5)];
+    const result = applyEdit(project, {
+      type: 'moveItem',
+      target: { track: 'overlay', id: 'a' },
+      start: 4,
+    });
+    expect(overlayOf(result, 'a')).toMatchObject({ start: 1.1, end: 1.7 });
+    expectValid(result);
+  });
+
+  it('refuses a clip, or a video overlay, from a video shorter than the minimum', () => {
+    const project = sampleProject();
+    const tiny: MediaEntry = { ...defined(project.media[1]), id: 'm9', durationSeconds: 0.133 };
+    const clip = applyEdit(project, {
+      type: 'addClip',
+      segment: { ...m2Clip, mediaId: 'm9', sourceEnd: 0.133 },
+      media: tiny,
+      index: 2,
+    });
+    expect(clip).toBe(project);
+    const added = applyEdit(project, {
+      type: 'addOverlay',
+      overlay: { ...overlay('o9', 1, 1, 1.133), mediaId: 'm9' },
+      media: tiny,
+    });
+    expect(added).toBe(project);
+  });
+
+  it('never trims or moves an item into its neighbour or before 0 to make it the minimum length', () => {
+    // a is shorter than the minimum, between b and c on the same layer.
+    const project = withOverlays();
+    project.overlays = [overlay('b', 0, 0, 1), overlay('a', 0, 1, 1.05), overlay('c', 0, 1.05, 3)];
+    const ref = { track: 'overlay', id: 'a' } as const;
+    const end = applyEdit(project, { type: 'trimItem', target: ref, edge: 'end', time: 2 });
+    expect(end).toBe(project);
+    const start = applyEdit(project, { type: 'trimItem', target: ref, edge: 'start', time: 0 });
+    expect(start).toBe(project);
+    const part = applyEdit(project, { type: 'updateOverlay', id: 'a', patch: { end: 1.5 } });
+    expect(overlayOf(part, 'a').end).toBe(1.05);
+    expectValid(part);
+    // A text shorter than the minimum at the very start stays at 0.
+    const text = { ...defined(project.texts[0]), start: 0, end: 0.1 };
+    const short = { ...project, texts: [text] };
+    const trimmed = applyEdit(short, {
+      type: 'trimItem',
+      target: { track: 'text', id: 't1' },
+      edge: 'start',
+      time: -1,
+    });
+    expect(trimmed).toBe(short);
   });
 });
 

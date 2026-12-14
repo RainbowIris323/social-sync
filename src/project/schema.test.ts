@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { defined } from './testHelpers';
-import { newProject, parseProject, type MediaEntry, type Project } from './schema';
+import {
+  LOAD_TOLERANCE,
+  newProject,
+  parseProject,
+  type MediaEntry,
+  type OverlayItem,
+  type Project,
+  type Segment,
+  type TextItem,
+} from './schema';
 import { sampleProject } from './sampleProject';
 import { TEXT_STYLES } from './textStyles';
 
@@ -70,6 +79,96 @@ describe('parseProject', () => {
     expect(parseProject(second(0)).ok).toBe(false);
     expect(parseProject(second(1)).ok).toBe(true);
     expect(parseProject(second(4)).ok).toBe(false);
+  });
+
+  it('reads a strictly valid file with nothing to repair', () => {
+    const result = parseProject(clone(sampleProject()));
+    expect(result).toMatchObject({ ok: true, repairs: [] });
+  });
+
+  describe('repairs rounding errors up to LOAD_TOLERANCE, and no more', () => {
+    /** The sample with its first overlay, segment and text changed. */
+    function edited(change: {
+      overlay?: Partial<OverlayItem>;
+      segment?: Partial<Segment>;
+      text?: Partial<TextItem>;
+    }): Record<string, unknown> {
+      const base = sampleProject();
+      const [s1, s2] = base.segments as [Segment, Segment];
+      return {
+        ...clone(base),
+        segments: [{ ...s1, ...change.segment }, s2],
+        overlays: [{ ...defined(base.overlays[0]), ...change.overlay }],
+        texts: [{ ...defined(base.texts[0]), ...change.text }],
+      };
+    }
+
+    it('reads a value just below 0 as 0, and refuses one further below', () => {
+      const cases: [string, (value: number) => Record<string, unknown>][] = [
+        ['overlays.0.sourceStart', (v) => edited({ overlay: { sourceStart: v } })],
+        ['overlays.0.start', (v) => edited({ overlay: { start: v } })],
+        [
+          'overlays.0.crop.x',
+          (v) => edited({ overlay: { crop: { x: v, y: 0, width: 0.5, height: 1 } } }),
+        ],
+        ['segments.0.sourceStart', (v) => edited({ segment: { sourceStart: v } })],
+        ['texts.0.start', (v) => edited({ text: { start: v } })],
+      ];
+      for (const [path, make] of cases) {
+        const inside = parseProject(make(-LOAD_TOLERANCE));
+        expect(inside, path).toMatchObject({ ok: true, repairs: [path] });
+        if (inside.ok) {
+          const value: unknown = path
+            .split('.')
+            .reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], inside.project);
+          expect(value, path).toBe(0);
+        }
+        const outside = parseProject(make(-1.01 * LOAD_TOLERANCE));
+        expect(outside, path).toMatchObject({ ok: false, reason: 'invalid' });
+        if (!outside.ok) {
+          expect(outside.message).toContain(path);
+        }
+      }
+    });
+
+    it('trims the earlier of two overlays on a layer that overlap by a rounding error to touch', () => {
+      const base = sampleProject();
+      const o1 = defined(base.overlays[0]);
+      // o1 runs 1 to 3 s on layer 0; o2 starts a hair before 3. (3 minus the tolerance is not
+      // exact in floating point, so the edges are tested a hundredth inside and outside it.)
+      const pair = (overlap: number) => ({
+        ...clone(base),
+        overlays: [o1, { ...o1, id: 'o2', start: 3 - overlap, end: 4 }],
+      });
+      const inside = parseProject(pair(0.99 * LOAD_TOLERANCE));
+      expect(inside).toMatchObject({ ok: true, repairs: ['overlays.0.end'] });
+      if (inside.ok) {
+        const [first, second] = inside.project.overlays as [OverlayItem, OverlayItem];
+        expect(first.end).toBe(second.start);
+        expect(second.start).toBe(3 - 0.99 * LOAD_TOLERANCE);
+      }
+      expect(parseProject(pair(1.01 * LOAD_TOLERANCE))).toMatchObject({
+        ok: false,
+        message: 'overlays.1.layer: overlaps another overlay on the same layer',
+      });
+    });
+
+    it('refuses overlays on a layer that start together, even when one is a hair long', () => {
+      const base = sampleProject();
+      const o1 = defined(base.overlays[0]);
+      const data = {
+        ...clone(base),
+        overlays: [o1, { ...o1, id: 'o2', start: 1, end: 1 + LOAD_TOLERANCE / 2 }],
+      };
+      expect(parseProject(data).ok).toBe(false);
+    });
+
+    it('leaves the data it was given unchanged', () => {
+      const data = edited({ overlay: { sourceStart: -LOAD_TOLERANCE } });
+      const before = JSON.stringify(data);
+      expect(parseProject(data).ok).toBe(true);
+      expect(JSON.stringify(data)).toBe(before);
+    });
   });
 
   it('refuses an unknown text style', () => {

@@ -51,6 +51,26 @@ describe('ripple', () => {
     ]);
   });
 
+  it('lands edges within EPSILON of the cut exactly on its start, never past it', () => {
+    // a ends a hair after the cut starts; b starts a hair before it ends.
+    const result = rippleRemove(
+      { overlays: [overlay('a', 0, 0, 2 + 1e-12), overlay('b', 0, 3 - 1e-12, 5)], texts: [] },
+      2,
+      3,
+    );
+    expect(result.overlays.map((o) => [o.start, o.end])).toEqual([
+      [0, 2],
+      [2, 4],
+    ]);
+    // From 0, a start a hair before the cut's end lands on 0, not a rounding error below it.
+    const front = rippleRemove(
+      { overlays: [], texts: [{ ...t1, start: 0.3 - 1e-16, end: 2 }] },
+      0,
+      0.3,
+    );
+    expect(defined(front.texts[0]).start).toBe(0);
+  });
+
   it('inserts time only before items that start at or after the point', () => {
     const after = rippleInsert(sample, 2, 1);
     expect(after.overlays[0]).toMatchObject({ start: 1, end: 3 });
@@ -211,7 +231,10 @@ describe('defaults at the end of the timeline', () => {
         defaultOverlay({ id: 'n', media: m2, at, timelineDuration: 5, others: [o1] }),
       );
       expect(made).toMatchObject({ start: 4.8, end: 5 });
-      expect(parseProject({ ...sample, overlays: [o1, made] }).ok).toBe(true);
+      expect(parseProject({ ...sample, overlays: [o1, made] })).toMatchObject({
+        ok: true,
+        repairs: [],
+      });
     }
   });
 
@@ -219,7 +242,10 @@ describe('defaults at the end of the timeline', () => {
     for (const at of [4.9, 5]) {
       const made = defaultText({ id: 'n', role: 'text', at, timelineDuration: 5 });
       expect(made).toMatchObject({ start: 4.8, end: 5 });
-      expect(parseProject({ ...sample, texts: [t1, made] }).ok).toBe(true);
+      expect(parseProject({ ...sample, texts: [t1, made] })).toMatchObject({
+        ok: true,
+        repairs: [],
+      });
     }
   });
 

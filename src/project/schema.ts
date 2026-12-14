@@ -169,17 +169,142 @@ export type TextItem = z.infer<typeof textSchema>;
 /** A whole project. `captions` and `music` are reserved: opaque in version 1 and preserved on save. */
 export type Project = z.infer<typeof projectSchema>;
 
+/**
+ * How far past a bound a number in a project file may be and still be read, by snapping it onto
+ * the bound: the size of a floating-point rounding error, not of a real mistake. It is the one
+ * tolerance of the loader's repairs (see {@link parseProject}): a value that must not be negative
+ * (a time, a source start, a crop position, a duration) and is at least `-LOAD_TOLERANCE` reads
+ * as 0, and two overlays on one layer that overlap by at most `LOAD_TOLERANCE` are trimmed to
+ * touch. A file wrong by more than this is refused. Clip lengths and crop extents are compared
+ * with the same `EPSILON` by the schema itself, so they need no repair.
+ */
+export const LOAD_TOLERANCE = EPSILON;
+
 /** The outcome of reading a project: the project, or why it could not be read. */
 export type ParseResult =
-  | { ok: true; project: Project }
+  | {
+      ok: true;
+      /** The project, repaired where it was off by rounding. */
+      project: Project;
+      /** The paths of the values repaired, such as `overlays.0.sourceStart`; empty for most files. */
+      repairs: string[];
+    }
   | { ok: false; reason: 'newer-version' | 'invalid'; message: string };
 
 /**
- * Reads and validates a project from untrusted data, such as a parsed project file.
+ * Tells whether a value is a plain object, so its fields can be read and set.
+ *
+ * @param value - The value.
+ * @returns Whether it is a non-null, non-array object.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Lists the entries of a field that holds an array of objects.
+ *
+ * @param data - The object.
+ * @param key - The field.
+ * @returns The entries that are objects, each with its index; none when the field is no array.
+ */
+function entriesOf(
+  data: Record<string, unknown>,
+  key: string,
+): [number, Record<string, unknown>][] {
+  const list = data[key];
+  const entries: [number, Record<string, unknown>][] = [];
+  if (Array.isArray(list)) {
+    list.forEach((entry: unknown, i) => {
+      if (isRecord(entry)) {
+        entries.push([i, entry]);
+      }
+    });
+  }
+  return entries;
+}
+
+/**
+ * Repairs, in place, the values of untrusted project data that are past a bound by no more than
+ * `LOAD_TOLERANCE`: rounding errors that an earlier build could write. Other values are left for
+ * the schema to judge.
+ *
+ * @param data - The data, which this changes.
+ * @returns The paths of the values repaired.
+ */
+function repairRounding(data: Record<string, unknown>): string[] {
+  const repairs: string[] = [];
+  const atLeastZero = (record: unknown, key: string, path: string): void => {
+    if (!isRecord(record)) {
+      return;
+    }
+    const value = record[key];
+    if (typeof value === 'number' && value < 0 && value >= -LOAD_TOLERANCE) {
+      record[key] = 0;
+      repairs.push(`${path}.${key}`);
+    }
+  };
+  const corner = (rect: unknown, path: string): void => {
+    atLeastZero(rect, 'x', path);
+    atLeastZero(rect, 'y', path);
+  };
+  for (const [i, media] of entriesOf(data, 'media')) {
+    atLeastZero(media, 'durationSeconds', `media.${String(i)}`);
+  }
+  for (const [i, segment] of entriesOf(data, 'segments')) {
+    const path = `segments.${String(i)}`;
+    atLeastZero(segment, 'sourceStart', path);
+    const reframe = segment.reframe;
+    if (isRecord(reframe)) {
+      corner(reframe.crop, `${path}.reframe.crop`);
+      corner(reframe.top, `${path}.reframe.top`);
+      corner(reframe.bottom, `${path}.reframe.bottom`);
+    }
+  }
+  const overlays = entriesOf(data, 'overlays');
+  for (const [i, overlay] of overlays) {
+    const path = `overlays.${String(i)}`;
+    atLeastZero(overlay, 'start', path);
+    atLeastZero(overlay, 'sourceStart', path);
+    corner(overlay.crop, `${path}.crop`);
+  }
+  for (const [i, text] of entriesOf(data, 'texts')) {
+    atLeastZero(text, 'start', `texts.${String(i)}`);
+  }
+  // Two overlays on one layer that overlap by a rounding error: the earlier one ends where the
+  // later one starts. One that starts at the same time, or lies inside the other, is a real clash.
+  for (const [i, a] of overlays) {
+    for (const [j, b] of overlays) {
+      const { start: aStart, end: aEnd } = a;
+      const { start: bStart, end: bEnd } = b;
+      if (
+        i === j ||
+        a.layer !== b.layer ||
+        typeof aStart !== 'number' ||
+        typeof aEnd !== 'number' ||
+        typeof bStart !== 'number' ||
+        typeof bEnd !== 'number'
+      ) {
+        continue;
+      }
+      const overlap = aEnd - bStart;
+      if (aStart < bStart && aEnd <= bEnd && overlap > 0 && overlap <= LOAD_TOLERANCE) {
+        a.end = bStart;
+        repairs.push(`overlays.${String(i)}.end`);
+      }
+    }
+  }
+  return repairs;
+}
+
+/**
+ * Reads and validates a project from untrusted data, such as a parsed project file. Data that
+ * fails the schema only by rounding errors no larger than `LOAD_TOLERANCE` is repaired (see
+ * {@link LOAD_TOLERANCE}) and read; the data given is not changed.
  *
  * @param data - The data to read.
- * @returns The project, or the reason it was refused: a newer format version, or invalid data
- * with a message that names the offending paths.
+ * @returns The project with the paths of any values repaired, or the reason it was refused: a
+ * newer format version, or invalid data with a message that names the offending paths.
  */
 export function parseProject(data: unknown): ParseResult {
   if (
@@ -197,7 +322,15 @@ export function parseProject(data: unknown): ParseResult {
   }
   const result = projectSchema.safeParse(data);
   if (result.success) {
-    return { ok: true, project: result.data };
+    return { ok: true, project: result.data, repairs: [] };
+  }
+  if (isRecord(data)) {
+    const copy = structuredClone(data);
+    const repairs = repairRounding(copy);
+    const repaired = repairs.length > 0 ? projectSchema.safeParse(copy) : null;
+    if (repaired?.success) {
+      return { ok: true, project: repaired.data, repairs };
+    }
   }
   const message = result.error.issues
     .map((issue) => `${issue.path.map(String).join('.')}: ${issue.message}`)

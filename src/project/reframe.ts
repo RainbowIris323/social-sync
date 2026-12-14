@@ -29,12 +29,13 @@ function clamp(value: number, low: number, high: number): number {
  * @param crop - The crop to place.
  * @param x - The wanted left edge, as a fraction of the source.
  * @param y - The wanted top edge, as a fraction of the source.
- * @returns The crop with its position clamped inside 0 to 1.
+ * @returns The crop with its position clamped inside 0 to 1; never below 0, even for a crop a
+ *   rounding error wider or taller than the source.
  */
 function placeCrop(crop: NormRect, x: number, y: number): NormRect {
   return {
-    x: clamp(x, 0, 1 - crop.width),
-    y: clamp(y, 0, 1 - crop.height),
+    x: Math.max(0, clamp(x, 0, 1 - crop.width)),
+    y: Math.max(0, clamp(y, 0, 1 - crop.height)),
     width: crop.width,
     height: crop.height,
   };

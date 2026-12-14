@@ -87,6 +87,15 @@ describe('timeline maths', () => {
     expect(short?.sourceEnd).toBe(snapToFrame(2.0333 + 0.2));
   });
 
+  it('keeps a trimmed clip the minimum length when its other edge is off the frame grid', () => {
+    // Rounding 15.0333 - 0.2 to the nearest frame would give 14.8333, leaving 0.19997 s.
+    const [start] = trimSegment([clip('a', 'm2', 0, 15.0333)], 0, 'start', 20, 15.0333);
+    expect(start?.sourceStart).toBe(14.8);
+    // Rounding 1.01 + 0.2 to the nearest frame would give 1.2, leaving 0.19 s.
+    const [end] = trimSegment([clip('a', 'm2', 1.01, 5)], 0, 'end', 0, 10);
+    expect(end?.sourceEnd).toBe(37 / 30);
+  });
+
   it('deletes a clip unless it is the last one', () => {
     expect(ranges(deleteSegment(segments, 0))).toEqual([[8, 10]]);
     const single = [clip('s2', 'm1', 8, 10)];

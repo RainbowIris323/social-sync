@@ -46,7 +46,9 @@ export interface TimedItems {
 }
 
 /**
- * Shifts or cuts one timed item when a time range is removed from the timeline.
+ * Shifts or cuts one timed item when a time range is removed from the timeline. Edges within
+ * `EPSILON` of the range land exactly on `from`, never a rounding error past it, so that items on
+ * either side of the cut still only touch.
  *
  * @param item - The item.
  * @param from - The start of the removed range.
@@ -60,10 +62,10 @@ function removeFrom<T extends { start: number; end: number }>(
 ): T | null {
   const length = to - from;
   if (item.end <= from + EPSILON) {
-    return item;
+    return item.end > from && item.start < from ? { ...item, end: from } : item;
   }
   if (item.start >= to - EPSILON) {
-    return { ...item, start: item.start - length, end: item.end - length };
+    return { ...item, start: Math.max(from, item.start - length), end: item.end - length };
   }
   if (item.start >= from - EPSILON && item.end <= to + EPSILON) {
     return null;

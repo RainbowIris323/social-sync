@@ -25,6 +25,11 @@ describe('reframe', () => {
     expect(moveCrop(c, 1, 0).x).toBe(0.68359375);
   });
 
+  it('never moves a crop a rounding error wider than the source to below 0', () => {
+    const wide = { x: 0, y: 0, width: 1 + 2 ** -52, height: 1 + 2 ** -52 };
+    expect(moveCrop(wide, 0.5, 0.5)).toMatchObject({ x: 0, y: 0 });
+  });
+
   it('zooms about the centre and reads the zoom back', () => {
     const c = defaultCrop(landscape, 9 / 16);
     const zoomed = zoomCrop(landscape, 9 / 16, c, 2);

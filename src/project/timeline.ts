@@ -134,18 +134,38 @@ export function trimSegment(
           ...segment,
           sourceStart: Math.min(
             Math.max(wanted, 0),
-            snapToFrame(segment.sourceEnd - MIN_CLIP_SECONDS),
+            frameAtOrBefore(segment.sourceEnd - MIN_CLIP_SECONDS),
           ),
         }
       : {
           ...segment,
           sourceEnd: Math.max(
             // Floor to a frame, so the clip never runs past the end of the media.
-            Math.min(wanted, Math.floor(mediaDuration * FPS + EPSILON) / FPS),
-            snapToFrame(segment.sourceStart + MIN_CLIP_SECONDS),
+            Math.min(wanted, frameAtOrBefore(mediaDuration)),
+            frameAtOrAfter(segment.sourceStart + MIN_CLIP_SECONDS),
           ),
         };
   return segments.map((s, i) => (i === index ? trimmed : s));
+}
+
+/**
+ * Finds the latest frame time at or before a time. A frame within `EPSILON` after it counts.
+ *
+ * @param seconds - The time.
+ * @returns The frame time.
+ */
+function frameAtOrBefore(seconds: number): number {
+  return Math.floor(seconds * FPS + EPSILON) / FPS;
+}
+
+/**
+ * Finds the earliest frame time at or after a time. A frame within `EPSILON` before it counts.
+ *
+ * @param seconds - The time.
+ * @returns The frame time.
+ */
+function frameAtOrAfter(seconds: number): number {
+  return Math.ceil(seconds * FPS - EPSILON) / FPS;
 }
 
 /**

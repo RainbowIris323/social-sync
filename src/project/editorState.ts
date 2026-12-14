@@ -347,20 +347,21 @@ function trimItem(project: Project, target: ItemRef, edge: 'start' | 'end', time
   const limits = overlay ? neighbourLimits(project, overlay) : { before: 0, after: Infinity };
   let start = item.start;
   let end = item.end;
+  // The minimum length gives way to the neighbours, the timeline's ends and the source's start,
+  // which a valid project must keep; an item already shorter than the minimum can stay so.
   if (edge === 'end') {
-    let highest = Math.min(duration, limits.after);
+    let longest = Infinity;
     if (overlay && isVideo) {
-      highest = Math.min(highest, item.start + (video.durationSeconds - overlay.sourceStart));
+      longest = item.start + (video.durationSeconds - overlay.sourceStart);
     }
     const lowest = item.start + MIN_CLIP_SECONDS;
-    end = Math.min(Math.max(time, lowest), Math.max(lowest, highest));
+    end = Math.min(Math.max(Math.min(time, longest), lowest), Math.min(duration, limits.after));
   } else {
     let lowest = limits.before;
     if (overlay && isVideo) {
       lowest = Math.max(lowest, item.start - overlay.sourceStart);
     }
-    const highest = item.end - MIN_CLIP_SECONDS;
-    start = Math.max(Math.min(time, highest), Math.min(lowest, highest));
+    start = Math.max(Math.min(time, item.end - MIN_CLIP_SECONDS), lowest, 0);
   }
   if (start === item.start && end === item.end) {
     return project;
@@ -371,7 +372,10 @@ function trimItem(project: Project, target: ItemRef, edge: 'start' | 'end', time
       texts: project.texts.map((t) => (t.id === target.id ? { ...t, start, end } : t)),
     };
   }
-  const sourceStart = isVideo ? overlay.sourceStart + (start - overlay.start) : overlay.sourceStart;
+  // Never a rounding error below 0, when the start goes back as far as the source allows.
+  const sourceStart = isVideo
+    ? Math.max(0, overlay.sourceStart + (start - overlay.start))
+    : overlay.sourceStart;
   return {
     ...project,
     overlays: project.overlays.map((o) =>
@@ -398,13 +402,15 @@ function moveItem(project: Project, target: ItemRef, start: number): Project {
   const length = item.end - item.start;
   const limits = overlay ? neighbourLimits(project, overlay) : { before: 0, after: Infinity };
   const lowest = limits.before;
-  const highest = Math.min(duration, limits.after) - length;
-  const moved = Math.max(lowest, Math.min(start, highest));
+  const limit = Math.min(duration, limits.after);
+  const moved = Math.max(lowest, Math.min(start, limit - length));
   if (moved === item.start) {
     return project;
   }
+  // Against the neighbour, `moved + length` can land a rounding error past it.
+  const end = Math.min(moved + length, limit);
   const shift = <T extends { id: string; start: number; end: number }>(entry: T): T =>
-    entry.id === target.id ? { ...entry, start: moved, end: moved + length } : entry;
+    entry.id === target.id ? { ...entry, start: moved, end } : entry;
   return overlay
     ? { ...project, overlays: project.overlays.map(shift) }
     : { ...project, texts: project.texts.map(shift) };
@@ -486,15 +492,16 @@ function fitOverlayPatch(
     sourceStart = Math.max(0, sourceStart);
   }
   if (patch.end !== undefined) {
-    let highest = Math.min(
-      totalDuration(project.segments),
-      neighbourLimits(project, overlay).after,
-    );
+    // As for a trim: the minimum length gives way to the neighbour and the timeline's end.
+    let longest = Infinity;
     if (isVideo) {
-      highest = Math.min(highest, overlay.start + (media.durationSeconds - sourceStart));
+      longest = overlay.start + (media.durationSeconds - sourceStart);
     }
     const lowest = overlay.start + MIN_CLIP_SECONDS;
-    result.end = Math.min(Math.max(patch.end, lowest), Math.max(lowest, highest));
+    result.end = Math.min(
+      Math.max(Math.min(patch.end, longest), lowest),
+      Math.min(totalDuration(project.segments), neighbourLimits(project, overlay).after),
+    );
   }
   if (patch.sourceStart !== undefined && isVideo) {
     const length = (result.end ?? overlay.end) - overlay.start;
@@ -540,7 +547,9 @@ export function applyEdit(project: Project, action: EditAction): Project {
       if (
         action.index < 0 ||
         action.index > project.segments.length ||
-        action.media.kind !== 'video'
+        action.media.kind !== 'video' ||
+        action.segment.sourceStart < 0 ||
+        action.segment.sourceEnd - action.segment.sourceStart < MIN_CLIP_SECONDS - EPSILON
       ) {
         return project;
       }
@@ -581,7 +590,9 @@ export function applyEdit(project: Project, action: EditAction): Project {
         overlay.layer >= MAX_OVERLAY_LAYERS ||
         overlay.start < 0 ||
         overlay.end <= overlay.start ||
-        overlay.end > duration + EPSILON
+        overlay.end > duration + EPSILON ||
+        overlay.sourceStart < 0 ||
+        (action.media.kind === 'video' && action.media.durationSeconds < MIN_CLIP_SECONDS - EPSILON)
       ) {
         return project;
       }

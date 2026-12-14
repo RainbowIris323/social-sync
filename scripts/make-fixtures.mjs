@@ -169,6 +169,35 @@ try {
     ...['-movflags', '+faststart', offset],
   ]);
 
+  // 5 s, 440 Hz sine at amplitude 0.25, 44.1 kHz mono MP3: music as a download would be, at a
+  // rate and channel count the export must convert. A low bitrate keeps it small.
+  const musicTone = 'aevalsrc=0.25*sin(2*PI*440*t):s=44100';
+  const music = join(outDir, 'music.mp3');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', `${musicTone}:d=5`],
+    ...['-ac', '1', '-c:a', 'libmp3lame', '-b:a', '32k', music],
+  ]);
+
+  // 2 s of the same sound in stereo, with an ID3 title and an embedded 64×64 PNG cover, as NCS
+  // downloads have: the cover must not make the file a video.
+  const cover = join(scratch, 'cover.png');
+  ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=64x64', '-frames:v', '1', cover]);
+  const musicArt = join(outDir, 'music-art.mp3');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', `${musicTone}:d=2`, '-i', cover],
+    ...['-map', '0:a', '-map', '1:v'],
+    ...['-ac', '2', '-c:a', 'libmp3lame', '-b:a', '32k', '-c:v', 'png'],
+    ...['-id3v2_version', '3', '-metadata', 'title=Fixture Tone'],
+    ...['-metadata:s:v', 'comment=Cover (front)', '-disposition:v', 'attached_pic', musicArt],
+  ]);
+
+  // 5 s, 880 Hz sine, 48 kHz stereo AAC in an M4A.
+  const musicM4a = join(outDir, 'music.m4a');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=5'],
+    ...['-ac', '2', '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart', musicM4a],
+  ]);
+
   const rotatedVideo = probe(rotated, 'v:0', 'stream=width,height:stream_side_data=rotation');
   check(
     rotatedVideo.split(/\r?\n/).join(' ') === 'width=320 height=180 rotation=-90',
@@ -217,7 +246,64 @@ try {
     offsetInput.dispose();
   }
 
-  for (const file of [landscape, rotated, bands, card, tone, long, vfr, offset]) {
+  const musicAudio = probe(music, 'a', 'stream=codec_name,sample_rate,channels');
+  check(
+    musicAudio.split(/\r?\n/).join(' ') === 'codec_name=mp3 sample_rate=44100 channels=1',
+    `music.mp3 must be a mono 44.1 kHz MP3, got: ${musicAudio}`,
+  );
+  const artAudio = probe(musicArt, 'a', 'stream=codec_name,channels');
+  check(
+    artAudio.split(/\r?\n/).join(' ') === 'codec_name=mp3 channels=2',
+    `music-art.mp3 must be a stereo MP3, got: ${artAudio}`,
+  );
+  const artCover = probe(
+    musicArt,
+    'v',
+    'stream=codec_name,width,height:stream_disposition=attached_pic',
+  );
+  check(
+    artCover.split(/\r?\n/).join(' ') ===
+      'codec_name=png width=64 height=64 DISPOSITION:attached_pic=1',
+    `music-art.mp3 must embed a 64×64 PNG cover, got: ${artCover}`,
+  );
+  const artTitle = execFileSync(
+    'ffprobe',
+    ['-v', 'error', '-show_entries', 'format_tags=title', '-of', 'default=nw=1:nk=1', musicArt],
+    { encoding: 'utf8' },
+  ).trim();
+  check(artTitle === 'Fixture Tone', `music-art.mp3 must have a title tag, got: ${artTitle}`);
+  const m4aAudio = probe(musicM4a, 'a', 'stream=codec_name,sample_rate,channels');
+  check(
+    m4aAudio.split(/\r?\n/).join(' ') === 'codec_name=aac sample_rate=48000 channels=2',
+    `music.m4a must be a stereo 48 kHz AAC, got: ${m4aAudio}`,
+  );
+
+  // Checked as the app reads it: Mediabunny must see the cover-art MP3 as sound, 2 s long.
+  const artInput = new Input({ source: new FilePathSource(musicArt), formats: ALL_FORMATS });
+  try {
+    const artTrack = await artInput.getPrimaryAudioTrack();
+    const artSeconds = artTrack ? await artTrack.computeDuration() : 0;
+    check(
+      Math.abs(artSeconds - 2) < 0.1,
+      `music-art.mp3 must have 2 s of sound, got: ${String(artSeconds)}`,
+    );
+  } finally {
+    artInput.dispose();
+  }
+
+  for (const file of [
+    landscape,
+    rotated,
+    bands,
+    card,
+    tone,
+    long,
+    vfr,
+    offset,
+    music,
+    musicArt,
+    musicM4a,
+  ]) {
     const { size } = statSync(file);
     const maxBytes = maxBytesFor[basename(file)] ?? defaultMaxBytes;
     check(

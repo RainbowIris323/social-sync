@@ -1,6 +1,7 @@
 import { DESKTOP_PLATFORMS } from '../platform/appInfo';
 import type { MediaAccess } from '../platform/storage';
 import { CANVAS, FPS } from '../project/layout';
+import { mixParts } from '../project/mix';
 import type { Project } from '../project/schema';
 import { EPSILON, totalDuration } from '../project/timeline';
 import {
@@ -9,7 +10,6 @@ import {
   EXPORT_VIDEO_BITRATE,
   type RunnablePlan,
 } from './capabilities';
-import { audioSteps, stepEndFrames } from './exportAudio';
 import {
   createCanvas,
   type ExportStage,
@@ -21,6 +21,7 @@ import {
 import { type HeldResources, openMedia, releaseHeld, soundRanges } from './exportMedia';
 import { writeSound } from './exportSound';
 import { writeVideo } from './exportVideo';
+import { createMixer } from './mixer';
 import { type PauseGate, whenResumedOrAborted } from './pauseGate';
 import { frameCount } from './timing';
 
@@ -112,8 +113,8 @@ function minutesAndSeconds(seconds: number): string {
 }
 
 /**
- * Checks whether a project can be exported on this device: every media that a clip or an overlay
- * uses must be available, and the video must be no longer than {@link exportLimitSeconds}.
+ * Checks whether a project can be exported on this device: every media that a clip, an overlay or
+ * a music item uses must be available, and the video must be no longer than {@link exportLimitSeconds}.
  *
  * @param project - The project.
  * @param available - The ids of the media files that can be read.
@@ -128,6 +129,7 @@ export function checkExportable(
   const used = new Set([
     ...project.segments.map((segment) => segment.mediaId),
     ...project.overlays.map((overlay) => overlay.mediaId),
+    ...project.music.map((item) => item.mediaId),
   ]);
   for (const mediaId of used) {
     if (!available.has(mediaId)) {
@@ -269,7 +271,8 @@ async function runExport(
   try {
     enter('opening inputs');
     const media = await openMedia(project, access, held.inputs, held.bitmaps);
-    const steps = audioSteps(project.segments, await soundRanges(media.sounds));
+    const parts = mixParts(project, await soundRanges(media.sounds));
+    const totalFrames = Math.round(durationSeconds * EXPORT_SAMPLE_RATE);
     throwIfCancelled();
 
     const canvas = createCanvas(CANVAS.width, CANVAS.height);
@@ -317,9 +320,13 @@ async function runExport(
       guard(
         () =>
           writeSound({
-            steps,
-            endFrames: stepEndFrames(steps, EXPORT_SAMPLE_RATE, durationSeconds),
-            tracks: media.sounds,
+            mixer: createMixer({
+              parts,
+              tracks: media.sounds,
+              settings: project.mix,
+              totalFrames,
+            }),
+            totalFrames,
             source: started.audio,
             checkpoint,
             onFraction: (fraction) => {
@@ -346,8 +353,9 @@ async function runExport(
 /**
  * Exports a project as a 1080×1920, 30 fps H.264/AAC MP4, held in memory. Every frame is
  * described by `buildScene` and painted by `drawScene`, as the preview paints it, from frames
- * decoded by Mediabunny; the sound is built clip by clip from each clip's own media. Media is read
- * by byte range or in chunks, never whole (images excepted).
+ * decoded by Mediabunny; the sound is the mix of the clips' own sound, the unmuted video overlays'
+ * and the music, from `mixParts` and `createMixer`. Media is read by byte range or in chunks,
+ * never whole (images excepted).
  *
  * @param request - The project, a way to read its media, and the platform.
  * @param options - Progress, cancellation and a pause gate.

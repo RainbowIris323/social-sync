@@ -48,7 +48,10 @@ export async function releaseHeld(held: HeldResources): Promise<void> {
 export interface OpenedMedia {
   /** The video track of each video, by media id. */
   videos: Map<string, InputVideoTrack>;
-  /** The decodable sound track of each video, by media id. */
+  /**
+   * The decodable sound track of every media a mix part can name (a clip's, an unmuted video
+   * overlay's or a music item's), by media id. A media without one is absent, and silent.
+   */
   sounds: Map<string, InputAudioTrack>;
   /** Each image, decoded, by media id. */
   images: Map<string, ImageBitmap>;
@@ -97,14 +100,41 @@ async function openVideo(
 }
 
 /**
- * Opens every media a clip or an overlay uses. Each input is added to `inputs`, and each image to
- * `bitmaps`, as soon as it exists, so the caller can release them whatever happens.
+ * Opens one sound file: finds its sound track, when this device can decode it. No video track is
+ * looked for, so a cover picture in the file is never mistaken for a video.
+ *
+ * @param media - The media entry.
+ * @param input - The opened input.
+ * @returns The sound track, or `null` when there is none this device can decode.
+ * @throws Error naming the file when it cannot be read.
+ */
+async function openSound(media: MediaEntry, input: Input): Promise<InputAudioTrack | null> {
+  let sound: InputAudioTrack | null;
+  try {
+    sound = await input.getPrimaryAudioTrack();
+  } catch (error) {
+    if (error instanceof UnsupportedInputFormatError) {
+      throw new Error(
+        `"${media.name}" is not in a format Social Sync can read. Use an MP3 or M4A file.`,
+        { cause: error },
+      );
+    }
+    throw failure(`Reading "${media.name}"`, error);
+  }
+  // Sound this device cannot decode is left out: the music is silent rather than the export failing.
+  return sound && (await sound.canDecode()) ? sound : null;
+}
+
+/**
+ * Opens every media a clip, an overlay or a music item uses. Each input is added to `inputs`, and
+ * each image to `bitmaps`, as soon as it exists, so the caller can release them whatever happens.
  *
  * @param project - The project.
  * @param access - A way to read each media file.
  * @param inputs - Receives each opened input.
  * @param bitmaps - Receives each decoded image.
- * @returns The opened media.
+ * @returns The opened media; `sounds` holds the decodable sound track of every media a mix part
+ *   can name: each clip's, each unmuted video overlay's and each music item's.
  */
 export async function openMedia(
   project: Project,
@@ -112,8 +142,13 @@ export async function openMedia(
   inputs: Input[],
   bitmaps: ImageBitmap[],
 ): Promise<OpenedMedia> {
-  const used = new Set([...project.segments, ...project.overlays].map((item) => item.mediaId));
-  const clipMedia = new Set(project.segments.map((segment) => segment.mediaId));
+  const used = new Set(
+    [...project.segments, ...project.overlays, ...project.music].map((item) => item.mediaId),
+  );
+  const sounding = new Set([
+    ...project.segments.map((segment) => segment.mediaId),
+    ...project.overlays.filter((overlay) => !overlay.muted).map((overlay) => overlay.mediaId),
+  ]);
   const opened: OpenedMedia = { videos: new Map(), sounds: new Map(), images: new Map() };
   for (const media of project.media.filter((m) => used.has(m.id))) {
     const file = access.get(media.id);
@@ -129,10 +164,17 @@ export async function openMedia(
     }
     const input = openMediaInput(file);
     inputs.push(input);
+    if (media.kind === 'audio') {
+      const sound = await openSound(media, input);
+      if (sound) {
+        opened.sounds.set(media.id, sound);
+      }
+      continue;
+    }
     const { video, sound } = await openVideo(media, input);
     opened.videos.set(media.id, video);
-    // Overlay sound is never mixed, so only clips' media need theirs.
-    if (sound && clipMedia.has(media.id)) {
+    // A muted overlay's sound is never mixed, so only media that can sound need theirs.
+    if (sound && sounding.has(media.id)) {
       opened.sounds.set(media.id, sound);
     }
   }

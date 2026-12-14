@@ -40,7 +40,7 @@ async function probeInput(input: ReturnType<typeof openBlobInput>): Promise<Medi
  * @param kind - What the file is.
  * @returns The refusal to show, or `null` when the file fits.
  */
-function wrongKind(accept: 'video' | 'image' | 'visual', kind: 'video' | 'image'): string | null {
+function wrongKind(accept: 'video' | 'image' | 'visual', kind: MediaProbe['kind']): string | null {
   if (accept === 'video' && kind === 'image') {
     return 'This is an image. Choose a video file.';
   }

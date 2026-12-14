@@ -73,7 +73,9 @@ npm run tauri android build -- --apk --debug
 
 Without `--split-per-abi`, Tauri builds one **universal** APK containing all
 four ABIs. It is a debug build, so Gradle signs it with the Android debug key
-and it installs without a release keystore. The job prints `aapt2 dump badging`
+and it installs without a release keystore. The job sets
+`CARGO_PROFILE_DEV_STRIP=debuginfo`: with the Rust debug info left in, the
+universal APK came to about 450 MB. The job prints `aapt2 dump badging`
 for the APK, fails unless the package name is `io.github.socialsync.editor`,
 and checks the signature with `apksigner verify`.
 
@@ -111,8 +113,15 @@ device platform (`lipo`, `vtool`), and whose `Info.plist` has
 `CFBundleIdentifier` `io.github.socialsync.editor` and the usage strings below
 (`PlistBuddy`).
 
-**Status:** this route is the first attempt and has not yet been confirmed by a
-CI run. This section will be updated with what worked.
+This route works. It was proven on the `macos-26` runner (Xcode 26.6, iOS SDK
+26.5, Tauri CLI 2.13.1) in December 2026. The build takes about five minutes.
+`tauri ios init` and `tauri ios build` only warn that no code signing
+certificate or development team is set. The CLI writes
+`src-tauri/gen/apple/build/arm64/Social Sync.ipa`. It holds an unsigned
+`Payload/Social Sync.app` whose main executable is a thin arm64 binary for the
+iOS platform (minimum iOS 15.0), and the usage strings below are present in its
+`Info.plist`. Running it on a real device through SideStore is checked
+separately, in the milestone's device proof.
 
 ### iOS usage strings
 

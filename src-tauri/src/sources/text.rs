@@ -90,17 +90,27 @@ fn entity(text: &str) -> Option<(char, usize)> {
 
 /// Whether a character is one [`plain_text`] drops: a control character that is not white space,
 /// a bidirectional mark, embedding, override or isolate (U+061C, U+200E, U+200F, U+202A to
-/// U+202E, U+2066 to U+2069), or a zero-width character (U+200B to U+200D, U+2060, U+FEFF).
+/// U+202E, U+2066 to U+2069), a zero-width or invisible formatting character (U+00AD, U+180E,
+/// U+200B to U+200D, U+2060 to U+2064, U+206A to U+206F, U+FEFF, U+FFF9 to U+FFFB), a Hangul
+/// filler (U+115F, U+1160, U+3164, U+FFA0), or a tag character (U+E0000 to U+E007F).
 pub(crate) fn is_hidden(c: char) -> bool {
     (c.is_control() && !c.is_whitespace())
         || matches!(
             c,
-            '\u{061c}'
+            '\u{00ad}'
+                | '\u{061c}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{180e}'
                 | '\u{200b}'..='\u{200f}'
                 | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'
-                | '\u{2066}'..='\u{2069}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206f}'
+                | '\u{3164}'
                 | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{e0000}'..='\u{e007f}'
         )
 }
 
@@ -222,6 +232,58 @@ mod tests {
         assert_eq!(plain_text("&#+5;&#-5;&#x+41;"), "&#+5;&#-5;&#x+41;");
         // Control characters that are white space still separate words.
         assert_eq!(plain_text("a\tb\r\nc\u{85}d"), "a b c d");
+    }
+
+    #[test]
+    fn is_hidden_knows_every_invisible_character() {
+        for c in [
+            '\u{0}',
+            '\u{7}',
+            '\u{9f}',
+            '\u{ad}',
+            '\u{61c}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{180e}',
+            '\u{200b}',
+            '\u{200f}',
+            '\u{202a}',
+            '\u{202e}',
+            '\u{2060}',
+            '\u{2061}',
+            '\u{2064}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{206a}',
+            '\u{206f}',
+            '\u{3164}',
+            '\u{feff}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{fffb}',
+            '\u{e0000}',
+            '\u{e0001}',
+            '\u{e007f}',
+        ] {
+            assert!(is_hidden(c), "U+{:04X}", u32::from(c));
+        }
+        for c in [
+            'a',
+            'é',
+            ' ',
+            '\t',
+            '\u{a0}',
+            '\u{3163}',
+            '\u{ffa1}',
+            '\u{fffc}',
+            '\u{e0080}',
+        ] {
+            assert!(!is_hidden(c), "U+{:04X}", u32::from(c));
+        }
+        assert_eq!(
+            plain_text("Ann\u{ad} Ex\u{e0041}ample\u{3164}"),
+            "Ann Example"
+        );
     }
 
     #[test]

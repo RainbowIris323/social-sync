@@ -1,7 +1,7 @@
 //! Reading the services' JSON answers so that one odd record, or one odd field, never costs the
 //! page.
 
-use super::Source;
+use super::{MAX_LINK_CHARS, Source};
 use crate::storage::{ErrorCode, Result, StorageError};
 use reqwest::Url;
 use serde::de::DeserializeOwned;
@@ -51,8 +51,30 @@ pub fn present(text: Option<String>) -> Option<String> {
 }
 
 /// A link from a record that is there and is an `http` or `https` link, as the URL parser writes
-/// it back out (so characters that do not belong in a link are percent-encoded).
+/// it back out (so characters that do not belong in a link are percent-encoded), and is at most
+/// [`MAX_LINK_CHARS`] long as written out.
 pub fn web_link(text: Option<String>) -> Option<String> {
     let url = Url::parse(&present(text)?).ok()?;
-    matches!(url.scheme(), "http" | "https").then(|| url.into())
+    let web = matches!(url.scheme(), "http" | "https");
+    let link: String = url.into();
+    (web && link.len() <= MAX_LINK_CHARS).then_some(link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn web_link_keeps_web_links_of_at_most_2048_characters() {
+        let at = |len: usize| format!("https://example.org/{}", "a".repeat(len - 20));
+        assert_eq!(MAX_LINK_CHARS, 2048);
+        assert_eq!(web_link(Some(at(2048))), Some(at(2048)));
+        assert_eq!(web_link(Some(at(2049))), None);
+        // Measured as written out, after characters are percent-encoded.
+        let spaced = format!("https://example.org/{}x", " ".repeat(700));
+        assert!(spaced.len() < 2048);
+        assert_eq!(web_link(Some(spaced)), None);
+        assert_eq!(web_link(Some("ftp://example.org/a".to_string())), None);
+        assert_eq!(web_link(None), None);
+    }
 }

@@ -5,7 +5,10 @@
 
 use super::json::{lenient, present, read_answer, records, web_link};
 use super::text::{attribution_line, credit_line, openverse_licence, plain_text, shorten};
-use super::{FetchFrom, ImageResult, MAX_CREATOR_CHARS, MAX_TITLE_CHARS, PAGE_SIZE, Source};
+use super::{
+    FetchFrom, ImageResult, MAX_CREATOR_CHARS, MAX_LICENCE_CODE_CHARS, MAX_RECORDS,
+    MAX_TITLE_CHARS, PAGE_SIZE, Source,
+};
 use crate::storage::Result;
 use reqwest::Url;
 use serde::Deserialize;
@@ -13,6 +16,10 @@ use serde_json::Value;
 
 /// The licences asked for: ones that allow commercial use and changes.
 const LICENCE_TYPES: &str = "commercial,modification";
+
+/// The licence codes a record may carry to be kept: the ones that allow commercial use and
+/// changes, which is what the search asks for. The answer is checked, not trusted.
+const ALLOWED_LICENCES: [&str; 4] = ["by", "by-sa", "cc0", "pdm"];
 
 /// The search request for one page: `<base>/v1/images/` with the query, the licence filter, the
 /// page size, the page and `mature=false`.
@@ -75,11 +82,13 @@ struct Record {
 
 impl Record {
     /// The result this record shows, or `None` when it is left out: a Commons file, a mature
-    /// one, or one without an id, a file link, a thumbnail or a landing page that is a web link.
+    /// one, one whose licence code is not one of [`ALLOWED_LICENCES`], or one without an id, a
+    /// file link, a thumbnail or a landing page that is a web link.
     ///
     /// The title and creator are made plain and cut to [`MAX_TITLE_CHARS`] and
-    /// [`MAX_CREATOR_CHARS`]. The licence is named only from a code of `[a-z0-9-]` and a version
-    /// of digits and dots, and its link is kept only when it is a web link.
+    /// [`MAX_CREATOR_CHARS`]. The licence's version is named only when it is digits and dots of at
+    /// most [`MAX_LICENCE_CODE_CHARS`] characters; a longer one makes the licence `See source`. A
+    /// link is kept only when it is a web link of at most [`super::MAX_LINK_CHARS`] characters.
     fn into_result(self) -> Option<ImageResult> {
         let from_commons = self
             .source
@@ -88,6 +97,9 @@ impl Record {
         if from_commons || self.mature == Some(true) {
             return None;
         }
+        // Any code over the length cap is also not on the list.
+        let code =
+            present(self.license).filter(|code| ALLOWED_LICENCES.contains(&code.as_str()))?;
         let id = present(self.id)?;
         let url = present(self.url)?;
         let thumbnail_url = present(self.thumbnail)?;
@@ -98,15 +110,16 @@ impl Record {
         );
         let creator = present(self.creator.map(|creator| plain_text(&creator)))
             .map(|creator| shorten(&creator, MAX_CREATOR_CHARS));
-        let code = present(self.license).filter(|code| {
-            code.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        });
-        let version = present(self.license_version)
-            .filter(|version| version.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
-        let licence = match code {
-            Some(code) => openverse_licence(&code, version.as_deref()),
-            None => "See source".to_string(),
+        let version = present(self.license_version);
+        let licence = match version {
+            Some(version) if version.chars().count() > MAX_LICENCE_CODE_CHARS => {
+                "See source".to_string()
+            }
+            version => {
+                let version = version
+                    .filter(|version| version.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+                openverse_licence(&code, version.as_deref())
+            }
         };
         let licence_url = web_link(self.license_url);
         Some(ImageResult {
@@ -133,12 +146,13 @@ impl Record {
 }
 
 /// Reads a search answer into its results and whether there is another page (`page` below
-/// `page_count`). A record that cannot be used is left out; an answer that is not the JSON
-/// expected is a `network` error.
+/// `page_count`). Only the first [`MAX_RECORDS`] records are read. A record that cannot be used
+/// is left out; an answer that is not the JSON expected is a `network` error.
 pub fn parse_search(bytes: &[u8]) -> Result<(Vec<ImageResult>, bool)> {
-    let answer: Answer = read_answer(bytes, Source::Openverse)?;
+    let mut answer: Answer = read_answer(bytes, Source::Openverse)?;
     let more =
         matches!((answer.page, answer.page_count), (Some(page), Some(count)) if page < count);
+    answer.results.truncate(MAX_RECORDS);
     let results = records::<Record>(answer.results)
         .filter_map(Record::into_result)
         .collect();
@@ -285,24 +299,89 @@ mod tests {
         }
     }
 
+    /// The licence named for a record with a licence code and version, or `None` when the record
+    /// is left out.
+    fn licence(code: &str, version: &str) -> Option<String> {
+        let answer = record("\"creator\": \"c\"")
+            .replace(r#""license": "by""#, &format!(r#""license": "{code}""#))
+            .replace(
+                r#""license_version": "4.0""#,
+                &format!(r#""license_version": "{version}""#),
+            );
+        parse_search(answer.as_bytes())
+            .unwrap()
+            .0
+            .into_iter()
+            .next()
+            .map(|result| result.licence)
+    }
+
     #[test]
-    fn openverse_names_only_plain_licence_codes_and_versions() {
-        let licence = |code: &str, version: &str| {
-            let answer = record("\"creator\": \"c\"")
-                .replace(r#""license": "by""#, &format!(r#""license": "{code}""#))
-                .replace(
-                    r#""license_version": "4.0""#,
-                    &format!(r#""license_version": "{version}""#),
-                );
-            parse_search(answer.as_bytes()).unwrap().0[0]
-                .licence
-                .clone()
+    fn openverse_names_only_plain_licence_versions() {
+        assert_eq!(licence("by-sa", "3.0").as_deref(), Some("CC BY-SA 3.0"));
+        assert_eq!(licence("by", "3.0<i>").as_deref(), Some("CC BY"));
+        assert_eq!(licence("by", "v3").as_deref(), Some("CC BY"));
+        // A version of twenty characters is named; a longer one is not believed.
+        let twenty = "1.".repeat(10);
+        assert_eq!(licence("by", &twenty), Some(format!("CC BY {twenty}")));
+        let longer = format!("{twenty}1");
+        assert_eq!(licence("by", &longer).as_deref(), Some("See source"));
+    }
+
+    #[test]
+    fn openverse_keeps_only_licences_for_commercial_use_and_changes() {
+        assert_eq!(licence("by", "4.0").as_deref(), Some("CC BY 4.0"));
+        assert_eq!(licence("by-sa", "4.0").as_deref(), Some("CC BY-SA 4.0"));
+        assert_eq!(licence("cc0", "1.0").as_deref(), Some("CC0 1.0"));
+        assert_eq!(licence("pdm", "1.0").as_deref(), Some("Public domain"));
+        // Any other code is left out, as a mature record is, however it is written.
+        for code in [
+            "by-nc",
+            "by-nd",
+            "by-nc-sa",
+            "sampling+",
+            "BY",
+            "by<b>",
+            "",
+            &"by".repeat(11),
+        ] {
+            assert_eq!(licence(code, "4.0"), None, "{code}");
+        }
+        let without = record("\"creator\": \"c\"").replace(r#""license": "by","#, "");
+        assert!(parse_search(without.as_bytes()).unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn openverse_reads_at_most_forty_records_of_an_answer() {
+        let one = |n: usize| {
+            format!(
+                r#"{{"id": "r{n}", "url": "https://example.org/r.jpg", "license": "by",
+                    "thumbnail": "https://api.openverse.org/v1/images/r{n}/thumb/",
+                    "foreign_landing_url": "https://example.org/r"}}"#
+            )
         };
-        assert_eq!(licence("by-sa", "3.0"), "CC BY-SA 3.0");
-        assert_eq!(licence("by<b>", "3.0"), "See source");
-        assert_eq!(licence("BY", "3.0"), "See source");
-        assert_eq!(licence("by", "3.0<i>"), "CC BY");
-        assert_eq!(licence("by", "v3"), "CC BY");
+        let all: Vec<_> = (0..50).map(one).collect();
+        let answer = format!(r#"{{"results": [{}]}}"#, all.join(","));
+        let (results, _) = parse_search(answer.as_bytes()).unwrap();
+        assert_eq!(MAX_RECORDS, 40);
+        assert_eq!(results.len(), 40);
+        assert_eq!(results[39].id, "r39");
+    }
+
+    #[test]
+    fn openverse_leaves_out_an_overlong_link() {
+        let long = format!("https://example.org/{}", "a".repeat(2029));
+        assert_eq!(long.len(), 2049);
+        // A landing page that long leaves the record out.
+        let answer =
+            record("\"creator\": \"c\"").replace("https://example.org/r\"", &format!("{long}\""));
+        assert!(parse_search(answer.as_bytes()).unwrap().0.is_empty());
+        // A licence link that long is left out of the attribution.
+        let result = parse_one(&format!(r#""license_url": "{long}""#)).unwrap();
+        assert_eq!(
+            result.attribution,
+            "\"T\". Licence: CC BY 4.0. Source: https://example.org/r"
+        );
     }
 
     #[test]

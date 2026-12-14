@@ -108,13 +108,16 @@ pub struct NetConfig {
     pub automation_origin: Option<Url>,
     /// How long a connection may take to open.
     pub connect_timeout: Duration,
-    /// How long a site may send nothing, while answering or in the middle of a body.
+    /// How long a site may send nothing. It bounds the whole wait for the answer's headers (the
+    /// request's `send()`, from connecting to the status line, redirects included) as well as each
+    /// gap between two pieces of the body; it is not a limit on the whole download.
     pub stall_timeout: Duration,
 }
 
 impl NetConfig {
     /// Creates the configuration from the value of [`AUTOMATION_ORIGIN_VAR`], if set, with a
-    /// connect time-out of 10 seconds and a stall time-out of 30 seconds. A value that is not a
+    /// connect time-out of 10 seconds and a stall time-out of 30 seconds (which also covers the
+    /// whole wait for the answer's headers; see [`Self::stall_timeout`]). A value that is not a
     /// loopback origin is ignored.
     pub fn new(automation_origin: Option<&str>) -> Self {
         Self {
@@ -158,7 +161,7 @@ impl NetConfig {
     /// Checks one redirect of a client pinned to `hosts`: the link must be `https` on the default
     /// port, with no user name or password, on one of `hosts`, or be on the automation origin, and
     /// must pass [`Self::check_url`]. Any other link is refused as not a link the app can read.
-    fn check_pinned(&self, url: &Url, hosts: &[&str]) -> Result<()> {
+    pub(crate) fn check_pinned(&self, url: &Url, hosts: &[&str]) -> Result<()> {
         let on_hosts = url.scheme() == "https"
             && url.port().is_none()
             && url.username().is_empty()

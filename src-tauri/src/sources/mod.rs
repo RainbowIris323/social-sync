@@ -37,6 +37,20 @@ pub const MAX_TITLE_CHARS: usize = 300;
 /// The most characters of a creator's name kept; a longer one is cut with `…`.
 pub const MAX_CREATOR_CHARS: usize = 300;
 
+/// The most characters of a licence's name kept; a longer Commons one is cut with `…`.
+pub const MAX_LICENCE_CHARS: usize = 80;
+
+/// The most characters of an Openverse licence code or version believed; a longer one makes the
+/// licence `See source`.
+pub const MAX_LICENCE_CODE_CHARS: usize = 20;
+
+/// The most characters of a link kept from a record, as written out; a longer one counts as
+/// missing.
+pub const MAX_LINK_CHARS: usize = 2048;
+
+/// The most records read from one service's answer; any after them are left out.
+pub const MAX_RECORDS: usize = PAGE_SIZE as usize * 2;
+
 /// The width, in pixels, of the Commons rendering fetched when a result is picked.
 pub const COMMONS_PICK_WIDTH: u32 = 1920;
 
@@ -135,18 +149,18 @@ const COMMONS_API: &str = "https://commons.wikimedia.org/w/api.php";
 /// The host of Openverse's API and thumbnails.
 const OPENVERSE_HOST: &str = "api.openverse.org";
 
+/// The host of the Commons site and its API.
+const COMMONS_HOST: &str = "commons.wikimedia.org";
+
 /// The hosts of Wikimedia's files and thumbnails.
 const WIKIMEDIA_FILE_HOSTS: [&str; 2] = ["upload.wikimedia.org", "thumb.wikimedia.org"];
 
 /// The hosts Openverse's client follows a redirect to.
 const OPENVERSE_HOSTS: &[&str] = &[OPENVERSE_HOST];
 
-/// The hosts Wikimedia's client follows a redirect to.
-const WIKIMEDIA_HOSTS: &[&str] = &[
-    "commons.wikimedia.org",
-    "upload.wikimedia.org",
-    "thumb.wikimedia.org",
-];
+/// The hosts Wikimedia's client follows a redirect to: the Commons site, whose `Special:FilePath`
+/// links redirect to a file, and the file hosts.
+const WIKIMEDIA_HOSTS: &[&str] = &[COMMONS_HOST, "upload.wikimedia.org", "thumb.wikimedia.org"];
 
 /// The longest Commons page title asked for, in characters.
 const MAX_FILE_TITLE_CHARS: usize = 255;
@@ -185,6 +199,15 @@ pub fn is_wikimedia_file(url: &Url) -> bool {
         && url
             .host_str()
             .is_some_and(|host| WIKIMEDIA_FILE_HOSTS.contains(&host))
+}
+
+/// Whether a link the person gave, or an Openverse file's link, is fetched with Wikimedia's client
+/// and within its limits: a link on `commons.wikimedia.org` (such as a `Special:FilePath` link,
+/// which redirects to `upload.wikimedia.org`) or one for which [`is_wikimedia_file`] holds, over
+/// plain `https` on the default port. Unlike [`is_wikimedia_file`], which judges thumbnails and
+/// the file a Commons pick is given, this takes the Commons site itself.
+pub fn is_wikimedia_link(url: &Url) -> bool {
+    is_wikimedia_file(url) || (is_plain_https(url) && url.host_str() == Some(COMMONS_HOST))
 }
 
 /// Whether a link is an Openverse thumbnail, `/v1/images/<id>/thumb/` with an id of letters,
@@ -328,7 +351,7 @@ impl Sources {
     }
 
     /// Downloads a file on Wikimedia's hosts into `sink`, taking what `accept` allows: the link
-    /// [`Self::commons_file_url`] gave, or any link for which [`is_wikimedia_file`] holds. It is
+    /// [`Self::commons_file_url`] gave, or any link for which [`is_wikimedia_link`] holds. It is
     /// fetched with Wikimedia's client and within Wikimedia's limits: one of its slots is held for
     /// the whole download, and a busy answer leaves Wikimedia alone for the wait it asked for.
     pub async fn download_wikimedia(
@@ -417,10 +440,11 @@ fn combine(openverse: Result<Found>, commons: Result<Found>) -> Result<SearchPag
     })
 }
 
-/// The sentence shown when a service could not answer a search.
+/// The sentence shown when a service could not answer a search. A busy service's is the one its
+/// gate gave, which names it and says when to try again.
 fn problem(source: Source, error: &StorageError) -> String {
     if error.code == ErrorCode::Busy {
-        return format!("{} is busy. Try again in a minute.", source.name());
+        return error.message.clone();
     }
     let other = match source {
         Source::Openverse => Source::Commons,
@@ -622,8 +646,9 @@ mod tests {
         let clock = hand_clock(&mut sources);
         let busy = ["Openverse is busy. Try again in a minute."];
 
+        // Two minutes is more than a minute or so.
         let page = sources.search("lake", 1).await.unwrap();
-        assert_eq!(page.problems, busy);
+        assert_eq!(page.problems, ["Openverse is busy. Try again later."]);
         assert_eq!(page.results.len(), 5);
         assert_eq!(server.requests_to(OPENVERSE_PATH), 1);
 
@@ -711,6 +736,54 @@ mod tests {
         assert!(belongs(
             "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/x.jpg/330px-x.jpg"
         ));
+    }
+
+    #[test]
+    fn a_commons_link_goes_through_wikimedia_and_is_followed_to_its_file_hosts_only() {
+        let parsed = |url: &str| Url::parse(url).unwrap();
+        let special = parsed("https://commons.wikimedia.org/wiki/Special:FilePath/Lake.jpg");
+        assert!(is_wikimedia_link(&special));
+        // A thumbnail or a Commons pick's file must still be on a file host.
+        assert!(!is_wikimedia_file(&special));
+        for url in [
+            "https://upload.wikimedia.org/a.jpg",
+            "https://thumb.wikimedia.org/a.jpg",
+        ] {
+            assert!(is_wikimedia_link(&parsed(url)), "{url}");
+            assert!(is_wikimedia_file(&parsed(url)), "{url}");
+        }
+        for url in [
+            "https://commons.wikimedia.org.example.com/wiki/Special:FilePath/Lake.jpg",
+            "https://commons.wikimedia.org:8443/a.jpg",
+            "http://commons.wikimedia.org/a.jpg",
+            "https://user@commons.wikimedia.org/a.jpg",
+            "https://en.wikipedia.org/wiki/Special:FilePath/Lake.jpg",
+        ] {
+            assert!(!is_wikimedia_link(&parsed(url)), "{url}");
+        }
+
+        // Wikimedia's client follows the redirect from commons.wikimedia.org to its file hosts,
+        // and to nothing else.
+        assert_eq!(
+            WIKIMEDIA_HOSTS,
+            [
+                "commons.wikimedia.org",
+                "upload.wikimedia.org",
+                "thumb.wikimedia.org"
+            ]
+        );
+        let config = NetConfig::new(None);
+        let hop = |url: &str| config.check_pinned(&parsed(url), WIKIMEDIA_HOSTS);
+        assert!(hop("https://upload.wikimedia.org/wikipedia/commons/a/a5/Lake.jpg").is_ok());
+        for url in [
+            "https://example.com/Lake.jpg",
+            "https://upload.wikimedia.org.example.com/Lake.jpg",
+            "https://api.openverse.org/v1/images/",
+            "https://en.wikipedia.org/wiki/Lake.jpg",
+            "http://upload.wikimedia.org/Lake.jpg",
+        ] {
+            assert_refused(&hop(url).unwrap_err(), NOT_A_LINK);
+        }
     }
 
     #[tokio::test]
@@ -844,7 +917,7 @@ mod tests {
             serde_json::json!({"kind": "openverse", "url": "https://live.staticflickr.com/4459/37504444722_f8220066f5_b.jpg"})
         );
         // A creator that is not known is null.
-        let ragged = br#"{"results": [{"id": "a", "url": "https://e.org/a.jpg", "thumbnail": "https://e.org/t", "foreign_landing_url": "https://e.org/a"}]}"#;
+        let ragged = br#"{"results": [{"id": "a", "license": "cc0", "url": "https://e.org/a.jpg", "thumbnail": "https://e.org/t", "foreign_landing_url": "https://e.org/a"}]}"#;
         let (results, _) = openverse::parse_search(ragged).unwrap();
         assert_eq!(
             serde_json::to_value(&results[0]).unwrap()["creator"],

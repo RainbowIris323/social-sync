@@ -10,7 +10,8 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// Whether an address is on the public internet: not loopback, private, link-local, shared,
-/// multicast, broadcast, documentation or otherwise reserved.
+/// multicast, broadcast, documentation, the old 6to4 relay range (`192.88.99.0/24`) or otherwise
+/// reserved.
 ///
 /// An IPv4 address written as IPv6 (`::ffff:a.b.c.d`, the NAT64 prefix or 6to4) is judged as the
 /// IPv4 address it carries.
@@ -33,6 +34,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || (a == 169 && b == 254)
         || (a == 172 && (16..32).contains(&b))
         || (a == 192 && b == 0 && (c == 0 || c == 2)) // protocol assignments, documentation
+        || (a == 192 && b == 88 && c == 99) // the old 6to4 relay anycast range
         || (a == 192 && b == 168)
         || (a == 198 && (b == 18 || b == 19)) // benchmarking
         || (a == 198 && b == 51 && c == 100) // documentation
@@ -67,6 +69,14 @@ pub(super) async fn resolve_public(host: &str) -> Result<Vec<SocketAddr>> {
         .await
         .map_err(|_| unreachable())?
         .collect();
+    only_public(addresses)
+}
+
+/// Judges a resolver's answer as a whole: it is kept only when every address in it is public. One
+/// address that is not public refuses the whole answer with the private-address refusal, so a
+/// name cannot slip a private address in among public ones; an answer with no address is a site
+/// that cannot be reached.
+fn only_public(addresses: Vec<SocketAddr>) -> Result<Vec<SocketAddr>> {
     if addresses.is_empty() {
         return Err(unreachable());
     }
@@ -94,6 +104,7 @@ impl Resolve for PublicResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::ErrorCode;
 
     #[test]
     fn is_public_refuses_private_loopback_and_link_local() {
@@ -115,11 +126,47 @@ mod tests {
             "::ffff:127.0.0.1",
             "::ffff:192.168.1.1",
             "ff02::1",
+            // The old 6to4 relay range.
+            "192.88.99.1",
+            "192.88.99.255",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["93.184.216.34", "8.8.8.8", "172.32.0.1", "2606:4700::1111"] {
+        for ip in [
+            "93.184.216.34",
+            "8.8.8.8",
+            "172.32.0.1",
+            "2606:4700::1111",
+            "192.88.98.1",
+            "192.88.100.1",
+        ] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
+    }
+
+    #[test]
+    fn a_resolver_answer_is_kept_only_when_every_address_is_public() {
+        let address = |text: &str| SocketAddr::new(text.parse().unwrap(), 0);
+        let public = vec![address("93.184.216.34"), address("2606:4700::1111")];
+        assert_eq!(only_public(public.clone()).unwrap(), public);
+        // One private address among public ones refuses the whole answer.
+        let mixed = vec![
+            address("93.184.216.34"),
+            address("10.0.0.1"),
+            address("8.8.8.8"),
+        ];
+        let error = only_public(mixed).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Refused);
+        assert_eq!(
+            error.message,
+            "This link points to a private network address, which the app does not fetch."
+        );
+        // An answer with no address is refused as a site that cannot be reached.
+        let error = only_public(Vec::new()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Network);
+        assert_eq!(
+            error.message,
+            "The site could not be reached. Check the link and your connection."
+        );
     }
 }

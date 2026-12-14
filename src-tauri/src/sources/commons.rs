@@ -8,7 +8,7 @@ use super::json::{lenient, present, read_answer, records, unreadable, web_link};
 use super::text::{attribution_line, credit_line, plain_text, shorten};
 use super::{
     COMMONS_PICK_WIDTH, COMMONS_THUMB_WIDTH, FetchFrom, ImageResult, MAX_CREATOR_CHARS,
-    MAX_TITLE_CHARS, PAGE_SIZE, Source,
+    MAX_LICENCE_CHARS, MAX_RECORDS, MAX_TITLE_CHARS, PAGE_SIZE, Source,
 };
 use crate::storage::Result;
 use reqwest::Url;
@@ -166,8 +166,9 @@ impl Page {
     /// The result this page shows, or `None` when it is left out: no title, no `imageinfo`, a file
     /// type that is not a picture, no thumbnail, or no description page that is a web link.
     ///
-    /// Every metadata field is made plain; the title and creator are cut to [`MAX_TITLE_CHARS`]
-    /// and [`MAX_CREATOR_CHARS`], and the licence link is kept only when it is a web link.
+    /// Every metadata field is made plain; the title, creator and licence name are cut to
+    /// [`MAX_TITLE_CHARS`], [`MAX_CREATOR_CHARS`] and [`MAX_LICENCE_CHARS`], and the licence link
+    /// is kept only when it is a web link of at most [`super::MAX_LINK_CHARS`] characters.
     fn into_result(self) -> Option<ImageResult> {
         let page_title = present(self.title)?;
         let info = records::<ImageInfo>(self.imageinfo?).next()?;
@@ -184,7 +185,10 @@ impl Page {
         let title = text(metadata.object_name).unwrap_or_else(|| title_from_page(&page_title));
         let title = shorten(&title, MAX_TITLE_CHARS);
         let creator = text(metadata.artist).map(|creator| shorten(&creator, MAX_CREATOR_CHARS));
-        let licence = text(metadata.licence).unwrap_or_else(|| "See source".to_string());
+        let licence = text(metadata.licence).map_or_else(
+            || "See source".to_string(),
+            |licence| shorten(&licence, MAX_LICENCE_CHARS),
+        );
         let licence_url = web_link(text(metadata.licence_url));
         Some(ImageResult {
             source: Source::Commons,
@@ -210,8 +214,9 @@ impl Page {
 }
 
 /// Reads a search answer into its results, in the search's own order (each page's `index`), and
-/// whether there is another page (`continue.gsroffset`). A page that cannot be used is left out;
-/// an answer that is not the JSON expected, or an API error, is a `network` error.
+/// whether there is another page (`continue.gsroffset`). Only the first [`MAX_RECORDS`] pages
+/// listed are read. A page that cannot be used is left out; an answer that is not the JSON
+/// expected, or an API error, is a `network` error.
 pub fn parse_search(bytes: &[u8]) -> Result<(Vec<ImageResult>, bool)> {
     let answer: Answer = read_answer(bytes, Source::Commons)?;
     if answer.error.is_some() {
@@ -220,10 +225,11 @@ pub fn parse_search(bytes: &[u8]) -> Result<(Vec<ImageResult>, bool)> {
     let more = answer
         .next
         .is_some_and(|next| next.gsroffset.is_some_and(|offset| !offset.is_null()));
-    let pages = answer
+    let mut pages = answer
         .query
         .and_then(|query| query.pages)
         .unwrap_or_default();
+    pages.truncate(MAX_RECORDS);
     let mut pages: Vec<Page> = records(pages).collect();
     // A stable sort, so pages without an index keep their order, after the others.
     pages.sort_by_key(|page| page.index.unwrap_or(i64::MAX));
@@ -414,6 +420,60 @@ mod tests {
                 "\"{cut_title}\" by {cut_creator}. Licence: See source. Source: https://commons.wikimedia.org/wiki/File:A.jpg"
             )
         );
+    }
+
+    #[test]
+    fn commons_cuts_a_long_licence_name() {
+        let eighty = "L".repeat(80);
+        let results = page(
+            "File:A.jpg",
+            LANDING,
+            &format!(r#""LicenseShortName": {{"value": "{eighty}"}}"#),
+        );
+        assert_eq!(results[0].licence, eighty);
+        let results = page(
+            "File:A.jpg",
+            LANDING,
+            &format!(r#""LicenseShortName": {{"value": "{}"}}"#, "L".repeat(81)),
+        );
+        assert_eq!(MAX_LICENCE_CHARS, 80);
+        assert_eq!(results[0].licence, format!("{eighty}…"));
+        assert_eq!(results[0].credit, format!("Wikimedia Commons · {eighty}…"));
+    }
+
+    #[test]
+    fn commons_leaves_out_an_overlong_link() {
+        let long = format!("https://commons.wikimedia.org/{}", "a".repeat(2019));
+        assert_eq!(long.len(), 2049);
+        let landing = format!(r#""descriptionurl": "{long}","#);
+        assert!(page("File:A.jpg", &landing, "").is_empty());
+        let results = page(
+            "File:A.jpg",
+            LANDING,
+            &format!(
+                r#""LicenseShortName": {{"value": "CC BY 4.0"}}, "LicenseUrl": {{"value": "{long}"}}"#
+            ),
+        );
+        assert_eq!(
+            results[0].attribution,
+            "\"A\". Licence: CC BY 4.0. Source: https://commons.wikimedia.org/wiki/File:A.jpg"
+        );
+    }
+
+    #[test]
+    fn commons_reads_at_most_forty_records_of_an_answer() {
+        let one = |n: usize| {
+            format!(
+                r#"{{"title": "File:R{n}.jpg", "index": {n}, "imageinfo": [{{"mime": "image/jpeg",
+                    "thumburl": "https://thumb.wikimedia.org/t.jpg",
+                    "descriptionurl": "https://commons.wikimedia.org/wiki/File:R.jpg"}}]}}"#
+            )
+        };
+        let all: Vec<_> = (0..50).map(one).collect();
+        let answer = format!(r#"{{"query": {{"pages": [{}]}}}}"#, all.join(","));
+        let (results, _) = parse_search(answer.as_bytes()).unwrap();
+        assert_eq!(results.len(), 40);
+        assert_eq!(results[39].id, "File:R39.jpg");
     }
 
     #[test]

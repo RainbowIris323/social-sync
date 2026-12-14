@@ -9,7 +9,7 @@
 use crate::net::download::{Accept, Cancel, Limits, Sink, download};
 use crate::net::sniff::FileKind;
 use crate::net::{FETCH_USER_AGENT, NetConfig};
-use crate::sources::{FetchFrom, Sources, is_hidden, is_wikimedia_file};
+use crate::sources::{FetchFrom, Sources, is_hidden, is_wikimedia_link};
 use crate::storage::media::{self, FinishedImport};
 use crate::storage::{ErrorCode, Result, StorageError, validate_id};
 use reqwest::Url;
@@ -21,6 +21,9 @@ use std::time::{Duration, Instant};
 
 /// The longest name kept from a link, in characters; a longer one becomes `fetched.<ext>`.
 pub const MAX_NAME_CHARS: usize = 120;
+
+/// How many bytes a fetch holds before it appends them to the partial file (1 MiB).
+pub const APPEND_BYTES: usize = 1_048_576;
 
 /// The shortest time between two progress reports.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -128,16 +131,23 @@ impl Drop for Running<'_> {
     }
 }
 
-/// Writes a download into a project's media folder as a partial copy. A copy that was begun and
-/// not finished is removed when this is dropped: after a failure, a cancel, or a fetch that was
-/// itself dropped.
+/// Writes a download into a project's media folder as a partial copy. The bytes are held until at
+/// least [`APPEND_BYTES`] have arrived, then appended in one go, and the rest is appended when the
+/// copy is finished: each append locks, opens and closes the file, which a network chunk of a few
+/// kilobytes does not merit. A copy that was begun and not finished is removed when this is
+/// dropped, with whatever it held: after a failure, a cancel, or a fetch that was itself dropped.
 struct MediaSink<'a> {
     root: &'a Path,
     project_id: &'a str,
     media_id: &'a str,
     begun: bool,
     finished: bool,
+    /// The bytes appended to the partial file so far.
     written: u64,
+    /// The bytes received and not yet appended.
+    buffer: Vec<u8>,
+    /// How many appends were made, for the tests.
+    appends: usize,
 }
 
 impl<'a> MediaSink<'a> {
@@ -149,11 +159,31 @@ impl<'a> MediaSink<'a> {
             begun: false,
             finished: false,
             written: 0,
+            buffer: Vec::new(),
+            appends: 0,
         }
     }
 
-    /// Renames the partial copy to `<mediaId>.<ext>`.
+    /// Appends the bytes held, if any, to the partial copy.
+    fn flush(&mut self) -> Result<()> {
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        self.written = media::import_append(
+            self.root,
+            self.project_id,
+            self.media_id,
+            self.written,
+            &self.buffer,
+        )?;
+        self.appends += 1;
+        self.buffer.clear();
+        Ok(())
+    }
+
+    /// Appends the bytes still held and renames the partial copy to `<mediaId>.<ext>`.
     fn finish(&mut self) -> Result<FinishedImport> {
+        self.flush()?;
         let finished = media::import_finish(self.root, self.project_id, self.media_id)?;
         self.finished = true;
         Ok(finished)
@@ -169,13 +199,10 @@ impl Sink for MediaSink<'_> {
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        self.written = media::import_append(
-            self.root,
-            self.project_id,
-            self.media_id,
-            self.written,
-            bytes,
-        )?;
+        self.buffer.extend_from_slice(bytes);
+        if self.buffer.len() >= APPEND_BYTES {
+            self.flush()?;
+        }
         Ok(())
     }
 }
@@ -224,10 +251,11 @@ impl Throttle<'_> {
 /// Fetches a file into `media/<projectId>/` as `<mediaId>.<ext>`.
 ///
 /// Both ids are checked before anything is asked. A link takes a video or an image, an Openverse
-/// result an image only, both fetched with [`FETCH_USER_AGENT`] unless they are on Wikimedia's
-/// file hosts; a Commons file's link is asked for first. A file on Wikimedia's hosts is fetched
-/// with Wikimedia's client and within its limits. `progress` hears how far the
-/// fetch has got at most ten times a second, and once more at the end with every byte. A second
+/// result an image only, both fetched with [`FETCH_USER_AGENT`] unless they are on
+/// `commons.wikimedia.org` or Wikimedia's file hosts; a Commons file's link is asked for first. A
+/// file on Wikimedia's hosts is fetched with Wikimedia's client and within its limits. `progress`
+/// hears how far the fetch has got at most ten times a second, and once more at the end with
+/// every byte (bytes received, before they are written). A second
 /// fetch of the same media id while one runs is `refused`; [`FetchState::cancel`] stops one at
 /// any point before its file is finished. A fetch that fails or is cancelled leaves no file.
 pub async fn run(
@@ -260,15 +288,18 @@ enum Via<'a> {
     /// A Commons title, whose file's link is asked for first, then fetched as an image from
     /// Wikimedia.
     Commons(&'a str),
-    /// A link on Wikimedia's file hosts, fetched with Wikimedia's client and within its limits.
+    /// A link on `commons.wikimedia.org` or Wikimedia's file hosts, fetched with Wikimedia's
+    /// client and within its limits.
     Wikimedia(Url, Accept),
     /// A link to any other site, fetched with the client that sends [`FETCH_USER_AGENT`].
     Elsewhere(Url, Accept),
 }
 
 /// Decides how a fetch's file is fetched. A link takes a video or an image and an Openverse file
-/// an image only; either goes through Wikimedia when [`is_wikimedia_file`] holds for it, since
-/// Openverse lists many Commons files. A link that does not parse is `refused`.
+/// an image only; either goes through Wikimedia when [`is_wikimedia_link`] holds for it (a link
+/// on `commons.wikimedia.org` or on Wikimedia's file hosts), since Openverse lists many Commons
+/// files and a `Special:FilePath` link is a common direct link. A link that does not parse is
+/// `refused`.
 fn route(from: &FetchFrom) -> Result<Via<'_>> {
     let (url, accept) = match from {
         FetchFrom::Commons { title } => return Ok(Via::Commons(title)),
@@ -276,7 +307,7 @@ fn route(from: &FetchFrom) -> Result<Via<'_>> {
         FetchFrom::Openverse { url } => (url, Accept::Image),
     };
     let url = Url::parse(url).map_err(|_| StorageError::new(ErrorCode::Refused, NOT_A_LINK))?;
-    Ok(if is_wikimedia_file(&url) {
+    Ok(if is_wikimedia_link(&url) {
         Via::Wikimedia(url, accept)
     } else {
         Via::Elsewhere(url, accept)
@@ -566,6 +597,8 @@ mod tests {
         for url in [
             "https://upload.wikimedia.org/wikipedia/commons/a/a5/Lake.jpg",
             "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a5/Lake.jpg/330px-Lake.jpg",
+            // A common "direct" link, which redirects to upload.wikimedia.org.
+            "https://commons.wikimedia.org/wiki/Special:FilePath/Lake.jpg",
         ] {
             assert_eq!(
                 route(&link(url)).unwrap(),
@@ -582,6 +615,10 @@ mod tests {
             "https://upload.wikimedia.org:8443/wikipedia/commons/a/a5/Lake.jpg",
             "http://upload.wikimedia.org/wikipedia/commons/a/a5/Lake.jpg",
             "https://upload.wikimedia.org.example.com/Lake.jpg",
+            "https://commons.wikimedia.org.example.com/wiki/Special:FilePath/Lake.jpg",
+            "https://commons.wikimedia.org:8443/wiki/Special:FilePath/Lake.jpg",
+            "http://commons.wikimedia.org/wiki/Special:FilePath/Lake.jpg",
+            "https://user:pw@commons.wikimedia.org/wiki/Special:FilePath/Lake.jpg",
             "https://live.staticflickr.com/4459/37504444722_f8220066f5_b.jpg",
         ] {
             assert_eq!(
@@ -764,6 +801,87 @@ mod tests {
             state.cancel("../p", "m1").unwrap_err().code,
             ErrorCode::InvalidId
         );
+    }
+
+    #[test]
+    fn the_sink_writes_many_small_chunks_in_few_appends() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("media").join("p1");
+        let body = png(3 * 1_048_576 + 5000);
+        let mut sink = MediaSink::new(root.path(), "p1", "m1");
+        sink.begin(FileKind::Png).unwrap();
+        for chunk in body.chunks(1000) {
+            sink.write(chunk).unwrap();
+        }
+        // An append each time a mebibyte is held.
+        assert_eq!(sink.appends, 3);
+        let finished = sink.finish().unwrap();
+        // And one for the rest.
+        assert_eq!(sink.appends, 4);
+        assert_eq!(finished.size_bytes, body.len() as u64);
+        assert_eq!(names_in(&folder), ["m1.png"]);
+        assert_eq!(fs::read(folder.join("m1.png")).unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn a_body_over_the_cap_is_refused_without_its_excess_written() {
+        let pieces = png(3000).chunks(100).map(<[u8]>::to_vec).collect();
+        let server = start(vec![streamed(
+            "/files/big.png",
+            Body::Pieces(pieces, Duration::from_millis(1)),
+        )])
+        .await;
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("media").join("p1");
+        let sources = sources(&server);
+        let config = sources.config();
+        let client = config.client(FETCH_USER_AGENT).unwrap();
+        let url = server.origin.join("/files/big.png").unwrap();
+        let limits = Limits {
+            image_bytes: 1024,
+            video_bytes: 4096,
+        };
+        let mut sink = MediaSink::new(root.path(), "p1", "m1");
+        let error = download(
+            &client,
+            config,
+            &url,
+            Accept::Visual,
+            limits,
+            &mut sink,
+            &|_, _| {},
+            &Cancel::new(),
+        )
+        .await
+        .unwrap_err();
+        assert_refused(&error, "This image is larger than 40 MB.");
+        // Refused at the byte that went over, as before: the sink never held more than the cap.
+        assert!(sink.written + sink.buffer.len() as u64 <= 1024);
+        drop(sink);
+        assert!(names_in(&folder).is_empty(), "{:?}", names_in(&folder));
+    }
+
+    #[tokio::test]
+    async fn run_leaves_nothing_behind_when_cancelled_after_bytes_were_written() {
+        let server = start(vec![streamed("/files/big.png", Body::Hang(png(1_500_000)))]).await;
+        let root = tempfile::tempdir().unwrap();
+        let sources = sources(&server);
+        let state = FetchState::default();
+        let folder = root.path().join("media").join("p1");
+        let from = link(&server, "/files/big.png");
+        let part = folder.join("m1.png.part");
+        let (ran, ()) = tokio::join!(fetch(root.path(), &sources, &state, "m1", &from), async {
+            // Wait for the first mebibyte to reach the partial file.
+            let waited = Instant::now();
+            while fs::metadata(&part).map_or(0, |m| m.len()) < 1_048_576 {
+                assert!(waited.elapsed() < Duration::from_secs(5), "nothing written");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            state.cancel("p1", "m1").unwrap();
+        });
+        assert_eq!(ran.result.unwrap_err().code, ErrorCode::Cancelled);
+        assert!(names_in(&folder).is_empty(), "{:?}", names_in(&folder));
+        assert!(!is_running(&state));
     }
 
     #[tokio::test]
@@ -978,10 +1096,8 @@ mod tests {
             .result
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Busy);
-        assert_eq!(
-            error.message,
-            "Wikimedia Commons is busy. Try again in a minute."
-        );
+        // Two minutes is more than a minute or so.
+        assert_eq!(error.message, "Wikimedia Commons is busy. Try again later.");
         // Within the wait, not even the API is asked again.
         let error = fetch(root.path(), &sources, &state, "m1", &from)
             .await

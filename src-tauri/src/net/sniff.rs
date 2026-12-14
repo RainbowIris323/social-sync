@@ -13,6 +13,11 @@ const NOT_VIDEO_BRANDS: [&[u8; 4]; 11] = [
     b"M4P ",
 ];
 
+/// The names of the first atom of a classic QuickTime file, one written before the `ftyp` box
+/// existed: the movie, its media data, or padding. Such a file is taken as QuickTime; the page's
+/// own probe still refuses one it cannot decode.
+const CLASSIC_QUICKTIME_ATOMS: [&[u8]; 5] = [b"moov", b"mdat", b"wide", b"free", b"skip"];
+
 /// The kinds of file the app fetches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -24,7 +29,8 @@ pub enum FileKind {
     Webp,
     /// An MP4 video (any `ftyp` brand other than QuickTime's and the picture and audio brands).
     Mp4,
-    /// A QuickTime video.
+    /// A QuickTime video: an `ftyp` box with QuickTime's brand, or a classic file whose first atom
+    /// is `moov`, `mdat`, `wide`, `free` or `skip`.
     Mov,
     /// A WebM video (any file in the EBML container).
     Webm,
@@ -72,6 +78,8 @@ pub fn sniff(head: &[u8]) -> Option<FileKind> {
         } else {
             Some(FileKind::Mp4)
         }
+    } else if head.len() >= 8 && CLASSIC_QUICKTIME_ATOMS.contains(&&head[4..8]) {
+        Some(FileKind::Mov)
     } else if head.starts_with(b"\x1a\x45\xdf\xa3") {
         Some(FileKind::Webm)
     } else {
@@ -101,6 +109,28 @@ mod tests {
         assert_eq!(sniff(b"RIFF\x24\0\0\0WAVEfmt "), None);
         assert_eq!(sniff(b"GIF89a\x01\0\x01\0\0\0\0\0\0\0"), None);
         assert_eq!(sniff(b"\x89PN"), None);
+    }
+
+    #[test]
+    fn sniff_tells_a_classic_quicktime_file_by_its_first_atom() {
+        for atom in [b"moov", b"mdat", b"wide", b"free", b"skip"] {
+            let mut head = b"\0\0\0\x08".to_vec();
+            head.extend_from_slice(atom);
+            head.extend_from_slice(b"\0\0\x10\0mdat");
+            assert_eq!(
+                sniff(&head),
+                Some(FileKind::Mov),
+                "{}",
+                String::from_utf8_lossy(atom)
+            );
+            // Exactly the size and the atom's name is enough to tell.
+            assert_eq!(sniff(&head[..8]), Some(FileKind::Mov));
+            // One byte short of the name is not.
+            assert_eq!(sniff(&head[..7]), None);
+        }
+        // Another name in the same place is not QuickTime.
+        assert_eq!(sniff(b"\0\0\0\x08moof\0\0\0\0\0\0\0\0"), None);
+        assert_eq!(sniff(b"\0\0\0\x08MOOV\0\0\0\0\0\0\0\0"), None);
     }
 
     /// The first 16 bytes of an `ftyp` box with a major brand.

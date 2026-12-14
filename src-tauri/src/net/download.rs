@@ -1,7 +1,8 @@
 //! A guarded streaming GET of a file from a link, and a small GET for API answers and thumbnails.
 //!
 //! Both check the link with [`NetConfig::check_url`] before sending anything, stop when the site
-//! sends nothing for the stall time-out, and never hold more than their cap. [`download`] passes
+//! sends nothing for the stall time-out (while they wait for the answer's headers, or between two
+//! pieces of the body), and never hold more than their cap. [`download`] passes
 //! the bytes on to a [`Sink`] as they arrive, so a video never sits in memory whole.
 
 use super::sniff::{FileKind, SNIFF_BYTES, sniff};
@@ -18,6 +19,11 @@ const IMAGE_TOO_LARGE: &str = "This image is larger than 40 MB.";
 const VIDEO_TOO_LARGE: &str = "This video is larger than 2 GB.";
 const ANSWER_TOO_LARGE: &str = "The site's answer is larger than the app accepts.";
 const BUSY: &str = "The site is busy. Try again in a minute.";
+const BUSY_LONGER: &str = "The site is busy. Try again later.";
+
+/// The longest wait, in seconds, that a busy sentence still calls "a minute"; a longer one is
+/// "later".
+pub const MINUTE_OR_SO_SECONDS: u64 = 90;
 const CANCELLED: &str = "The fetch was cancelled.";
 
 /// Which kinds of file a download takes.
@@ -107,7 +113,8 @@ fn cancelled() -> StorageError {
 }
 
 /// Waits for one step of a request, but no longer than the stall time-out and only until the
-/// switch is cancelled.
+/// switch is cancelled. A step is the whole `send()`, up to the answer's headers (redirects
+/// included), or the wait for the next piece of the body.
 async fn guarded<T>(
     step: impl Future<Output = reqwest::Result<T>>,
     config: &NetConfig,
@@ -121,8 +128,10 @@ async fn guarded<T>(
     }
 }
 
-/// Checks the link, sends the request and checks the answer's status: `429`, or `503` with a
-/// `Retry-After`, is `busy`; any other status outside 2xx is a `network` error that names it.
+/// Checks the link, sends the request and checks the answer's status: `429` or `503` is `busy`,
+/// with the seconds of its `Retry-After` when it gave them, and says to try again later when the
+/// site asked for more than [`MINUTE_OR_SO_SECONDS`]; any other status outside 2xx is a `network`
+/// error that names it.
 async fn start(
     client: &reqwest::Client,
     config: &NetConfig,
@@ -135,15 +144,20 @@ async fn start(
     if status.is_success() {
         return Ok(response);
     }
-    let retry_after = response.headers().get(RETRY_AFTER);
-    let busy = status == StatusCode::TOO_MANY_REQUESTS
-        || (status == StatusCode::SERVICE_UNAVAILABLE && retry_after.is_some());
+    let busy = status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE;
     if busy {
         // Only the whole-seconds form is read; a date or anything else leaves the wait unknown.
-        let seconds = retry_after
+        let seconds = response
+            .headers()
+            .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.trim().parse::<u64>().ok());
-        Err(StorageError::new(ErrorCode::Busy, BUSY).with_retry_after(seconds))
+        let sentence = if seconds.is_some_and(|seconds| seconds > MINUTE_OR_SO_SECONDS) {
+            BUSY_LONGER
+        } else {
+            BUSY
+        };
+        Err(StorageError::new(ErrorCode::Busy, sentence).with_retry_after(seconds))
     } else {
         Err(StorageError::new(
             ErrorCode::Network,
@@ -512,25 +526,29 @@ mod tests {
                 429,
                 retry_after("Wed, 21 Oct 2026 07:28:00 GMT"),
             ),
+            status("/limited-90", 429, retry_after("90")),
             status("/later", 503, retry_after("7")),
+            status("/later-91", 503, retry_after("91")),
             status("/down", 503, Vec::new()),
         ])
         .await;
-        for (path, seconds) in [
-            ("/limited", None),
-            ("/limited-120", Some(120)),
-            ("/limited-date", None),
-            ("/later", Some(7)),
+        let minute = "The site is busy. Try again in a minute.";
+        let later = "The site is busy. Try again later.";
+        for (path, seconds, sentence) in [
+            ("/limited", None, minute),
+            ("/limited-120", Some(120), later),
+            ("/limited-date", None, minute),
+            ("/limited-90", Some(90), minute),
+            ("/later", Some(7), minute),
+            ("/later-91", Some(91), later),
+            // Any 503 is busy, with or without a wait.
+            ("/down", None, minute),
         ] {
             let error = fetch_visual(&origin, path).await.result.unwrap_err();
             assert_eq!(error.code, ErrorCode::Busy, "{path}");
-            assert_eq!(error.message, "The site is busy. Try again in a minute.");
+            assert_eq!(error.message, sentence, "{path}");
             assert_eq!(error.retry_after_seconds, seconds, "{path}");
         }
-        let error = fetch_visual(&origin, "/down").await.result.unwrap_err();
-        assert_eq!(error.code, ErrorCode::Network);
-        assert_eq!(error.message, "The site answered with an error (503).");
-        assert_eq!(error.retry_after_seconds, None);
 
         // A small GET reports the wait the same way.
         let config = config(&origin);
@@ -539,6 +557,10 @@ mod tests {
         let error = get_bytes(&client, &config, &url, 1000).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::Busy);
         assert_eq!(error.retry_after_seconds, Some(120));
+        let url = origin.join("/down").unwrap();
+        let error = get_bytes(&client, &config, &url, 1000).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Busy);
+        assert_eq!(error.retry_after_seconds, None);
     }
 
     #[tokio::test]

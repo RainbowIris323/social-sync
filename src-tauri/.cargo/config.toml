@@ -1,0 +1,21 @@
+# Settings for every cargo build of the core, including the ones the Tauri CLI and Xcode start
+# (cargo finds this file from any directory under src-tauri, gen/ included). A variable already
+# set in the environment wins over the value here.
+[env]
+# whisper.cpp's build (whisper-rs-sys) passes every GGML_* variable to its CMake configuration.
+# Left on, a build that is not cross-compiling tunes ggml to the building machine's processor
+# (with MSVC, up to AVX-512), and the app would stop with an illegal instruction on a computer
+# without those instructions.
+GGML_NATIVE = "OFF"
+# The oldest iOS the C and C++ code is built for. The Tauri CLI does not pass Xcode's deployment
+# target to the cargo build of the Rust build phase; without it, whisper.cpp's objects ask for
+# `___chkstk_darwin` and the app does not link. Must equal bundle.iOS.minimumSystemVersion in
+# tauri.conf.json.
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"
+
+# On Windows, link the C runtime into the app. whisper.cpp is C++; built against the shared C
+# runtime (/MD) it would make the app need MSVCP140.dll, the Visual C++ Redistributable, which
+# not every computer has. tauri-build already links the VC runtime statically; this makes the
+# rest of the CRT and whisper.cpp's C++ library static too (/MT).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

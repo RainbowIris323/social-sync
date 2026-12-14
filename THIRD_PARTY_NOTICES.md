@@ -111,6 +111,25 @@ version 3 or nonfree components.
 - Licence: CDLA-Permissive-2.0 (the data comes from Mozilla's CA list)
 - Source: <https://github.com/rustls/webpki-roots>
 
+## whisper.cpp and ggml
+
+- Package: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.8.3 with
+  its ggml library, C and C++ source bundled in `whisper-rs-sys` and compiled
+  into the Rust core
+- Use: turning speech into words with times, on the device, for captions
+- Licence: MIT
+- Source: <https://github.com/ggml-org/whisper.cpp>
+
+## whisper-rs
+
+- Packages: [`whisper-rs`](https://crates.io/crates/whisper-rs) (Rust crate,
+  checked at 0.16.0) and
+  [`whisper-rs-sys`](https://crates.io/crates/whisper-rs-sys) (Rust crate,
+  checked at 0.15.0, through whisper-rs)
+- Use: calling whisper.cpp from the Rust core
+- Licence: Unlicense (public domain dedication)
+- Source: <https://codeberg.org/tazz4843/whisper-rs>
+
 ## Zod
 
 - Package: [`zod`](https://www.npmjs.com/package/zod) (checked at 4.6.7)

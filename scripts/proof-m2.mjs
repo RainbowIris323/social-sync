@@ -31,9 +31,10 @@
 // The diagnostics log, read on the projects home at the start and the end, must gain no entries,
 // and the web view must log no errors. It writes `no-music.mp4`, `m2-windows.mp4`,
 // `description.txt` and `run.json` (step timings, the checks, the readings) to the output
-// directory, and a screenshot of the page when a step fails. It also saves screenshots for a person to look at (not checked): the Music panel, the Music
-// sheet and the Volume sheet, at the desktop size and at a phone's width
-// (`music-panel-<width>.png`, `music-sheet-<width>.png`, `volume-sheet-<width>.png`).
+// directory, and a screenshot of the page when a step fails. It also saves screenshots for a
+// person to look at (not checked): the Music panel, the Music sheet and the Volume sheet, at the
+// desktop size and at a phone's width (`music-panel-<width>.png`, `music-sheet-<width>.png`,
+// `volume-sheet-<width>.png`).
 //
 // It never presses "Open ncs.io" (that would open the system browser), and it makes no network
 // request itself; it records any request the web view makes to ncs.io while it is attached, and
@@ -70,6 +71,7 @@ import {
   withApp,
   writeRun,
 } from './lib/app-driver.mjs';
+import { toneRises } from './lib/tone.mjs';
 
 // Node's globals that ESLint does not know in a plain script.
 /* global console, window */
@@ -495,7 +497,7 @@ function checkFiles(inputs, out, tone) {
     `tone ${String(tone)} Hz (bandpass Q ${String(TONE_Q)}, mean volume): base ${String(run.tone.base)} dB, music file ${String(run.tone.music)} dB, no-music export ${String(run.tone.noMusic)} dB, music export ${String(run.tone.withMusic)} dB`,
   );
   expect(
-    run.tone.withMusic >= run.tone.noMusic + MIN_TONE_RISE_DB,
+    toneRises(run.tone.noMusic, run.tone.withMusic, MIN_TONE_RISE_DB),
     `the music export's sound at ${String(tone)} Hz (${String(run.tone.withMusic)} dB) is at least ${String(MIN_TONE_RISE_DB)} dB above the no-music export's (${String(run.tone.noMusic)} dB)`,
   );
 }

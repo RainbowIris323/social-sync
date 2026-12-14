@@ -35,7 +35,8 @@ node scripts/proof-m2.mjs --base <recording> --music tests/fixtures/music.mp3 --
 `--tone` was left at its default, 440 Hz.
 
 **Inputs.** Synthetic test media generated with FFmpeg, not real footage or a
-real song.
+real song. The script records only their names and sizes; the rest of this
+table was read by hand with `ffprobe`.
 
 | Flag      | File                                                         | What it is                                                                                                                        |
 | --------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,9 +44,10 @@ real song.
 | `--music` | [`tests/fixtures/music.mp3`](../../tests/fixtures/music.mp3) | A 440 Hz sine at amplitude 0.25, 44.1 kHz mono MP3, 5.0 s, 20 KB ([`scripts/make-fixtures.mjs`](../../scripts/make-fixtures.mjs)) |
 
 **The base is quiet at 440 Hz.** Its own tone is near 330 Hz. With the same
-filter the script uses (`bandpass` at Q 10, then `volumedetect`), the base reads
-−21.1 dB mean at 330 Hz and −36.5 dB at 440 Hz: what passes at 440 Hz is the
-edge of its 330 Hz tone, 15 dB down. The music file reads −15.5 dB at 440 Hz.
+filter the script uses (`bandpass` at Q 10, then `volumedetect`), the script
+read the base at −36.5 dB mean at 440 Hz and the music file at −15.5 dB.
+Measured by hand with the same filter, the base reads −21.1 dB at 330 Hz: what
+passes at 440 Hz is the edge of its 330 Hz tone, 15 dB down.
 
 **What the script did**, in one launch of the app, with every check passing
 (24 of 24):
@@ -100,19 +102,21 @@ edge of its 330 Hz tone, 15 dB down. The music file reads −15.5 dB at 440 Hz.
     network request of its own.
 
 **The exported file.** Both exports took 1.6 s for the 5.1 s project, and each
-is 4 044 189 bytes (the AAC encoder writes frames of a fixed size; the files
-differ). `ffprobe -v error -show_entries stream=codec_name,profile,width,height,r_frame_rate,duration,sample_rate,channels -of compact m2-windows.mp4`:
+is 4 044 189 bytes (the AAC encoder writes frames of a fixed size; checked by
+hand, the two files' MD5 sums differ). The script reads the streams with
+`ffprobe` in JSON; after the run, this command was run by hand on the recorded
+export, `ffprobe -v error -show_entries stream=codec_name,profile,width,height,r_frame_rate,duration,sample_rate,channels -of compact <output folder>/m2-windows.mp4`:
 
 ```text
 stream|codec_name=h264|profile=High|width=1080|height=1920|r_frame_rate=30/1|duration=5.066667
 stream|codec_name=aac|profile=LC|sample_rate=48000|channels=2|r_frame_rate=0/0|duration=5.077333
 ```
 
-| Expected                                          | Found                                    |
-| ------------------------------------------------- | ---------------------------------------- |
-| `h264`, `1080x1920`                               | yes (152 frames at 30/1)                 |
-| `aac`, `LC`, `48000`, 2 channels                  | yes                                      |
-| Both lengths within 0.1 s of the project's 0:05.1 | 5.067 s and 5.077 s; the base is 5.067 s |
+| Expected                                          | Found                                              |
+| ------------------------------------------------- | -------------------------------------------------- |
+| `h264`, `1080x1920`                               | yes                                                |
+| `aac`, `LC`, `48000`, 2 channels                  | yes                                                |
+| Both lengths within 0.1 s of the project's 0:05.1 | 5.067 s and 5.077 s; the base's picture is 5.067 s |
 
 The sound stream is 10.7 ms longer than the picture: less than one AAC frame
 (1 024 samples, 21.3 ms), as in the Milestone 1 export. The script cannot tell
@@ -134,9 +138,9 @@ checks the sound's length to within one video frame.
 
 The music at 60 % should read about 4.4 dB under the file (20·log10 0.6),
 −19.9 dB, before its 1.5 s fade-out lowers the mean; −20.9 dB fits. At the
-default 18 % it would have read about 10 dB lower. Over the whole band,
-`volumedetect` gives −21.1 dB mean for `no-music.mp4` and −18.0 dB for
-`m2-windows.mp4`.
+default 18 % it would have read about 10 dB lower (both by arithmetic, not
+measured). Measured by hand over the whole band, `volumedetect` gives −21.1 dB
+mean for `no-music.mp4` and −18.0 dB for `m2-windows.mp4`.
 
 **Screenshots** (for a person to look at; the script does not judge them):
 the Music panel with the music clip selected, the Music sheet and the Volume
@@ -163,8 +167,8 @@ here. No defect in the app was found.
 `scripts/lib/app-driver.mjs`. After that, `scripts/proof-m1.mjs` was run once
 more on this build with the inputs on the
 [Milestone 1 page](2026-12-milestone-1-editor.md): 34 of 34 checks passed; the
-export took 17.3 s for 2:35.1, and `ffprobe` read the same streams and lengths
-as in the Milestone 1 record.
+export took 17.3 s for 2:35.1, and `ffprobe`, run by hand on its export, read
+the same streams and lengths as in the Milestone 1 record.
 
 **What the script does not cover.**
 

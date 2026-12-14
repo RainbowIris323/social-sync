@@ -200,13 +200,15 @@ In the core (`src-tauri/src/`):
   (`json.rs` reads them leniently, so one odd record never costs the page);
   `text.rs` cleans catalogue text and builds the credit and attribution lines;
   `throttle.rs` keeps each service's limits (`Gate`: requests at once, and the
-  wait after a busy answer). `Sources` (`mod.rs`) owns a client and a gate per
+  wait after a busy answer, from 5 seconds to a day). `Sources` (`mod.rs`) owns a client and a gate per
   service and offers `search` (both services at once, results interleaved),
   `thumbnail`, `commons_file_url` and `download_wikimedia`.
 - **`fetch.rs`** fetches a link, an Openverse result's file or a Commons file
   (`FetchFrom`) into `media/<projectId>/<mediaId>.<ext>` through the storage
-  module's `.part`-then-rename steps (`media::import_begin` and after). It routes
-  a file on Wikimedia's file hosts through `Sources::download_wikimedia`, keeps
+  module's `.part`-then-rename steps (`media::import_begin` and after), writing
+  in pieces of up to 1 MiB (`APPEND_BYTES`). It routes a file on Wikimedia's
+  file hosts, or a link on `commons.wikimedia.org`, through
+  `Sources::download_wikimedia`, keeps
   one fetch per media id (`FetchState`), removes the partial file when a fetch
   fails or is cancelled, and names the file for showing (`display_name`).
 - **Commands** (`commands.rs`): `image_search`, `image_thumbnail`,
@@ -234,7 +236,9 @@ In the interface (`src/`):
   `ImagesPane` (thumbnails three at a time through `useThumbnails`), and
   `FilePicker`, with "Paste an image".
 - **Paste and drop.** `useIncomingFiles` listens on the window while the editor
-  is open and hands one image or video to the overlay sheet. The web view's own
+  is open and hands one image or video to the overlay sheet. It leaves a paste
+  that also carries text to a text field that has focus, and it ignores a drag
+  that began inside the app (`dragBeganInPage`). The web view's own
   drag and drop is off (`"dragDropEnabled": false` in `tauri.conf.json`), and
   `installDropGuard` (`src/platform/dropGuard.ts`), installed once before the
   app renders, keeps a dropped file or link from replacing the app on any

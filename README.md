@@ -53,14 +53,16 @@ On Windows a script has driven the built app from end to end for each milestone
 script can hear, so listening to the preview is a hand check that has not been
 done yet. No automated check contacts the real image services: the Milestone 3
 script uses a stand-in on the same computer, and a search of the real services
-is a hand check that has not been done yet either. iOS and Android build in CI
-and have not been run on an iPhone or an Android phone for any milestone.
+is a hand check that has not been done yet either. CI builds the iOS and Android
+apps on every push to a pull request; Milestone 3's code had not been through
+CI when its proof was written. Neither app has been run on an iPhone or an
+Android phone for any milestone.
 [Using the editor](docs/using-the-editor.md) explains how it works.
 
 ## Platforms
 
 - Windows (`.exe` installer)
-- Android (`.apk`; built in CI; never run on a device)
+- Android (`.apk`, built by CI; never run on a device)
 - iOS (unsigned `.ipa`, installed through SideStore)
 
 All three are built from one TypeScript/React interface and one Rust core with

@@ -156,9 +156,17 @@ Other messages you may see:
 - **The site could not be reached. Check the link and your connection.** Also
   shown when the site sends nothing for 30 seconds.
 - **The site answered with an error (404).**, with the site's own number.
-- **The site is busy. Try again in a minute.**
+- **The site is busy. Try again in a minute.**, or **The site is busy. Try
+  again later.** when the site asked the app to wait more than a minute and a
+  half.
 
-A picture in HEIC, AVIF or GIF format is refused as "another kind of file".
+A picture in HEIC, AVIF or GIF format is refused as "another kind of file". An
+older QuickTime (MOV) file is fetched, and refused afterwards, with the usual
+message, if the device cannot play it.
+
+A direct link to a file on Wikimedia Commons, such as one with
+`Special:FilePath` in it, works too; the app fetches it the way it fetches a
+picture from an image search.
 Pressing **Cancel** on the progress, closing the sheet or leaving the editor
 stops a fetch, and nothing it fetched is kept.
 
@@ -177,14 +185,18 @@ most 200 characters.**
 If one service does not answer, the other's results are still shown, with a
 line such as **Openverse could not be reached. Showing Wikimedia Commons only.**
 When a service says it is busy, the line says so (**Wikimedia Commons is busy.
-Try again in a minute.**) and the app leaves that service alone for as long as
-it asked, a minute when it does not say, so searches in that time show only the
-other service.
+Try again in a minute.**, or **… Try again later.** while more than a minute and
+a half of the wait is left) and the app leaves that service alone for the time
+it asked: at least 5 seconds and at most a day, and a minute when it does not
+say. Searches in that time show only the other service.
 
 Press a picture to use it. The app fetches the image (**Fetching the image**,
 with a **Cancel** button) and makes a draft whose **Source credit** holds the
-result's short credit. A picture from Wikimedia Commons is fetched 1920 pixels
-wide, or at its own size when it is narrower.
+result's short credit. A picture from Wikimedia Commons is fetched as what
+Commons gives for a width of 1920 pixels. A picture from Openverse is fetched at
+its full size, so a very large one, of more than 50 million pixels, is not
+fetched: it says **This image is too large to use. Pick a smaller one.** Pick
+another picture, or search again.
 
 **The full credit line.** With each picture from a search, the app keeps a
 longer credit line: the picture's title, who made it, the licence with a link to
@@ -206,6 +218,8 @@ check it before you post.**
 
 - Openverse is asked only for pictures whose licence, as Openverse records it,
   allows commercial use and changes, and not for pictures it marks as mature.
+  The app also checks each answer: only pictures marked CC BY, CC BY-SA, CC0 or
+  Public domain are shown.
 - Wikimedia Commons is searched with **no** licence filter. Check the licence of
   each picture from Commons yourself.
 - Licences differ from picture to picture, and a licence can set conditions of
@@ -233,7 +247,11 @@ device does not let the app read it, **The clipboard could not be read. Copy the
 image again, or use the file chooser.**
 
 Pasting or dropping text is left alone: it goes into the text field you are
-typing in, as usual. Otherwise you may see:
+typing in, as usual. So does a paste into a text field of something that comes
+with both text and a picture, such as a cell copied from a spreadsheet: the
+field gets the text. A picture dragged from inside the app, such as a search
+result, is not added when it is dropped; press the result instead, so that its
+credit comes with it. Otherwise you may see:
 
 - **Add one file at a time.** when more than one file arrives.
 - **Only a video or an image can be added this way.** for any other kind of

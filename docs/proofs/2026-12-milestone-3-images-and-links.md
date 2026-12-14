@@ -11,8 +11,8 @@ link's site. This page records the answer per platform.
 | Platform | Status                                                                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Windows  | Proven by script against a local stand-in for every outside service; the real services are left to a hand check that has not been done yet |
-| iOS      | Builds in CI; not yet run on a device                                                                                                      |
-| Android  | Builds in CI; not yet run on a device                                                                                                      |
+| iOS      | This milestone's code had not been through CI when this record was written; not yet run on a device                                        |
+| Android  | This milestone's code had not been through CI when this record was written; not yet run on a device                                        |
 
 ## Windows — proven by script with a local stand-in (2026-12-14)
 
@@ -257,8 +257,11 @@ as in its record (−36.6 dB without music, −20.9 dB with it).
 
 ## iOS — not yet run
 
-The iOS app builds in CI (the `social-sync-ios-unsigned` artifact of the
-**Build** workflow). No one has run Milestone 3 on an iPhone yet. To run it,
+CI builds the three apps on every push to a pull request; the iOS app is the
+`social-sync-ios-unsigned` artifact of the **Build** workflow. This milestone's
+code, which adds a TLS library to the phone builds, had not been through CI
+when this record was written, so whether it builds for iOS is not recorded here.
+No one has run Milestone 3 on an iPhone yet. To run it,
 install the `.ipa` as described in
 [install-sidestore.md](../install-sidestore.md) and go through this checklist.
 
@@ -270,7 +273,10 @@ install the `.ipa` as described in
 | "From link" with a direct `https` link to an MP4 or a JPG: it is fetched         | not yet run |
 | Export: the description carries the picked image's attribution and the link site | not yet run |
 
-## Android — builds only
+## Android — not yet run
 
-The debug APK builds in CI. No one has run Milestone 3 on an Android phone. It
+CI builds the debug APK on every push to a pull request. This milestone's code,
+which adds a TLS library to the phone builds, had not been through CI when this
+record was written, so whether it builds for Android is not recorded here. No
+one has run Milestone 3 on an Android phone. It
 stays "not yet run on a device" until someone tests it on one.

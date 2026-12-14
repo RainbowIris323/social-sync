@@ -15,12 +15,18 @@ export interface FakePlayer extends PreviewPlayer {
   pause: Mock<PreviewPlayer['pause']>;
   seek: Mock<PreviewPlayer['seek']>;
   dispose: Mock<PreviewPlayer['dispose']>;
+  /**
+   * Moves the playhead as a playing player does on each animation frame, and tells the listeners.
+   *
+   * @param time - The new playhead, in seconds.
+   */
+  advance: (time: number) => void;
 }
 
 /**
  * Makes a stand-in for the preview player, for jsdom tests where no video plays. Its methods are
  * mocks; `play`, `pause`, `seek` and `setProject` update the snapshot and tell the listeners, as
- * the real player does.
+ * the real player does, and `advance` stands in for the frames of playback.
  *
  * @returns The fake player.
  */
@@ -57,5 +63,8 @@ export function fakePlayer(): FakePlayer {
       };
     },
     dispose: vi.fn(),
+    advance: (time: number) => {
+      update({ time });
+    },
   };
 }

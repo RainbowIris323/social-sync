@@ -16,6 +16,7 @@ import { createTauriStorage } from '../../platform/tauriStorage';
 import { parseProject } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
 import { chooseFile } from '../editor/chooseFile';
+import { holdWhileEditorCloses } from '../editor/editorClosing';
 import { ProjectsHome } from './ProjectsHome';
 
 vi.mock('../editor/chooseFile', () => ({ chooseFile: vi.fn() }));
@@ -185,6 +186,27 @@ describe('ProjectsHome', () => {
   });
 });
 
+describe('After the editor', () => {
+  it('lists the projects again once the editor that was left has saved and made its poster', async () => {
+    const storage = createMemoryStorage({ urlFor });
+    const list = vi
+      .spyOn(storage, 'listProjects')
+      .mockResolvedValueOnce([summary('p1', 'Before', 3)])
+      .mockResolvedValue([summary('p1', 'After', 0)]);
+    let finish: () => void = () => undefined;
+    holdWhileEditorCloses(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<ProjectsHome storage={storage} />);
+    expect(await screen.findByText('Before')).toBeInTheDocument();
+    finish();
+    expect(await screen.findByText('After')).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('New short', () => {
   it('copies the chosen video, saves a one-clip project and opens it', async () => {
     const storage = createMemoryStorage({ urlFor });
@@ -275,5 +297,38 @@ describe('New short', () => {
     expect(await screen.findByRole('img', { name: 'Preview, 1080 by 1920' })).toBeInTheDocument();
     expect(screen.getAllByText(IMPORT_WARNING_TEXT.hdr)).toHaveLength(1);
     expect((await storage.listProjects()).map((p) => p.name)).toEqual(['iphone']);
+  });
+
+  it('removes the copied files when the copy fails, and says why', async () => {
+    vi.mocked(chooseFile).mockResolvedValue(new File(['v'], 'take.mp4', { type: 'video/mp4' }));
+    const storage = createMemoryStorage({ urlFor });
+    const copy = vi.spyOn(storage, 'copyMedia').mockRejectedValue(new Error('The disk is full.'));
+    const remove = vi.spyOn(storage, 'deleteProject');
+    render(<ProjectsHome storage={storage} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'New short from a video' }));
+    expect(await screen.findByText('The disk is full.')).toBeInTheDocument();
+    const [projectId] = defined(copy.mock.calls[0]);
+    await waitFor(() => {
+      expect(remove).toHaveBeenCalledWith(projectId);
+    });
+    expect(window.location.hash).toBe('');
+  });
+
+  it('removes the copied files when the project cannot be saved, keeping the first reason', async () => {
+    vi.mocked(chooseFile).mockResolvedValue(new File(['v'], 'take.mp4', { type: 'video/mp4' }));
+    const storage = createMemoryStorage({ urlFor });
+    const save = vi.spyOn(storage, 'saveProject').mockRejectedValue(new Error('The disk is full.'));
+    const remove = vi
+      .spyOn(storage, 'deleteProject')
+      .mockRejectedValue(new Error('The folder is locked.'));
+    render(<ProjectsHome storage={storage} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'New short from a video' }));
+    expect(await screen.findByText('The disk is full.')).toBeInTheDocument();
+    const [projectId] = defined(save.mock.calls[0]);
+    expect(remove).toHaveBeenCalledWith(projectId);
+    expect(screen.queryByText('The folder is locked.')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
   });
 });

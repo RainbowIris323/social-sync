@@ -7,6 +7,7 @@ import { editedLabel, formatDuration } from '../common/format';
 import { Icon, Logo } from '../common/Icon';
 import { STORAGE_CHECK_PROJECT_ID } from '../dev/storageChecks';
 import { chooseFile } from '../editor/chooseFile';
+import { editorClosing } from '../editor/editorClosing';
 import { holdImportWarnings, importMedia } from '../editor/importFlow';
 import { EmptyArt, ImportStatus } from './HomeParts';
 import { ProjectSheet } from './ProjectSheet';
@@ -91,6 +92,23 @@ export function ProjectsHome({ storage }: { storage: Storage }): JSX.Element {
     };
   }, [storage, reloads]);
 
+  // An editor that was just left may still be saving and making its poster: list again after.
+  useEffect(() => {
+    const closing = editorClosing();
+    if (!closing) {
+      return undefined;
+    }
+    let active = true;
+    void closing.then(() => {
+      if (active) {
+        setReloads((n) => n + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(
     () => () => {
       abort.current?.abort();
@@ -109,6 +127,12 @@ export function ProjectsHome({ storage }: { storage: Storage }): JSX.Element {
     abort.current = controller;
     setProblem(null);
     setImporting({ fraction: storage.mode === 'copy' ? 0 : null });
+    let saved = false;
+    /** Removes whatever the import left under the new id. Its own failure is only recorded. */
+    const discard = (): Promise<void> =>
+      storage.deleteProject(projectId).catch((error: unknown) => {
+        recordError(`Removing a failed import failed: ${messageOf(error)}`);
+      });
     try {
       const outcome = await importMedia({
         storage,
@@ -122,12 +146,12 @@ export function ProjectsHome({ storage }: { storage: Storage }): JSX.Element {
         signal: controller.signal,
       });
       if (outcome.ok === 'cancelled') {
-        // Removes whatever a cancelled copy left behind.
-        await storage.deleteProject(projectId).catch(() => undefined);
+        await discard();
         return;
       }
       if (!outcome.ok) {
         setProblem(outcome.message);
+        await discard();
         return;
       }
       const project = newProject({
@@ -138,6 +162,7 @@ export function ProjectsHome({ storage }: { storage: Storage }): JSX.Element {
         now: Date.now(),
       });
       await storage.saveProject(projectId, project);
+      saved = true;
       try {
         const access = await storage.accessMedia(projectId, outcome.media.storage);
         const poster = await renderPoster(
@@ -152,6 +177,9 @@ export function ProjectsHome({ storage }: { storage: Storage }): JSX.Element {
       window.location.hash = `#/project/${projectId}`;
     } catch (error) {
       setProblem(messageOf(error));
+      if (!saved) {
+        await discard();
+      }
     } finally {
       abort.current = null;
       setImporting(null);

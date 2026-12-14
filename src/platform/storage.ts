@@ -34,7 +34,10 @@ export interface ProjectSummary {
   updatedAt: number;
   /** The total length of the project's clips, in seconds. */
   durationSeconds: number;
-  /** A URL of the project's poster image, or `null` when it has none. */
+  /**
+   * A URL of the project's poster image, or `null` when it has none. The URL changes when the
+   * poster is written again, so a list made after a new poster never shows a cached old one.
+   */
   posterUrl: string | null;
   /** Whether the project file can be read; an unreadable one is still listed. */
   readable: boolean;

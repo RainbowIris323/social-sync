@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { renderPoster } from '../../engine/poster';
 import {
   createPreviewPlayer,
@@ -26,6 +18,8 @@ import {
 import { parseProject, type Project } from '../../project/schema';
 import { messageOf } from '../proof/useDiagnostics';
 import { clipRange } from './clipActions';
+import { holdWhileEditorCloses } from './editorClosing';
+import { useSteadyPreview } from './previewSnapshot';
 import {
   accessOf,
   closeImage,
@@ -63,7 +57,13 @@ export interface EditorHandle {
   refreshMedia: () => Promise<void>;
   /** The preview player, kept in step with the project and the media. */
   player: PreviewPlayer;
-  /** The preview's state: playhead, length, playing, waiting. */
+  /**
+   * The preview's state: length, playing, waiting, and the playhead, except that while playing the
+   * playhead is not updated frame by frame (so that playback does not re-render the editor).
+   * Read it for state and for the playhead while paused. A component that must follow the
+   * playhead during playback reads `usePreviewSnapshot(player)` instead, and stays small: the
+   * time readout, the playhead line and the follow-scroll do this.
+   */
   preview: PreviewSnapshot;
   /** The selected clip, or `null`. A clip that no longer exists is not selected. */
   selection: ClipRef | null;
@@ -114,9 +114,6 @@ const NO_PROJECT: Project = {
   overlays: [],
   texts: [],
 };
-
-const IDLE: PreviewSnapshot = { time: 0, duration: 0, playing: false, waiting: false };
-const noSubscribe = (): (() => void) => () => undefined;
 
 /**
  * The editor's state before a project is loaded, then with it and its history.
@@ -283,21 +280,18 @@ export function useEditor(
       shown.current = new Map();
       const { project: last, media: lastMedia } = latest.current;
       if (last) {
-        void renderPoster(last, accessOf(lastMedia))
-          .then((jpeg) => storage.savePoster(last.id, jpeg))
-          .catch((error: unknown) => {
-            recordError(`Making the project's poster failed: ${messageOf(error)}`);
-          });
+        holdWhileEditorCloses(
+          renderPoster(last, accessOf(lastMedia))
+            .then((jpeg) => storage.savePoster(last.id, jpeg))
+            .catch((error: unknown) => {
+              recordError(`Making the project's poster failed: ${messageOf(error)}`);
+            }),
+        );
       }
     };
   }, [storage]);
 
-  const subscribe = useCallback(
-    (listener: () => void) => (player ? player.subscribe(listener) : noSubscribe()),
-    [player],
-  );
-  const getSnapshot = useCallback(() => (player ? player.getSnapshot() : IDLE), [player]);
-  const preview = useSyncExternalStore(subscribe, getSnapshot);
+  const preview = useSteadyPreview(player);
 
   const refreshMedia = useCallback(async (): Promise<void> => {
     const current = latest.current.project;

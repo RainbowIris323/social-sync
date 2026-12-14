@@ -198,7 +198,7 @@ describe('accessMedia', () => {
 });
 
 describe('projects', () => {
-  it('turns poster paths into asset URLs', async () => {
+  it("turns poster paths into asset URLs versioned by the poster's modification time", async () => {
     invoke.mockResolvedValue([
       {
         id: 'p1',
@@ -206,9 +206,18 @@ describe('projects', () => {
         updatedAt: 5,
         durationSeconds: 3,
         posterPath: 'C:\\data\\posters\\p1.jpg',
+        posterModified: 1_765_000_000_123.4,
         readable: true,
       },
-      { id: 'p2', name: 'p2', updatedAt: 1, durationSeconds: 0, posterPath: null, readable: false },
+      {
+        id: 'p2',
+        name: 'p2',
+        updatedAt: 1,
+        durationSeconds: 0,
+        posterPath: null,
+        posterModified: null,
+        readable: false,
+      },
     ]);
     const list = await createTauriStorage('windows').listProjects();
     expect(list).toEqual([
@@ -217,7 +226,7 @@ describe('projects', () => {
         name: 'A',
         updatedAt: 5,
         durationSeconds: 3,
-        posterUrl: convertFileSrc('C:\\data\\posters\\p1.jpg'),
+        posterUrl: `${convertFileSrc('C:\\data\\posters\\p1.jpg')}?v=1765000000123`,
         readable: true,
       },
       { id: 'p2', name: 'p2', updatedAt: 1, durationSeconds: 0, posterUrl: null, readable: false },

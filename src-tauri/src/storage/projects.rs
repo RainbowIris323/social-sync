@@ -25,6 +25,9 @@ pub struct ProjectSummary {
     pub duration_seconds: f64,
     /// The poster image's absolute path, if the project has one.
     pub poster_path: Option<String>,
+    /// When the poster was last written, in milliseconds since 1970, if the project has one. The
+    /// interface adds it to the poster's URL, so a new poster is not served from a cache.
+    pub poster_modified: Option<f64>,
     /// Whether the file is a JSON object; an unreadable file is still listed.
     pub readable: bool,
 }
@@ -107,9 +110,9 @@ pub fn list(root: &Path) -> Result<Vec<ProjectSummary>> {
             .as_deref()
             .and_then(parse_object);
         let poster = poster_path(root, id)?;
-        let poster_path = poster
-            .is_file()
-            .then(|| poster.to_string_lossy().into_owned());
+        let has_poster = poster.is_file();
+        let poster_path = has_poster.then(|| poster.to_string_lossy().into_owned());
+        let poster_modified = has_poster.then(|| modified_millis(&poster));
         let summary = match project {
             Some(project) => ProjectSummary {
                 id: id.to_string(),
@@ -124,6 +127,7 @@ pub fn list(root: &Path) -> Result<Vec<ProjectSummary>> {
                     .unwrap_or_else(|| modified_millis(&path)),
                 duration_seconds: duration_of(&project),
                 poster_path,
+                poster_modified,
                 readable: true,
             },
             None => ProjectSummary {
@@ -132,6 +136,7 @@ pub fn list(root: &Path) -> Result<Vec<ProjectSummary>> {
                 updated_at: modified_millis(&path),
                 duration_seconds: 0.0,
                 poster_path,
+                poster_modified,
                 readable: false,
             },
         };
@@ -298,6 +303,20 @@ mod tests {
         let poster = list[0].poster_path.as_deref().unwrap();
         assert_eq!(Path::new(poster), dir.path().join("posters").join("p1.jpg"));
         assert_eq!(fs::read(poster).unwrap(), [0xff, 0xd8]);
+    }
+
+    #[test]
+    fn list_gives_the_poster_modification_time_to_version_its_url() {
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), "p1", r#"{"id":"p1","name":"A"}"#).unwrap();
+        save(dir.path(), "p2", r#"{"id":"p2","name":"B"}"#).unwrap();
+        save_poster(dir.path(), "p1", &[0xff, 0xd8]).unwrap();
+        let mut list = list(dir.path()).unwrap();
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        let expected = modified_millis(&dir.path().join("posters").join("p1.jpg"));
+        assert!(expected > 0.0);
+        assert_eq!(list[0].poster_modified, Some(expected));
+        assert_eq!(list[1].poster_modified, None);
     }
 
     #[test]

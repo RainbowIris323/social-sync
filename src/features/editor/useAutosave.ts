@@ -3,6 +3,7 @@ import { recordError } from '../../platform/errorLog';
 import type { Storage } from '../../platform/storage';
 import type { Project } from '../../project/schema';
 import { messageOf } from '../proof/useDiagnostics';
+import { holdWhileEditorCloses } from './editorClosing';
 
 /** How long after the last change the project is saved, in milliseconds. */
 export const AUTOSAVE_DELAY_MS = 800;
@@ -22,7 +23,8 @@ interface SaveRecord {
 
 /**
  * Saves a project as it is edited: `AUTOSAVE_DELAY_MS` after the last change, and at once when the
- * page is hidden or left (`visibilitychange` to hidden, `pagehide`, or the editor closing). The
+ * page is hidden or left (`visibilitychange` to hidden, `pagehide`, or the editor closing, when
+ * the save is held with `holdWhileEditorCloses` for the projects home to wait on). The
  * saved copy carries the time of the save as `updatedAt`. A failed save gives `error` and is tried
  * again on the next change. The first project seen, and a project with another id, are taken as
  * already saved.
@@ -93,8 +95,9 @@ export function useAutosave(project: Project, storage: Storage): SaveState {
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flush);
-      // Leaving the editor saves a pending change at once.
+      // Leaving the editor saves a pending change at once; the projects home waits for it.
       flush();
+      holdWhileEditorCloses(queue.current);
       mounted = false;
     };
   }, [storage]);

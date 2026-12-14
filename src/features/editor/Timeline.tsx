@@ -1,12 +1,15 @@
-import { type JSX, useEffect, useRef, useState } from 'react';
+import { type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PreviewPlayer } from '../../engine/previewPlayer';
 import { packRows } from '../../project/items';
 import type { Project } from '../../project/schema';
 import { totalDuration } from '../../project/timeline';
-import { formatDuration, pxPerSecond } from '../common/format';
+import { pxPerSecond } from '../common/format';
 import { Icon, type IconName } from '../common/Icon';
 import { clipRange, overlayRowName } from './clipActions';
 import { useEditorContext } from './EditorContext';
 import { Lane, type LaneClip, type LaneKind } from './Lane';
+import { usePreviewSnapshot } from './previewSnapshot';
+import { Ruler } from './Ruler';
 import './Timeline.css';
 
 /** The space kept after the last second, as in the mockup, in CSS pixels. */
@@ -14,6 +17,12 @@ const END_PADDING = 24;
 
 /** How close the playhead may come to the right edge while playing before the row scrolls. */
 const FOLLOW_MARGIN = 40;
+
+/** The scroll position is followed in steps of this many CSS pixels, to redraw the ticks seldom. */
+const SCROLL_STEP = 256;
+
+/** How far beyond the part in view ruler ticks are drawn, in CSS pixels, each side. */
+const TICK_MARGIN = 512;
 
 /** One row of the timeline. */
 interface Row {
@@ -79,23 +88,31 @@ function rowsOf(project: Project): Row[] {
   return rows;
 }
 
+/** The rows and the ruler, re-rendered only when their own props change. */
+const MemoLane = memo(Lane);
+const MemoRuler = memo(Ruler);
+
 /**
- * The ruler: a tick each second and a labelled one every five.
+ * The playhead line, and the follow-scroll that keeps it in view while the preview plays. It alone
+ * reads the preview frame by frame, so playback re-renders it and not the rows.
  *
- * @param props - The timeline's length and scale.
- * @returns The ruler.
+ * @param props - The player, the scale, and what keeps a playhead position in view.
+ * @returns The line.
  */
-function Ruler({ duration, scale }: { duration: number; scale: number }): JSX.Element {
-  const seconds = Array.from({ length: Math.floor(duration) + 1 }, (_, s) => s);
-  return (
-    <div className="ruler" style={{ width: duration * scale }} aria-hidden="true">
-      {seconds.map((s) => (
-        <span key={s} className={s % 5 === 0 ? 'tick maj' : 'tick'} style={{ left: s * scale }}>
-          {s % 5 === 0 && <i>{formatDuration(s)}</i>}
-        </span>
-      ))}
-    </div>
-  );
+function Playhead(props: {
+  player: PreviewPlayer;
+  scale: number;
+  follow: (x: number) => void;
+}): JSX.Element {
+  const { player, scale, follow } = props;
+  const { time, playing } = usePreviewSnapshot(player);
+  const x = time * scale;
+  useEffect(() => {
+    if (playing) {
+      follow(x);
+    }
+  }, [x, playing, follow]);
+  return <div className="ph" style={{ left: x }} />;
 }
 
 /**
@@ -105,9 +122,10 @@ function Ruler({ duration, scale }: { duration: number; scale: number }): JSX.El
  * @returns The timeline.
  */
 export function Timeline(): JSX.Element {
-  const { project, preview, selection, select } = useEditorContext();
+  const { project, player, selection, select } = useEditorContext();
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [left, setLeft] = useState(0);
 
   useEffect(() => {
     const element = scroller.current;
@@ -125,22 +143,20 @@ export function Timeline(): JSX.Element {
 
   const duration = totalDuration(project.segments);
   const scale = pxPerSecond(Math.max(0, width - END_PADDING), duration);
-  const playheadX = preview.time * scale;
-
-  useEffect(() => {
+  // Ticks for the part in view and a margin each side, from the scroll position in steps.
+  const from = (left - TICK_MARGIN) / scale;
+  const to = (left + SCROLL_STEP + width + TICK_MARGIN) / scale;
+  const rows = useMemo(() => rowsOf(project), [project]);
+  const follow = useCallback((x: number): void => {
     const element = scroller.current;
-    if (!element || !preview.playing) {
+    if (!element) {
       return;
     }
-    const outOfView =
-      playheadX > element.scrollLeft + element.clientWidth - FOLLOW_MARGIN ||
-      playheadX < element.scrollLeft;
-    if (outOfView) {
-      element.scrollLeft = playheadX - FOLLOW_MARGIN;
+    if (x > element.scrollLeft + element.clientWidth - FOLLOW_MARGIN || x < element.scrollLeft) {
+      element.scrollLeft = x - FOLLOW_MARGIN;
     }
-  }, [playheadX, preview.playing]);
+  }, []);
 
-  const rows = rowsOf(project);
   return (
     <div className="tl" role="group" aria-label="Timeline">
       <div className="heads" aria-hidden="true">
@@ -157,11 +173,17 @@ export function Timeline(): JSX.Element {
           </div>
         ))}
       </div>
-      <div className="scr" ref={scroller}>
+      <div
+        className="scr"
+        ref={scroller}
+        onScroll={(event) => {
+          setLeft(Math.floor(event.currentTarget.scrollLeft / SCROLL_STEP) * SCROLL_STEP);
+        }}
+      >
         <div className="lanes" style={{ width: duration * scale + END_PADDING }}>
-          <Ruler duration={duration} scale={scale} />
+          <MemoRuler duration={duration} scale={scale} from={from} to={to} />
           {rows.map((row) => (
-            <Lane
+            <MemoLane
               key={row.name}
               name={row.name}
               kind={row.kind}
@@ -172,7 +194,7 @@ export function Timeline(): JSX.Element {
               onSelect={select}
             />
           ))}
-          <div className="ph" style={{ left: playheadX }} />
+          <Playhead player={player} scale={scale} follow={follow} />
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ import { sampleProject } from '../../project/sampleProject';
 import type { Project } from '../../project/schema';
 import { EditorScreen } from './EditorScreen';
 import { useEditorContext } from './EditorContext';
+import { editorClosing } from './editorClosing';
 import { AUTOSAVE_DELAY_MS, useAutosave } from './useAutosave';
 
 vi.mock('../../engine/previewPlayer', () => ({ createPreviewPlayer: vi.fn() }));
@@ -161,5 +162,39 @@ describe('useAutosave', () => {
     expect(
       await screen.findByText("Couldn't save your changes", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
+  });
+
+  it('saves a pending edit at once when the editor closes, and holds the home until it is written', async () => {
+    const storage = createMemoryStorage();
+    let finish: () => void = () => undefined;
+    const save = vi.spyOn(storage, 'saveProject').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const first = sampleProject();
+    const { rerender, unmount } = renderHook(({ project }) => useAutosave(project, storage), {
+      initialProps: { project: first },
+    });
+    rerender({ project: renamed(first, 'Leaving') });
+    unmount();
+    await vi.waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+    expect(save).toHaveBeenCalledWith('p1', expect.objectContaining({ name: 'Leaving' }));
+
+    const closing = editorClosing();
+    expect(closing).not.toBeNull();
+    let settled = false;
+    void closing?.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finish();
+    await vi.waitFor(() => {
+      expect(settled).toBe(true);
+    });
   });
 });

@@ -22,6 +22,8 @@ interface RawSummary {
   updatedAt: number;
   durationSeconds: number;
   posterPath: string | null;
+  /** When the poster was last written, in milliseconds since 1970; `null` with no poster. */
+  posterModified: number | null;
   readable: boolean;
 }
 
@@ -159,9 +161,13 @@ export function createTauriStorage(platform: string): Storage {
 
     async listProjects(): Promise<ProjectSummary[]> {
       const list = await call<RawSummary[]>('project_list');
-      return list.map(({ posterPath, ...summary }) => ({
+      return list.map(({ posterPath, posterModified, ...summary }) => ({
         ...summary,
-        posterUrl: posterPath === null ? null : convertFileSrc(posterPath),
+        // Versioned by the poster's modification time, so a new poster is not served from a cache.
+        posterUrl:
+          posterPath === null
+            ? null
+            : `${convertFileSrc(posterPath)}?v=${String(Math.round(posterModified ?? 0))}`,
       }));
     },
 

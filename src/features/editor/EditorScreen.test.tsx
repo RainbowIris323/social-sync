@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePlayer, type FakePlayer } from '../../../tests/support/fakePlayer';
@@ -10,6 +10,10 @@ import { sampleProject } from '../../project/sampleProject';
 import type { Project } from '../../project/schema';
 import { defined } from '../../project/testHelpers';
 import { EditorScreen } from './EditorScreen';
+import * as LaneModule from './Lane';
+import { Lane } from './Lane';
+import * as RulerModule from './Ruler';
+import { Ruler } from './Ruler';
 
 vi.mock('../../engine/previewPlayer', () => ({ createPreviewPlayer: vi.fn() }));
 vi.mock('../../engine/poster', () => ({
@@ -22,6 +26,15 @@ vi.mock('../../engine/mediaSource', () => ({
 }));
 // An empty registry, so that sheets added by later tasks do not change these cases.
 vi.mock('./sheets', () => ({ SHEETS: {} }));
+// The real rows and ruler, counted, to see how often they render.
+vi.mock('./Lane', async (importOriginal) => {
+  const actual = await importOriginal<typeof LaneModule>();
+  return { ...actual, Lane: vi.fn(actual.Lane) };
+});
+vi.mock('./Ruler', async (importOriginal) => {
+  const actual = await importOriginal<typeof RulerModule>();
+  return { ...actual, Ruler: vi.fn(actual.Ruler) };
+});
 
 beforeEach(() => {
   vi.mocked(createPreviewPlayer).mockImplementation(fakePlayer);
@@ -199,5 +212,42 @@ describe('EditorScreen', () => {
     const player = thePlayer();
     cleanup();
     expect(player.dispose).toHaveBeenCalled();
+  });
+
+  it('renders only the playhead and the time on each frame of playback', async () => {
+    await openEditor();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Play' }));
+    const player = thePlayer();
+    const lanes = vi.mocked(Lane).mock.calls.length;
+    const rulers = vi.mocked(Ruler).mock.calls.length;
+    // One act per frame, as each animation frame renders on its own.
+    for (let frame = 1; frame <= 60; frame += 1) {
+      act(() => {
+        player.advance(frame / 20);
+      });
+    }
+    expect(screen.getByRole('timer')).toHaveTextContent('0:03.0 / 0:05.0');
+    const playhead = defined(document.querySelector<HTMLElement>('.ph'));
+    expect(playhead.style.left).toBe(`${String(3 * 24)}px`);
+    expect(vi.mocked(Lane).mock.calls.length - lanes).toBeLessThanOrEqual(3);
+    expect(vi.mocked(Ruler).mock.calls.length - rulers).toBeLessThanOrEqual(1);
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+  });
+
+  it('draws ruler ticks only near the part of a long timeline in view', async () => {
+    const long = sampleProject();
+    const talk = defined(long.media[0]);
+    long.media[0] = { ...talk, durationSeconds: 7200 };
+    long.segments = [{ ...defined(long.segments[0]), sourceStart: 0, sourceEnd: 7200 }];
+    await openEditor(long);
+    await screen.findByRole('group', { name: 'Timeline' });
+    const ticks = document.querySelectorAll('.ruler .tick');
+    expect(ticks.length).toBeGreaterThan(10);
+    expect(ticks.length).toBeLessThan(200);
+    expect(
+      within(defined(document.querySelector<HTMLElement>('.ruler'))).getByText('0:00'),
+    ).toBeInTheDocument();
   });
 });

@@ -15,24 +15,35 @@ export interface FakePlayer extends PreviewPlayer {
   pause: Mock<PreviewPlayer['pause']>;
   seek: Mock<PreviewPlayer['seek']>;
   dispose: Mock<PreviewPlayer['dispose']>;
+  onSourceError: Mock<PreviewPlayer['onSourceError']>;
   /**
    * Moves the playhead as a playing player does on each animation frame, and tells the listeners.
    *
    * @param time - The new playhead, in seconds.
    */
   advance: (time: number) => void;
+  /**
+   * Tells the source-error listeners that a media's video stopped playing, as the real player does
+   * on a `<video>` element's `error` event.
+   *
+   * @param mediaId - The media.
+   * @param message - Why, as a sentence.
+   */
+  failSource: (mediaId: string, message: string) => void;
 }
 
 /**
  * Makes a stand-in for the preview player, for jsdom tests where no video plays. Its methods are
  * mocks; `play`, `pause`, `seek` and `setProject` update the snapshot and tell the listeners, as
- * the real player does, and `advance` stands in for the frames of playback.
+ * the real player does, `advance` stands in for the frames of playback, and `failSource` for a
+ * `<video>` that stops playing.
  *
  * @returns The fake player.
  */
 export function fakePlayer(): FakePlayer {
   let snapshot: PreviewSnapshot = { time: 0, duration: 0, playing: false, waiting: false };
   const listeners = new Set<() => void>();
+  const sourceErrorListeners = new Set<(mediaId: string, message: string) => void>();
   const update = (patch: Partial<PreviewSnapshot>): void => {
     snapshot = { ...snapshot, ...patch };
     for (const listener of [...listeners]) {
@@ -63,8 +74,19 @@ export function fakePlayer(): FakePlayer {
       };
     },
     dispose: vi.fn(),
+    onSourceError: vi.fn((listener: (mediaId: string, message: string) => void) => {
+      sourceErrorListeners.add(listener);
+      return () => {
+        sourceErrorListeners.delete(listener);
+      };
+    }),
     advance: (time: number) => {
       update({ time });
+    },
+    failSource: (mediaId: string, message: string) => {
+      for (const listener of [...sourceErrorListeners]) {
+        listener(mediaId, message);
+      }
     },
   };
 }

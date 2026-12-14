@@ -47,33 +47,6 @@
   overflow: clip;
 }
 
-/* Missing files, over the top of the stage (the toast's colours, as a standing notice). */
-.notices {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  top: 4px;
-  z-index: 3;
-  display: grid;
-  gap: 4px;
-  justify-items: center;
-  pointer-events: none;
-}
-.notices p {
-  margin: 0;
-  max-width: 100%;
-  padding: 8px 14px;
-  border-radius: 12px;
-  background: #eef2f3;
-  color: #121517;
-  font-size: var(--t-sm);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-}
-
 /* Half sheets keep the preview visible above them (the mockup's .ed.halfsheet). */
 .ed:has(.sheet.half) .stage {
   position: absolute;

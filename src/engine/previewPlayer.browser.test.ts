@@ -276,6 +276,27 @@ describe('the preview player', () => {
     expect(isPlaceholder(pixel(540, 200))).toBe(true);
   });
 
+  it('tells which source failed to load, and loads it again when it is given again', async () => {
+    // Served from /asset-sim/gone.mp4, which answers 404.
+    const p = playerFor(projectOf([{ media: fixture('gone.mp4', 5), start: 0, end: 2 }]));
+    const errors: [string, string][] = [];
+    const stop = p.onSourceError((mediaId, message) => {
+      errors.push([mediaId, message]);
+    });
+    await expect(p.play()).resolves.toBeUndefined();
+    await waitUntil(() => errors.length > 0, 'the source error', 5_000);
+    const [mediaId, message] = defined(errors[0]);
+    expect(mediaId).toBe('gone.mp4');
+    expect(message).not.toBe('');
+    p.pause();
+
+    // The same URL in a new source, as the editor gives after "Reload": the video is tried again.
+    p.setSources(new Map([['gone.mp4', { kind: 'video', url: '/asset-sim/gone.mp4' }]]));
+    p.seek(0.5);
+    await waitUntil(() => errors.length > 1, 'the second source error', 5_000);
+    stop();
+  });
+
   it('pauses when the page is hidden, and stops listening once disposed', async () => {
     const added = vi.spyOn(document, 'addEventListener');
     const removed = vi.spyOn(document, 'removeEventListener');

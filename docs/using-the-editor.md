@@ -129,8 +129,8 @@ writing the file. The file is an MP4 with H.264 video and AAC sound.
 - **Length limit.** A computer can export up to 15 minutes, a phone up to
   5 minutes. A longer short is not exported, and the sheet tells you its length.
 - **Missing files.** If a video or image the project uses was moved or deleted,
-  the export does not start and the sheet names the file. Put it back, or remove
-  it from the project.
+  the export does not start and the sheet names the file. Locate it, or remove
+  it from the project (see "If a file is missing" below).
 - **Keep the app open.** Leave Social Sync in front until it finishes. On a
   phone, switching to another app can stop the export. If that happens the
   sheet says it was interrupted and offers **Try again**. The screen is kept
@@ -161,3 +161,45 @@ overlay, one per line (each name once, however many overlays use it). Press
 the text is selected and the button says **Select and copy**, so you can copy it
 yourself. The count under it shows how many characters it is, for platforms that
 limit them.
+
+## If a file is missing
+
+On a computer a project uses each video and image where it is; on a phone it
+uses its own copy. If a file the project uses was moved, renamed or deleted,
+the project still opens. A bar under the top bar names it:
+**Missing file:** and the file's name, or **Can't read** and the name with the
+reason when the file is there but cannot be opened. The preview shows a grey
+"Missing media" box where it would be, and **Export** does not start until the
+file is found or removed. Each file has two buttons:
+
+- **Locate** lets you choose the file again, or another copy of it. On a phone
+  the new file is copied into the app first, with its progress and a Cancel
+  button. The file must be the same kind (a video for a video, an image for an
+  image). A video must also have the same shape, so that your reframes and
+  crops still fit, and be at least as long as the part of it your project uses.
+  If it is not, the bar says why and nothing changes. Once it fits, the file's
+  line goes away. Locating is not an edit, so there is nothing to undo.
+- **Remove from project** takes the file out, with every clip and overlay that
+  uses it, as one step that **Undo** brings back. Removing a Video clip closes
+  its gap, as **Delete** does, so overlays and text that sat only over it go
+  too. It is not offered when the
+  file is behind every clip on the Video row, because a short needs at least
+  one clip: locate that file instead.
+
+If a video stops playing in the preview, the same bar says
+**"name" stopped playing** and why. Press **Reload** to look for the file and
+open it again.
+
+## If something goes wrong
+
+When something fails, the app says so in a sentence: in the bar under the top
+bar, in a message over the timeline, or in the export sheet. Many of these
+offer a way to carry on, such as **Locate**, **Reload** or **Try again**.
+
+The app also keeps a list of what went wrong since it was started. To see it,
+go back to the projects home and press **Developer: diagnostics** at the foot of
+the screen. It shows the app's version and the platform it runs on, then the
+recorded errors, newest first, each with the time it happened (the last 50 are
+kept). If you report a problem, copy the version line and the errors around the
+time it happened, and say what you were doing. The list is cleared when the app
+closes, so copy it before you quit.

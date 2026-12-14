@@ -1,0 +1,76 @@
+/* Files that cannot be shown: a --c-surface bar at the top of the stage, under the top bar, with
+   the text in --c-danger. The mockup has no such bar; each line follows its .gen row (text, then
+   the button on the right), the lines are divided like its .toggle rows, and "Remove from project"
+   takes the colour of the clip sheet's Delete. The bar sits in the stage's first row, so the
+   preview shrinks below it rather than being covered, and it scrolls beyond its cap. */
+.stage:has(> .notices) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.notices {
+  justify-self: stretch;
+  align-self: start;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto 6px;
+  max-height: min(40vh, 216px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  position: relative;
+  z-index: 3;
+}
+.notices ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+}
+.notices li {
+  padding: 8px 0;
+}
+.notices li + li {
+  border-top: 1px solid var(--c-line);
+}
+.notices .nt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.notices .nt-row p {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+  color: var(--c-danger);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.notices .nt-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.notices .nt-acts .btn {
+  padding: 0 14px;
+}
+.notices .grp,
+.notices .grp:first-child {
+  margin-top: 8px;
+}
+/* On a phone a half sheet keeps only a small preview in view: the bar waits until it closes. */
+.ed:has(.sheet.half) .notices {
+  display: none;
+}
+.ed:has(.sheet.half) .stage:has(> .notices) {
+  grid-template-rows: none;
+}
+@container app (min-width: 900px) {
+  .ed:has(.sheet.half) .notices {
+    display: block;
+  }
+  .ed:has(.sheet.half) .stage:has(> .notices) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+}

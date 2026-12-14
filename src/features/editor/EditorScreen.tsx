@@ -6,6 +6,7 @@ import { AddVideoProvider, AddVideoStatus } from './AddVideo';
 import { ClipInspector } from './ClipPanel';
 import { EditorContext, useEditorContext } from './EditorContext';
 import { takeImportWarnings } from './importFlow';
+import { MissingMediaNotice } from './MissingMediaNotice';
 import { PreviewCanvas } from './PreviewCanvas';
 import { SHEETS } from './sheets';
 import { Timeline } from './Timeline';
@@ -33,20 +34,10 @@ const SAVE_TEXT: Readonly<Record<SaveState, string>> = {
  */
 function EditorView(): JSX.Element {
   const editor = useEditorContext();
-  const { project, media, sheet, openSheet, dispatch, toast } = editor;
+  const { project, sheet, openSheet, dispatch, toast } = editor;
   useShortcuts();
   const { wide, measure } = useWideLayout();
   const OpenSheet = sheet === null ? undefined : SHEETS[sheet];
-  const notices = project.media.flatMap((m) => {
-    const status = media.get(m.id);
-    if (status?.state === 'missing') {
-      return [{ id: m.id, text: `Missing file: ${m.name}` }];
-    }
-    if (status?.state === 'unreadable') {
-      return [{ id: m.id, text: `Can't read ${m.name}: ${status.reason}` }];
-    }
-    return [];
-  });
 
   // Warnings from creating the project are shown once, when it first opens.
   const projectId = project.id;
@@ -110,13 +101,7 @@ function EditorView(): JSX.Element {
         </header>
 
         <div className="stage">
-          {notices.length > 0 && (
-            <div className="notices" role="status">
-              {notices.map((notice) => (
-                <p key={notice.id}>{notice.text}</p>
-              ))}
-            </div>
-          )}
+          <MissingMediaNotice />
           <PreviewCanvas />
         </div>
 

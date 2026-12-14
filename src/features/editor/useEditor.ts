@@ -54,7 +54,8 @@ export interface EditorHandle {
   /** Whether each media file can be read, by media id; a media not yet looked for has no entry. */
   media: ReadonlyMap<string, MediaStatus>;
   /**
-   * Looks for every media file again, as after relinking.
+   * Looks for every media file again, as after relinking. It looks at the project as it is after
+   * every change dispatched before the call.
    *
    * @returns A promise that settles once `media` is up to date.
    */
@@ -306,18 +307,44 @@ export function useEditor(
 
   const preview = useSteadyPreview(player);
 
-  const refreshMedia = useCallback(async (): Promise<void> => {
+  // Looking for the media again waits for the next render, so that it sees the project with every
+  // change dispatched before the call (such as a relink just made).
+  const [refreshAsked, setRefreshAsked] = useState(0);
+  /** The calls of `refreshMedia` that wait for the next look, settled once it is done. */
+  const refreshWaiting = useRef<(() => void)[]>([]);
+  const refreshMedia = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        refreshWaiting.current.push(resolve);
+        setRefreshAsked((n) => n + 1);
+      }),
+    [],
+  );
+  useEffect(() => {
+    const waiting = refreshWaiting.current;
+    if (waiting.length === 0) {
+      return;
+    }
+    refreshWaiting.current = [];
+    const settle = (): void => {
+      for (const resolve of waiting) {
+        resolve();
+      }
+    };
     const current = latest.current.project;
     if (!current) {
+      settle();
       return;
     }
-    const found = await resolveMedia(storage, current.id, current.media);
-    if (!open.current) {
-      found.forEach(closeImage);
-      return;
-    }
-    setMedia(found);
-  }, [storage]);
+    void resolveMedia(storage, current.id, current.media).then((found) => {
+      if (open.current) {
+        setMedia(found);
+      } else {
+        found.forEach(closeImage);
+      }
+      settle();
+    });
+  }, [refreshAsked, storage]);
 
   const openSheet = useCallback(
     (next: SheetId | null): void => {

@@ -85,6 +85,15 @@ export interface PreviewPlayer {
    */
   subscribe(listener: () => void): () => void;
   /**
+   * Calls a listener when a media's `<video>` fails to load or decode (its `error` event). The
+   * video is then painted as missing and the clock runs on. Giving that media a new source object
+   * in `setSources`, even with the same URL, loads it again.
+   *
+   * @param listener - Called with the media id and why, as a sentence.
+   * @returns A function that removes the listener.
+   */
+  onSourceError(listener: (mediaId: string, message: string) => void): () => void;
+  /**
    * Stops playback and releases every `<video>`, the animation frame, the listeners and the
    * player's own `visibilitychange` listener (it pauses while the page is hidden).
    */
@@ -115,6 +124,28 @@ interface Stream {
   started: Promise<void> | null;
   /** Whether the browser refused to play it for a reason other than the autoplay policy. */
   broken: boolean;
+  /** Stops listening to the element's `error` event. */
+  unlisten: () => void;
+}
+
+/** What each `MediaError` code means, as a sentence. */
+const MEDIA_ERROR_TEXT: Readonly<Record<number, string>> = {
+  1: 'Loading the file was stopped.',
+  2: 'The file could not be read.',
+  3: 'The video could not be decoded.',
+  4: 'The file could not be opened, or this device cannot play its format.',
+};
+
+/**
+ * Says why a video failed, from its element's error.
+ *
+ * @param error - The element's error, or `null`.
+ * @returns A sentence, followed by the browser's own detail in brackets when it gives one.
+ */
+function describeMediaError(error: MediaError | null): string {
+  const text = (error && MEDIA_ERROR_TEXT[error.code]) ?? 'The video failed to load.';
+  const detail = error?.message.trim() ?? '';
+  return detail === '' ? text : `${text} (${detail})`;
 }
 
 /**
@@ -139,6 +170,7 @@ export function createPreviewPlayer(): PreviewPlayer {
   let sources: ReadonlyMap<string, PreviewSource> = new Map();
   const streams = new Map<string, Stream>();
   const listeners = new Set<() => void>();
+  const sourceErrorListeners = new Set<(mediaId: string, message: string) => void>();
   let time = 0;
   let playing = false;
   let waiting = false;
@@ -202,6 +234,7 @@ export function createPreviewPlayer(): PreviewPlayer {
       return;
     }
     streams.delete(key);
+    stream.unlisten();
     stream.video.pause();
     stream.video.removeAttribute('src');
     stream.video.load();
@@ -222,8 +255,30 @@ export function createPreviewPlayer(): PreviewPlayer {
     video.muted = true;
     video.style.cssText = HIDDEN_STYLE;
     video.src = url;
+    const onError = (): void => {
+      if (disposed || streams.get(key) !== stream) {
+        return;
+      }
+      const message = describeMediaError(video.error);
+      for (const listener of [...sourceErrorListeners]) {
+        listener(mediaId, message);
+      }
+      refresh();
+    };
+    const stream: Stream = {
+      video,
+      mediaId,
+      url,
+      seekTarget: null,
+      started: null,
+      broken: false,
+      unlisten: () => {
+        video.removeEventListener('error', onError);
+      },
+    };
+    video.addEventListener('error', onError);
     document.body.append(video);
-    streams.set(key, { video, mediaId, url, seekTarget: null, started: null, broken: false });
+    streams.set(key, stream);
   }
 
   /**
@@ -420,6 +475,12 @@ export function createPreviewPlayer(): PreviewPlayer {
       refresh();
     },
     setSources(next) {
+      // A video that failed is loaded again when its media is given a new source.
+      for (const [key, stream] of [...streams]) {
+        if (failed(stream) && next.get(stream.mediaId) !== sources.get(stream.mediaId)) {
+          release(key);
+        }
+      }
       sources = next;
       refresh();
     },
@@ -452,6 +513,12 @@ export function createPreviewPlayer(): PreviewPlayer {
         listeners.delete(listener);
       };
     },
+    onSourceError(listener) {
+      sourceErrorListeners.add(listener);
+      return () => {
+        sourceErrorListeners.delete(listener);
+      };
+    },
     dispose() {
       disposed = true;
       playing = false;
@@ -464,6 +531,7 @@ export function createPreviewPlayer(): PreviewPlayer {
         release(key);
       }
       listeners.clear();
+      sourceErrorListeners.clear();
       canvas = null;
       ctx = null;
       project = null;

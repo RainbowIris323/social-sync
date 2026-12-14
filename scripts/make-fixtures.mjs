@@ -139,6 +139,19 @@ try {
     ...['-shortest', '-movflags', '+faststart', long],
   ]);
 
+  // 2 s, 320×180, variable frame rate: the gaps between frames alternate 1/30 s and 1/10 s (30
+  // frames, 15 a second on average), as phone footage's timing drifts. Sound is a stereo 48 kHz
+  // AAC tone, so an export must keep it in step at a constant 30 fps.
+  const vfr = join(outDir, 'vfr.mp4');
+  ffmpeg([
+    ...['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30'],
+    ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2'],
+    ...['-vf', "setpts='(floor(N/2)*4+mod(N,2))/(30*TB)'", '-fps_mode', 'vfr', '-frames:v', '30'],
+    ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '30'],
+    ...['-c:a', 'aac', '-ac', '2', '-b:a', '64k'],
+    ...['-t', '2', '-movflags', '+faststart', vfr],
+  ]);
+
   const rotatedVideo = probe(rotated, 'v:0', 'stream=width,height:stream_side_data=rotation');
   check(
     rotatedVideo.split(/\r?\n/).join(' ') === 'width=320 height=180 rotation=-90',
@@ -155,7 +168,19 @@ try {
     `long.mp4 must have a mono 44.1 kHz AAC track, got: ${longAudio}`,
   );
 
-  for (const file of [landscape, rotated, bands, card, tone, long]) {
+  const vfrRates = probe(vfr, 'v:0', 'stream=r_frame_rate,avg_frame_rate');
+  const rate = (name) => new RegExp(`^${name}=(.*)$`, 'm').exec(vfrRates)?.[1];
+  check(
+    rate('r_frame_rate') !== undefined && rate('r_frame_rate') !== rate('avg_frame_rate'),
+    `vfr.mp4 must have a variable frame rate (r_frame_rate ≠ avg_frame_rate), got: ${vfrRates}`,
+  );
+  const vfrAudio = probe(vfr, 'a', 'stream=codec_name,sample_rate,channels');
+  check(
+    vfrAudio.split(/\r?\n/).join(' ') === 'codec_name=aac sample_rate=48000 channels=2',
+    `vfr.mp4 must have a stereo 48 kHz AAC track, got: ${vfrAudio}`,
+  );
+
+  for (const file of [landscape, rotated, bands, card, tone, long, vfr]) {
     const { size } = statSync(file);
     const maxBytes = maxBytesFor[basename(file)] ?? defaultMaxBytes;
     check(
